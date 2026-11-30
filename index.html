@@ -1657,6 +1657,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             </div>
             <div class="email-acoes">
               <button class="btn azul" onclick="carregarPainelRodonaves()">Atualizar painel</button>
+              <button class="btn roxo" type="button" onclick="rastProgramacaoV543()">📅 Acompanhamento de coleta do dia</button>
               <button class="btn verde" onclick="sincronizarColetasAutomaticamente(true)">Sincronizar agora</button>
               <button class="btn azul" onclick="abrirImportacaoColetaExterna()">Importar coleta externa</button>
               <button class="btn vermelho" onclick="excluirRascunhosSelecionadosRodonaves()">Excluir selecionados</button>
@@ -1798,6 +1799,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             </div>
             <div class="rastreamento-acoes-topo">
               <button class="btn verde" onclick="abrirFormularioRastreamento('saida')">+ Nova saída</button>
+              <button class="btn verde" type="button" onclick="rastAtualizarFilaV543()">🔄 Atualizar NFs e objetos rastreáveis</button>
               <button id="btnAtualizarTodosRastreios" class="btn azul" onclick="atualizarTodosRastreiosSaida()">🔄 Verificar APIs e atualizar rastreios (SSW / EDI / transportadoras)</button>
               <span id="statusAtualizarTodosRastreios" class="status-atualizacao-rastreios"></span>
               <div id="rastProgressoSaidasV519" class="rastreio-progresso-v519" role="status" aria-live="polite" aria-busy="false" hidden><progress max="5" value="0" aria-label="Progresso da atualização de rastreios"></progress><small data-rast-progresso-label>Pronto para iniciar</small></div>
@@ -3519,7 +3521,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="portal-integracoes.js?v=15"></script>
 <script src="integracoes-seguras.js?v=220-braspress-detalhado"></script>
 <script src="motor-integracoes.js?v=34"></script>
-<script src="coletas.js?v=542-auditoria-ssw"></script>
+<script src="coletas.js?v=543-ficha-logistica"></script>
 <script src="entradas-pesquisa-transportadora.js?v=3-entradas-conciliacao"></script>
 <script src="entradas-multifonte.js?v=524"></script>
 

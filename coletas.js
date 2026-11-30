@@ -4350,12 +4350,13 @@ function garantirModalLinhaTempoRastreio(){
 function fecharLinhaTempoRastreio(){document.getElementById("modalLinhaTempoRastreio")?.classList.remove("ativo")}
 function dataEventoTimeline(v){
   if(!v)return null;
-  const d=new Date(v);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(v))){const d=new Date(String(v)+'T12:00:00-03:00');return Number.isFinite(d.getTime())?d:null;}
+  const d=/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(String(v))?new Date(NaN):new Date(v);
   if(!Number.isNaN(d.getTime())&&d.getFullYear()>=2000)return d;
   const m=String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if(!m)return null;let a=Number(m[3]);if(a<100)a+=2000;
   if(a<2000)return null;
-  return new Date(a,Number(m[2])-1,Number(m[1]),Number(m[4]||0),Number(m[5]||0),Number(m[6]||0));
+  return new Date(a+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')+'T'+String(m[4]||0).padStart(2,'0')+':'+String(m[5]||0).padStart(2,'0')+':'+String(m[6]||0).padStart(2,'0')+'-03:00');
 }
 function formatarDataTimelineBR(v){
   const d=dataEventoTimeline(v);
@@ -4601,7 +4602,7 @@ async function selecionarClienteTimelineV432(clientes, nomeRastro){
 function previsaoRastreioV415(rastro,vivo,eventos=[]){
   const candidatos=[{valor:vivo?.previsaoEntrega||vivo?.previsao_entrega||vivo?.dataPrevisaoEntrega,origem:'Transportadora'},
     ...((vivo?.conhecimentos||[]).map(c=>({valor:c.previsaoEntrega,origem:'Transportadora'}))),
-    {valor:rastro.previsao_entrega,origem:'Cadastro do rastreio'}];
+    {valor:rastro.consulta_api?.previsaoEntrega||rastro.consulta_api?.previsao_entrega,origem:'Último retorno salvo da transportadora'}];
   for(const c of candidatos){if(!c.valor)continue;const texto=String(c.valor);let data;
     if(/^\d{4}-\d{2}-\d{2}/.test(texto))data=new Date(texto.slice(0,10)+'T12:00:00');
     else if(/^\d{2}\/\d{2}\/\d{4}/.test(texto)){const [d,m,a]=texto.slice(0,10).split('/');data=new Date(`${a}-${m}-${d}T12:00:00`);}
@@ -4618,8 +4619,174 @@ function previsaoRastreioV415(rastro,vivo,eventos=[]){
     const dt=new Date(ano+"-"+partes[1].padStart(2,"0")+"-"+partes[0].padStart(2,"0")+"T12:00:00");
     if(!Number.isNaN(dt.getTime()))return {texto:dt.toLocaleDateString("pt-BR"),origem:'Ocorrência da transportadora'};
   }
+  if(rastro.previsao_entrega)return {texto:rastDataV543(String(rastro.previsao_entrega).slice(0,10))||'Não informada',origem:'Cadastro do rastreio'};
   return {texto:'Não informada pela transportadora',origem:''};
 }
+
+/* V543: ficha unificada, atualização manual e acompanhamento de coletas. */
+function rastDiaV543(v){
+ if(!v)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return String(v);
+ const dt=dataEventoTimeline(v);if(!dt)return '';
+ const a=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(dt);
+ const x=Object.fromEntries(a.map(z=>[z.type,z.value]));return x.year+'-'+x.month+'-'+x.day;
+}
+function rastDataV543(v){
+ if(!v)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return String(v).split('-').reverse().join('/');
+ const d=dataEventoTimeline(v);return d?d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'';
+}
+function rastValorV543(v){
+ if(v==null||v==='')return '';
+ const s=String(v).replace(/R\$\s*/g,'').trim();
+ if(!s)return '';
+ const n=typeof v==='number'?v:Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);
+ return Number.isFinite(n)&&n>=0?n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'';
+}
+function rastPrimeiroV543(...vs){return vs.find(v=>typeof v==='number'||typeof v==='string'&&v.trim())??'';}
+function rastLocalV543(eventos){
+ return eventos.filter(e=>dataEventoTimeline(e.data)&&typeof e.local==='string'&&e.local.trim()&&!/ultima ocorrencia registrada|awb disponivel|previsao de entrega|etiqueta emitida|pre.postagem|aguardando postagem|ct.e autorizado/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))).slice().sort((a,b)=>dataEventoTimeline(b.data)-dataEventoTimeline(a.data))[0]||null;
+}
+function rastDedupeV543(eventos){
+ return eventos.filter(e=>{
+  if(e.titulo!=='Última ocorrência registrada')return true;
+  const n=v=>textoNormalizadoTimeline(v).replace(/\s+/g,' ').trim(),data=dataEventoTimeline(e.data);
+  return !eventos.some(o=>o!==e&&o.titulo!=='Última ocorrência registrada'&&[o.titulo,o.descricao,[o.titulo,o.descricao].filter(Boolean).join(' — ')].some(v=>n(v)===n(e.descricao))&&(!dataEventoTimeline(o.data)||!data||Math.abs(dataEventoTimeline(o.data)-data)<60000));
+ });
+}
+async function rastAgendaV543(r){
+ if(!r.coleta_agendamento_id)return null;
+ const local=(coletaAgendamentos||[]).find(a=>String(a.id)===String(r.coleta_agendamento_id));
+ if(local)return local;
+ const q=await banco.from('coleta_agendamentos').select('id,numero_nf,chave_nfe,transportadora_id,data_programada,coletado_em,dados,consulta_api,codigo_coleta').eq('id',r.coleta_agendamento_id).maybeSingle();
+ return q.error?null:q.data;
+}
+function rastFichaV543(r,v,eventos,a,prev){
+ const nome=r.frete_transportadoras?.nome||'Não informada',api=r.consulta_api||{};
+ if(a&&String(a.transportadora_id)!==String(r.transportadora_id))a=null;
+ const d=a?.dados||{},conhecimentos=v?.conhecimentos?.length?v.conhecimentos:api.conhecimentos;
+ const k=Array.isArray(conhecimentos)&&conhecimentos.length===1?conhecimentos[0]:{};
+ const loc=rastLocalV543(eventos);
+ const ev=eventos.filter(e=>dataEventoTimeline(e.data)&&/coleta realizada|mercadoria coletada|objeto postado|recebido pela transportadora|retirada realizada/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))&&!/nao colet|aguardando|tentativa|nao realizada/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))).sort((a,b)=>dataEventoTimeline(a.data)-dataEventoTimeline(b.data))[0];
+ const pick=rastPrimeiroV543, money=rastValorV543, chave=String(r.chave_nfe||'').replace(/\D/g,'');
+ const campos=[
+ ['Transportadora',nome],['Situação registrada',statusLabelRastreamento(r.status)],
+ ['NF-e',r.numero_nfe],['CT-e',r.numero_cte],['Código de rastreio',r.protocolo_rastreio],['Protocolo de coleta',a?.codigo_coleta],
+ ['Último local informado',loc?.local,loc?rastDataV543(loc.data)+' • '+(loc.fonte||'Ocorrência'):'Não é localização GPS'],
+ ['Destino informado',pick(d.cidade_destino,k.cidade&&[k.cidade,k.uf].filter(Boolean).join(' / '))],
+ ['Coleta efetiva / postagem',rastDataV543(a?.coletado_em||ev?.data),a?.coletado_em?'Registro de coleta':ev?'Ocorrência de coleta/postagem':'Sem confirmação'],
+ ['Coleta programada',rastDataV543(a?.data_programada),'Agendamento cadastrado'],
+ ['Previsão de entrega',prev.texto,prev.origem],
+ ['Motorista',pick(v?.motorista?.nome,v?.nomeMotorista,api.motorista?.nome,api.nomeMotorista,a?.consulta_api?.Driver?.Name,a?.consulta_api?.driver?.name,d.nome_motorista)],
+ ['Volumes',pick(r.volumes,k.volumes,d.volumes)],['Peso (kg)',pick(r.peso,k.peso,d.peso)],
+ ['Valor da NF',money(pick(r.valor_nf,d.valor_nf))],['Valor mercadoria (CT-e)',money(k.valorMercantil)],
+ ['Frete informado pela API',money(pick(k.totalFrete,v?.valorFrete,api.valorFrete))],
+ ['Frete negociado / cotado',money(pick(d.valor_frete_negociado,d.valor_frete))],
+ ['Tipo de frete',pick(k.tipoFrete,d.tipo_frete)],['Serviço / embalagem',pick(r.tipo_objeto,api.tipoObjeto,api.descricaoServico,api.servico?.descricao,d.embalagem)],
+ ['Última consulta',rastDataV543(r.consultado_api_em),r.metodo_consulta||'']];
+ const e=escaparHtmlEmail;
+ return '<section class="rast-etapas-box"><div class="rast-etapas-titulo">Ficha da remessa e dados fiscais</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px">'+campos.map(([l,v,s])=>'<div style="padding:10px;background:white;border:1px solid #e6e0f4;border-radius:9px;overflow-wrap:anywhere"><small style="color:#706782">'+e(l)+'</small><div style="font-weight:700;color:#332c63;margin-top:4px">'+e(String(v===0?0:v||'Não informado'))+'</div>'+(s?'<small style="color:#706782">'+e(String(s))+'</small>':'')+'</div>').join('')+'</div><div style="margin-top:12px;padding:10px;background:white;border:1px solid #e6e0f4;border-radius:9px;overflow-wrap:anywhere"><b>Chave NF-e / referência XML</b><div style="font-family:monospace;margin:5px 0">'+e(chave.length===44?chave:'Não cadastrada')+'</div><small>'+(chave.length===44?'Chave fiscal disponível. Presença do XML original não verificada.':'Sem chave fiscal vinculada.')+'</small></div></section>';
+}
+function rastRotaV543(r){
+ const n=nomeNormalizadoTransportadora(r.frete_transportadoras?.nome||'');
+ const nf=String(r.numero_nfe||'').replace(/\D/g,''),chave=String(r.chave_nfe||'').replace(/\D/g,''),protocolo=String(r.protocolo_rastreio||'').trim(),cte=String(r.numero_cte||'').trim();
+ if(/correios/.test(n))return /^[A-Z]{2}\d{9}[A-Z]{2}$/i.test(protocolo||cte)?{action:'consultar-rastreio-correios',codigo:(protocolo||cte).toUpperCase()}:null;
+ if(/rodonaves/.test(n))return nf||chave.length===44||protocolo||cte?{action:'consultar-rastreio-rodonaves',nfe:nf,chave_nfe:chave.length===44?chave:'',protocolo,cte}:null;
+ if(/braspress/.test(n))return nf?{action:'consultar-rastreio-braspress',nfe:nf}:null;
+ if(/(^| )alfa( |$)/.test(n))return nf&&rastreioAlfaAutorizadaV464()?{action:'consultar-rastreio-alfa',nfe:nf}:null;
+ if(/(^| )uniao( |$)/.test(n))return null;
+ if((transportadoraEhSSW(n)||/^SSW Tracking DANFE/i.test(r.metodo_consulta||''))&&(nf||chave.length===44))return {action:'consultar-rastreio-ssw'};
+ return null;
+}
+async function rastAtualizarFilaV543(){
+ if(atualizacaoTodosRastreiosEmAndamento)return alert('Já existe atualização em andamento.');
+ atualizacaoTodosRastreiosEmAndamento=true;let d;
+ try{
+  const admin=await chaveAdminColeta();if(!admin)return;
+  await carregarTransportadorasRastreamentoIntegrado();
+  d=rastDialogV542('Atualizar NFs e objetos rastreáveis');
+  const ativos=(rastreamentosLogistica||[]).filter(r=>r.sentido==='saida'&&!['entregue','recebido','cancelado'].includes(r.status));
+  const fila=ativos.map(r=>({r,rota:rastRotaV543(r)})),aptos=fila.filter(x=>x.rota),bar=d.querySelector('progress'),status=d.querySelector('[data-status]');
+  bar.max=Math.max(aptos.length,1);bar.value=0;
+  let ok=0,pend=0,feitos=0;const retornos=[];
+  for(const {r,rota} of aptos){
+   if(!d.open)break;
+   status.textContent='Consultando '+(feitos+1)+' de '+aptos.length+' • NF '+(r.numero_nfe||'—')+' • '+(r.frete_transportadoras?.nome||'');
+   try{
+    const q=new URLSearchParams({registro_id:String(r.id)});for(const [k,v] of Object.entries(rota))if(v)q.set(k,v);
+    const resp=await fetch('/api/integracoes?'+q,{headers:{'x-integrations-admin-key':admin}});
+    const x=await resp.json().catch(()=>({}));
+    const confirmado=resp.ok&&x.ok!==false&&!x.semEventos&&!x.semOcorrencias&&!x.semAtualizacao&&!x.aguardandoColeta;
+    if(confirmado)ok++;else{pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:x.erro||x.statusBruto||'Sem nova ocorrência confirmada',sugestaoTransportadora:x.sugestaoTransportadora||null});}
+   }catch(e){pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:e.message});}
+   feitos++;bar.value=feitos;
+  }
+  await carregarRastreamentosLogistica('saida');await carregarRastreamentosEntregues();
+  if(d.open){
+   status.textContent=feitos+' de '+aptos.length+' consultas executadas • '+ok+' com retorno útil • '+pend+' pendentes • '+(fila.length-aptos.length)+' sem rota/identificador disponível.';
+   for(const {r} of fila.filter(x=>!x.rota))retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:'Sem integração ou identificador disponível para consulta automática.'});
+   await rastMostrarSugestoesV542(d,ativos,retornos,'Resultado das consultas manuais');
+   if(!aptos.length)bar.value=1;
+  }
+ }catch(e){if(d?.open)d.querySelector('[data-status]').textContent='Falha: '+e.message;else alert(e.message);}
+ finally{atualizacaoTodosRastreiosEmAndamento=false;}
+}
+function rastSituacaoColetaV543(a,day,x){
+ const st=statusColetaPainel(a);
+ if(['cancelado','cancelamento_solicitado','nao_coletada'].includes(st))return statusLabelColeta(st)+' • Registro do portal';
+ if(st==='coletado'||a.coletado_em)return 'Coletada • Retirada registrada no portal';
+ if(x?.erro)return 'Consulta não confirmada • '+x.erro;
+ if(x){
+  const bruto=textoNormalizadoTimeline(x.status_bruto);
+  if(/nao colet|nao realizada|cancel|insucesso/.test(bruto))return 'Não confirmada / cancelada • '+x.status_bruto;
+  if(x.status==='coletado')return 'Coletada segundo API • '+x.status_bruto;
+  if(x.status==='em_coleta')return 'Em rota de coleta segundo API • '+x.status_bruto+' • horário não garantido';
+  if(x.status==='confirmado'&&/programad|agendad|confirmad/.test(bruto))return 'Agendamento confirmado pela API • '+x.status_bruto+' • inclusão na rota diária não comprovada separadamente';
+  return 'Solicitação localizada na API • '+(x.status_bruto||'Programação não confirmada');
+ }
+ return 'Prevista no portal — programação externa não confirmada';
+}
+async function rastProgramacaoV543(){
+ const d=rastDialogV542('Acompanhamento de coletas do dia'),area=d.querySelector('[data-lista]'),status=d.querySelector('[data-status]'),bar=d.querySelector('progress');
+ status.textContent='Carregando agendamentos cadastrados...';bar.removeAttribute('value');
+ try{await carregarAgendamentosColeta();}catch(e){status.textContent='Falha: '+e.message;bar.value=0;return;}
+ const filtro=document.createElement('input');filtro.type='date';filtro.value=rastDiaV543(new Date());
+ const btn=document.createElement('button');btn.className='btn azul';btn.type='button';btn.textContent='Verificar programação na API';
+ const topo=document.createElement('div');topo.style.cssText='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0';topo.append(filtro,btn);
+ const lista=document.createElement('div');area.append(topo,lista);
+ let resultados=new Map();
+ const registros=()=> (coletaAgendamentos||[]).filter(a=>!coletaEhRascunhoVazio(a)&&a.status!=='rascunho'&&!a.dados?.arquivado_painel&&rastDiaV543(a.data_programada)===filtro.value);
+ const render=()=>{
+  lista.replaceChildren();const rows=registros();
+  status.textContent=rows.length+' coleta(s) com data cadastrada para o dia. Coletas sem data não incluídas.';
+  for(const a of rows){
+   const box=document.createElement('div');box.style.cssText='border:1px solid #e0d8f0;border-radius:10px;padding:12px;margin:8px 0';
+   const title=document.createElement('strong');title.textContent=(a.frete_transportadoras?.nome||'Transportadora')+' • '+(a.cliente_nome||'Cliente')+' • NF '+(a.numero_nf||a.dados?.numero_nf||'—');
+   const p=document.createElement('p');p.textContent=rastSituacaoColetaV543(a,filtro.value,resultados.get(a.id));
+   const meta=document.createElement('small');meta.textContent='Programada: '+rastDataV543(a.data_programada)+' | Código coleta: '+(a.codigo_coleta||'não informado')+' | '+(a.dados?.horario_limite||'Horário não informado');
+   box.append(title,p,meta);lista.append(box);
+  }
+  if(!rows.length)lista.textContent='Nenhuma coleta com data cadastrada para esse dia.';
+ };
+ filtro.onchange=()=>{resultados=new Map();render();};bar.max=1;bar.value=1;render();
+ btn.onclick=async()=>{
+  btn.disabled=true;filtro.disabled=true;
+  try{
+   const admin=await chaveAdminColeta();if(!admin)return;
+   const rows=registros().filter(a=>/rodonaves/i.test(a.frete_transportadoras?.nome||'')&&codigoColetaPodeConsultar(a)&&!['coletado','cancelado','cancelamento_solicitado','nao_coletada'].includes(statusColetaPainel(a)));
+   bar.max=Math.max(rows.length,1);bar.value=0;
+   for(const a of rows){
+    if(!d.open)break;status.textContent='Consultando coleta '+a.codigo_coleta+' • '+(bar.value+1)+'/'+rows.length;
+    try{
+     const r=await fetch('/api/integracoes?'+new URLSearchParams({action:'consultar-coleta-rodonaves',id:String(a.codigo_coleta)}),{headers:{'x-integrations-admin-key':admin}});
+     const x=await r.json().catch(()=>({}));resultados.set(a.id,r.ok&&x.ok!==false?x:{erro:x.erro||'HTTP '+r.status});
+    }catch(e){resultados.set(a.id,{erro:e.message});}bar.value++;
+   }
+   if(!rows.length)bar.value=1;render();status.textContent+=' '+rows.length+' coleta(s) Rodonaves elegível(is); demais dependem de integração ou confirmação externa.';
+  }catch(e){status.textContent='Falha: '+e.message;}finally{btn.disabled=false;filtro.disabled=false;}
+ };
+}
+
 async function abrirLinhaTempoRastreio(id){
   const modal=garantirModalLinhaTempoRastreio();modal.classList.add("ativo");
   const body=document.getElementById("rastTimelineBody");body.innerHTML='<div class="rast-timeline-vazio">Buscando histórico completo na transportadora…</div>';
@@ -4728,6 +4895,7 @@ async function abrirLinhaTempoRastreio(id){
       }
     }
     eventos=[...map.values()].filter(e=>!(/^\d{1,4}$/.test(String(e.titulo||"").trim()) && String(e.descricao||"").trim())).sort((a,b)=>(dataEventoTimeline(b.data)?.getTime()||0)-(dataEventoTimeline(a.data)?.getTime()||0));
+    eventos=rastDedupeV543(eventos);
     const etapas=["Pedido/coleta","Coletada","Em transferência","Unidade de destino","Saiu para entrega","Entregue"];
     const redespacho=estadoRedespachoV523(rastro,eventos);
     if(redespacho){etapas.splice(0,etapas.length,'Pedido/coleta','Coletada','Em transferência','Entregue à parceira','Transporte final','Recebida na Sofisticatto');}
@@ -4742,7 +4910,8 @@ async function abrirLinhaTempoRastreio(id){
     if(avisoAoVivo&&!eventos.length)alertas+=`<div class="rast-timeline-aviso">⚠ Consulta ao vivo: ${escaparHtmlEmail(avisoAoVivo)}</div>`;
     const prevV415=redespacho?{texto:'Pendente de confirmação da transportadora de redespacho',origem:''}:previsaoRastreioV415(rastro,vivo,eventos);
     if(redespacho)alertas+='<div class="rast-timeline-aviso"><b>Redespacho: entrega intermediária, não recebimento final.</b><br>Transportadora cadastrada: '+escaparHtmlEmail(redespacho.parceiro)+'<br>Continue acompanhando o segundo trecho. <button class="btn azul" type="button" id="rastConsultarRedespachoV523">Consultar segunda etapa / CT-e</button><div id="rastResultadoRedespachoV523" aria-live="polite"></div></div>';
-    const previsaoHtmlV415=`<div class="rast-resumo-api" style="margin:10px 0"><span>📅 <b>Previsão de entrega:</b> ${escaparHtmlEmail(prevV415.texto)} ${prevV415.origem?`<small>(${escaparHtmlEmail(prevV415.origem)})</small>`:""}</span></div>`;
+    const agendaV543=await rastAgendaV543(rastro).catch(()=>null);
+    const previsaoHtmlV415=rastFichaV543(rastro,vivo,eventos,agendaV543,prevV415);
     const etapasHtml=`<div class="rast-etapas-box"><div class="rast-etapas-titulo">Etapas da entrega <small style="font-weight:500;color:#77718d">(situação cadastrada e ocorrências disponíveis)</small></div><div class="rast-etapas">${etapas.map((x,i)=>`<div class="rast-etapa ${i<atual?'concluida':i===atual?'atual':''}"><div class="rast-etapa-dot">${i<atual?'✓':i===atual?'●':i+1}</div><div>${x}</div></div>`).join("")}</div>${locais.length?`<div class="rast-rota-locais"><b style="font-size:11px;color:#655f77">Locais registrados:</b>${locais.map(l=>`<span class="rast-rota-chip">📍 ${escaparHtmlEmail(l)}</span>`).join("")}</div>`:""}</div>`;
     if(!eventos.length){
       body.innerHTML=alertas+previsaoHtmlV415+etapasHtml+
@@ -4751,7 +4920,7 @@ async function abrirLinhaTempoRastreio(id){
         '</p></div>';return;
     }
     const oficiais=eventos.filter(e=>e.oficial).length;
-    const resumo=/correios|coreios|braspress|rodonaves|sigmalog|transpress/i.test(nome)?`<div class="rast-resumo-api"><span>📦 ${oficiais||eventos.length} ocorrência(s) detalhada(s)</span>${rastro.previsao_entrega?`<span>📅 Previsão: ${escaparHtmlEmail(formatarDataTimelineBR(rastro.previsao_entrega))}</span>`:""}<span>🔄 Atualizado: ${new Date().toLocaleString("pt-BR")}</span></div>`:"";
+    const resumo=/correios|coreios|braspress|rodonaves|sigmalog|transpress/i.test(nome)?`<div class="rast-resumo-api"><span>📦 ${oficiais||eventos.length} ocorrência(s) detalhada(s)</span><span>🔄 Última consulta: ${escaparHtmlEmail(rastDataV543(rastro.consultado_api_em)||'Não informada')}</span></div>`:"";
     const conhecimentosBraspress=/braspress/i.test(nome)&&Array.isArray(vivo?.conhecimentos)?vivo.conhecimentos:[];
     const detalhesBraspress=conhecimentosBraspress.length?`<div class="rast-etapas-box" style="margin-top:12px"><div class="rast-etapas-titulo">Dados do conhecimento Braspress</div>${conhecimentosBraspress.map(c=>`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px;font-size:12px;line-height:1.45"><div><b>Conhecimento/AWB:</b> ${escaparHtmlEmail(c.numero||"—")}</div><div><b>Status:</b> ${escaparHtmlEmail(c.status||"—")}</div><div><b>Origem:</b> ${escaparHtmlEmail(c.origem||[c.cidadeColeta,c.ufColeta].filter(Boolean).join(" / ")||"—")}</div><div><b>Destino:</b> ${escaparHtmlEmail([c.cidade,c.uf].filter(Boolean).join(" / ")||"—")}</div><div><b>Emissão:</b> ${escaparHtmlEmail(c.emissao||"—")}</div><div><b>Previsão:</b> ${escaparHtmlEmail(c.previsaoEntrega||"—")}</div><div><b>Volumes:</b> ${escaparHtmlEmail(c.volumes??"—")}</div><div><b>Peso:</b> ${escaparHtmlEmail(c.peso??"—")}</div><div><b>Valor mercadoria:</b> ${escaparHtmlEmail(c.valorMercantil??"—")}</div><div><b>Frete:</b> ${escaparHtmlEmail(c.totalFrete??"—")}</div><div><b>Última ocorrência:</b> ${escaparHtmlEmail(c.ultimaOcorrencia||"—")}</div><div><b>Data ocorrência:</b> ${escaparHtmlEmail(c.dataOcorrencia||"—")}</div></div>`).join("")}</div>`:"";
     body.innerHTML=alertas+previsaoHtmlV415+etapasHtml+resumo+detalhesBraspress+`<div class="rast-historico-titulo">Histórico completo das ocorrências (${eventos.length})</div><div class="rast-timeline">${eventos.map((e,i)=>{const detalhes=[];if(e.unidade)detalhes.push(`🏤 Unidade: ${escaparHtmlEmail(e.unidade)}`);if(e.destino)detalhes.push(`➡ Destino: ${escaparHtmlEmail(e.destino)}`);if(e.codigo)detalhes.push(`Código: ${escaparHtmlEmail(e.codigo)}`);if(e.recebedor)detalhes.push(`👤 Recebedor: ${escaparHtmlEmail(e.recebedor)}`);if(e.documentoRecebedor)detalhes.push(`Documento: ${escaparHtmlEmail(e.documentoRecebedor)}`);return `<div class="rast-evento ${i===0?'atual':''}"><div class="rast-evento-titulo">${escaparHtmlEmail(e.titulo||"Ocorrência")}</div><div class="rast-evento-data">${e.data&&dataEventoTimeline(e.data)?dataEventoTimeline(e.data).toLocaleString("pt-BR"):"Data não informada"}</div>${e.descricao&&textoNormalizadoTimeline(e.descricao)!==textoNormalizadoTimeline(e.titulo)?`<div class="rast-evento-desc">${escaparHtmlEmail(e.descricao)}</div>`:""}${e.local?`<div class="rast-evento-local">📍 ${escaparHtmlEmail(e.local)}</div>`:""}${detalhes.length?`<div class="rast-evento-detalhes">${detalhes.map(x=>`<span class="rast-evento-detalhe">${x}</span>`).join("")}</div>`:""}<div class="rast-evento-fonte">Fonte: ${escaparHtmlEmail(e.fonte||"Portal")}</div></div>`}).join("")}</div>`;
