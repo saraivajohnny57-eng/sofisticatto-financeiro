@@ -4644,8 +4644,27 @@ function rastValorV543(v){
  return Number.isFinite(n)&&n>=0?n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'';
 }
 function rastPrimeiroV543(...vs){return vs.find(v=>typeof v==='number'||typeof v==='string'&&v.trim())??'';}
+function rastDadosOcorrenciaV544(eventos){
+ const dados={};
+ for(const e of eventos.slice().filter(e=>e.oficial&&dataEventoTimeline(e.data)).sort((a,b)=>dataEventoTimeline(b.data)-dataEventoTimeline(a.data))){
+  const t=String(e.descricao||'');
+  if(!dados.peso){
+   const m=t.match(/\b(\d+(?:[.,]\d+)?)\s*kg\b/i);
+   if(m&&Number(m[1].replace(',','.'))>0)dados.peso=m[1].replace('.',',');
+  }
+  if(!dados.volumes){
+   const m=t.match(/\b(\d+)\s*volumes?\b/i);
+   if(m&&Number(m[1])>0)dados.volumes=m[1];
+  }
+  if(!dados.destino){
+   const m=t.match(/\bDestino\s*:\s*([^.;\n]+?)(?=\s+Previs[aã]o\b|[.;\n]|$)/i);
+   if(m)dados.destino=m[1].trim();
+  }
+ }
+ return dados;
+}
 function rastLocalV543(eventos){
- return eventos.filter(e=>dataEventoTimeline(e.data)&&typeof e.local==='string'&&e.local.trim()&&!/ultima ocorrencia registrada|awb disponivel|previsao de entrega|etiqueta emitida|pre.postagem|aguardando postagem|ct.e autorizado/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))).slice().sort((a,b)=>dataEventoTimeline(b.data)-dataEventoTimeline(a.data))[0]||null;
+ return eventos.filter(e=>dataEventoTimeline(e.data)&&typeof e.local==='string'&&e.local.trim()&&!/ultima ocorrencia registrada|awb disponivel|previsao de entrega|etiqueta emitida|pre.postagem|aguardando postagem/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))).slice().sort((a,b)=>dataEventoTimeline(b.data)-dataEventoTimeline(a.data))[0]||null;
 }
 function rastDedupeV543(eventos){
  return eventos.filter(e=>{
@@ -4666,19 +4685,21 @@ function rastFichaV543(r,v,eventos,a,prev){
  if(a&&String(a.transportadora_id)!==String(r.transportadora_id))a=null;
  const d=a?.dados||{},conhecimentos=v?.conhecimentos?.length?v.conhecimentos:api.conhecimentos;
  const k=Array.isArray(conhecimentos)&&conhecimentos.length===1?conhecimentos[0]:{};
- const loc=rastLocalV543(eventos);
+ const loc=rastLocalV543(eventos), eventoDados=rastDadosOcorrenciaV544(eventos);
  const ev=eventos.filter(e=>dataEventoTimeline(e.data)&&/coleta realizada|mercadoria coletada|objeto postado|recebido pela transportadora|retirada realizada/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))&&!/nao colet|aguardando|tentativa|nao realizada/i.test(textoNormalizadoTimeline(e.titulo+' '+e.descricao))).sort((a,b)=>dataEventoTimeline(a.data)-dataEventoTimeline(b.data))[0];
  const pick=rastPrimeiroV543, money=rastValorV543, chave=String(r.chave_nfe||'').replace(/\D/g,'');
  const campos=[
  ['Transportadora',nome],['Situação registrada',statusLabelRastreamento(r.status)],
  ['NF-e',r.numero_nfe],['CT-e',r.numero_cte],['Código de rastreio',r.protocolo_rastreio],['Protocolo de coleta',a?.codigo_coleta],
- ['Último local informado',loc?.local,loc?rastDataV543(loc.data)+' • '+(loc.fonte||'Ocorrência'):'Não é localização GPS'],
- ['Destino informado',pick(d.cidade_destino,k.cidade&&[k.cidade,k.uf].filter(Boolean).join(' / '))],
+ ['Última unidade registrada',loc?.local,loc?rastDataV543(loc.data)+' • '+(loc.fonte||'Ocorrência')+' • Não é GPS':'Sem unidade confirmada'],
+ ['Destino cadastrado',d.cidade_destino,'Cadastro da remessa'],
+ ['Destino da transportadora',pick(k.cidade&&[k.cidade,k.uf].filter(Boolean).join(' / '),eventoDados.destino),'Pode ser unidade intermediária; não substitui destino final'],
  ['Coleta efetiva / postagem',rastDataV543(a?.coletado_em||ev?.data),a?.coletado_em?'Registro de coleta':ev?'Ocorrência de coleta/postagem':'Sem confirmação'],
  ['Coleta programada',rastDataV543(a?.data_programada),'Agendamento cadastrado'],
  ['Previsão de entrega',prev.texto,prev.origem],
  ['Motorista',pick(v?.motorista?.nome,v?.nomeMotorista,api.motorista?.nome,api.nomeMotorista,a?.consulta_api?.Driver?.Name,a?.consulta_api?.driver?.name,d.nome_motorista)],
- ['Volumes',pick(r.volumes,k.volumes,d.volumes)],['Peso (kg)',pick(r.peso,k.peso,d.peso)],
+ ['Volumes cadastrados',pick(r.volumes,d.volumes),'Cadastro da remessa'],['Volumes da transportadora',pick(k.volumes,eventoDados.volumes),'Conhecimento ou ocorrência'],
+ ['Peso cadastrado (kg)',pick(r.peso,d.peso),'Cadastro da remessa'],['Peso da transportadora (kg)',pick(k.peso,eventoDados.peso),'Conhecimento ou ocorrência'],
  ['Valor da NF',money(pick(r.valor_nf,d.valor_nf))],['Valor mercadoria (CT-e)',money(k.valorMercantil)],
  ['Frete informado pela API',money(pick(k.totalFrete,v?.valorFrete,api.valorFrete))],
  ['Frete negociado / cotado',money(pick(d.valor_frete_negociado,d.valor_frete))],
@@ -4753,8 +4774,25 @@ async function rastProgramacaoV543(){
  const filtro=document.createElement('input');filtro.type='date';filtro.value=rastDiaV543(new Date());
  const btn=document.createElement('button');btn.className='btn azul';btn.type='button';btn.textContent='Verificar programação na API';
  const topo=document.createElement('div');topo.style.cssText='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0';topo.append(filtro,btn);
- const lista=document.createElement('div');area.append(topo,lista);
+ const gmailBtn=document.createElement('button');gmailBtn.className='btn azul';gmailBtn.type='button';gmailBtn.textContent='Consultar programação no Gmail';topo.append(gmailBtn);
+ const gmailArea=document.createElement('div');gmailArea.style.cssText='white-space:pre-line;padding:8px;color:#554b80';
+ const lista=document.createElement('div');area.append(topo,gmailArea,lista);
  let resultados=new Map();
+ gmailBtn.onclick=async()=>{
+  gmailBtn.disabled=true;btn.disabled=true;filtro.disabled=true;gmailArea.textContent='Consultando mensagens de programação Braspress…';
+  try{
+   const admin=await chaveAdminColeta();if(!admin){gmailArea.textContent='Consulta não autorizada.';return;}
+   const dia=filtro.value;
+   const resp=await fetch('/api/integracoes?action=descobrir-entradas-gmail',{method:'POST',headers:{'Content-Type':'application/json','x-integrations-admin-key':admin},body:JSON.stringify({programacaoBraspress:true,dia})});
+   const x=await resp.json().catch(()=>({}));if(!resp.ok||x.ok!==true)throw Error(x.erro||'Consulta indisponível');
+   const registrosDia=registros(),rows=(x.resultados||[]),unique=new Map();
+   for(const it of rows)unique.set([it.protocolo,it.horarioInicio,it.horarioFim].join('|'),it);
+   gmailArea.textContent=[unique.size+' programação(ões) Braspress localizada(s) no Gmail'+(x.parcial?' • consulta parcial':''),...Array.from(unique.values()).map(it=>{
+    const vinculos=registrosDia.filter(a=>/braspress/i.test(a.frete_transportadoras?.nome||'')&&String(a.codigo_coleta||'').trim().toUpperCase()===it.protocolo);
+    return it.protocolo+' • '+it.horarioInicio+' às '+it.horarioFim+' • '+(vinculos.length===1?'Protocolo correspondente: '+(vinculos[0].cliente_nome||'coleta cadastrada'):vinculos.length>1?'Vínculo ambíguo — conferir':'Sem vínculo exato no portal');
+   }), 'Somente leitura. Programação por e-mail não comprova retirada.'].join('\n');
+  }catch(e){gmailArea.textContent='Gmail: '+e.message;}finally{gmailBtn.disabled=false;btn.disabled=false;filtro.disabled=false;}
+ };
  const registros=()=> (coletaAgendamentos||[]).filter(a=>!coletaEhRascunhoVazio(a)&&a.status!=='rascunho'&&!a.dados?.arquivado_painel&&rastDiaV543(a.data_programada)===filtro.value);
  const render=()=>{
   lista.replaceChildren();const rows=registros();
@@ -4768,9 +4806,9 @@ async function rastProgramacaoV543(){
   }
   if(!rows.length)lista.textContent='Nenhuma coleta com data cadastrada para esse dia.';
  };
- filtro.onchange=()=>{resultados=new Map();render();};bar.max=1;bar.value=1;render();
+ filtro.onchange=()=>{resultados=new Map();gmailArea.textContent='';render();};bar.max=1;bar.value=1;render();
  btn.onclick=async()=>{
-  btn.disabled=true;filtro.disabled=true;
+  btn.disabled=true;gmailBtn.disabled=true;filtro.disabled=true;
   try{
    const admin=await chaveAdminColeta();if(!admin)return;
    const rows=registros().filter(a=>/rodonaves/i.test(a.frete_transportadoras?.nome||'')&&codigoColetaPodeConsultar(a)&&!['coletado','cancelado','cancelamento_solicitado','nao_coletada'].includes(statusColetaPainel(a)));
@@ -4783,7 +4821,7 @@ async function rastProgramacaoV543(){
     }catch(e){resultados.set(a.id,{erro:e.message});}bar.value++;
    }
    if(!rows.length)bar.value=1;render();status.textContent+=' '+rows.length+' coleta(s) Rodonaves elegível(is); demais dependem de integração ou confirmação externa.';
-  }catch(e){status.textContent='Falha: '+e.message;}finally{btn.disabled=false;filtro.disabled=false;}
+  }catch(e){status.textContent='Falha: '+e.message;}finally{btn.disabled=false;gmailBtn.disabled=false;filtro.disabled=false;}
  };
 }
 
@@ -4909,6 +4947,7 @@ async function abrirLinhaTempoRastreio(id){
     if(rastro.sincronizacao_erro&&!incidente)alertas+=`<div class="rast-timeline-aviso">⚠ ${escaparHtmlEmail(rastro.sincronizacao_erro)}</div>`;
     if(avisoAoVivo&&!eventos.length)alertas+=`<div class="rast-timeline-aviso">⚠ Consulta ao vivo: ${escaparHtmlEmail(avisoAoVivo)}</div>`;
     const prevV415=redespacho?{texto:'Pendente de confirmação da transportadora de redespacho',origem:''}:previsaoRastreioV415(rastro,vivo,eventos);
+    const pm=String(prevV415.texto||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(pm&&atual<5&&pm[3]+'-'+pm[2]+'-'+pm[1]<rastDiaV543(new Date()))alertas+='<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>Previsão de entrega vencida.</b> Sem confirmação de entrega no rastreio; verificar com a transportadora.</div>';
     if(redespacho)alertas+='<div class="rast-timeline-aviso"><b>Redespacho: entrega intermediária, não recebimento final.</b><br>Transportadora cadastrada: '+escaparHtmlEmail(redespacho.parceiro)+'<br>Continue acompanhando o segundo trecho. <button class="btn azul" type="button" id="rastConsultarRedespachoV523">Consultar segunda etapa / CT-e</button><div id="rastResultadoRedespachoV523" aria-live="polite"></div></div>';
     const agendaV543=await rastAgendaV543(rastro).catch(()=>null);
     const previsaoHtmlV415=rastFichaV543(rastro,vivo,eventos,agendaV543,prevV415);
