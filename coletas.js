@@ -2825,8 +2825,7 @@ async function consultarRastreioSSWRegistro(id){
     .order("created_at",{ascending:false})
     .limit(25);
   if(rastro.chave_nfe)q=q.eq("chave_nfe",String(rastro.chave_nfe).replace(/\D/g,""));
-  else if(rastro.numero_nfe)q=q.eq("numero_nfe",String(rastro.numero_nfe));
-  else throw new Error("Informe NF ou chave NF-e para consultar as ocorrências SSW.");
+  else return {rastro,ocorrencia:null}; // Sem chave exata, não atribuir webhook de outra NF.
   const resp=await q;
   if(resp.error)throw resp.error;
   const chaveRegistro=String(rastro.chave_nfe||"").replace(/\D/g,"");
@@ -2837,7 +2836,7 @@ async function consultarRastreioSSWRegistro(id){
     const on=nomeNormalizadoTransportadora(o.transportadora_nome);
     if(!on)return chaveRegistro.length===44 && chaveOcorrencia===chaveRegistro;
     if(!alvo)return false;
-    return alvo===on || alvo.includes(on) || on.includes(alvo);
+    return alvo===on;
   });
   const timestampOcorrencia=o=>{
     const t=Date.parse(o.data_hora_evento||o.processado_em||o.created_at||"");
@@ -2847,7 +2846,7 @@ async function consultarRastreioSSWRegistro(id){
   const ultimaAnterior=Date.parse(rastro.ultima_ocorrencia_em||"");
   const dataNova=ocorrencia?timestampOcorrencia(ocorrencia):0;
   const statusFinalizado=(['recebido','cancelado'].includes(String(rastro.status||'').toLowerCase())||
-    (String(rastro.status||'').toLowerCase()==='entregue'&&Boolean(rastro.finalizado_em)));
+    String(rastro.status||'').toLowerCase()==='entregue');
   const ocorrenciaNova=!!ocorrencia && !statusFinalizado && dataNova>0 &&
     (!Number.isFinite(ultimaAnterior) || dataNova>ultimaAnterior);
 
@@ -4602,14 +4601,14 @@ async function abrirLinhaTempoRastreio(id){
     if(vivo?.dados && !braspressOficial && !(/correios|coreios/i.test(nome)&&Array.isArray(vivo?.eventos)&&vivo.eventos.length))eventos.push(...extrairEventosTimelineGenericos(vivo.dados,vivo.metodoConsulta||rastro.metodo_consulta||"API da transportadora"));
     rastro=await obterRastreamentoPorId(id)||rastro;
     if(rastro.consulta_api && !braspressOficial && !(/correios|coreios/i.test(nome)&&eventos.some(e=>e.oficial))) {
-      const eventosSalvos=/braspress/i.test(nome)&&Array.isArray(rastro.consulta_api?.eventos)?rastro.consulta_api.eventos:[];
-      if(eventosSalvos.length)eventos.push(...eventosSalvos.map(e=>({...e,fonte:rastro.metodo_consulta||"Braspress API V3",oficial:true})));
+      const eventosSalvos=/SSW/i.test(rastro.metodo_consulta||"")&&Array.isArray(rastro.consulta_api?._portalSSW?.eventos)?rastro.consulta_api._portalSSW.eventos:/braspress/i.test(nome)&&Array.isArray(rastro.consulta_api?.eventos)?rastro.consulta_api.eventos:[];
+      if(eventosSalvos.length)eventos.push(...eventosSalvos.map(e=>({...e,fonte:rastro.metodo_consulta||"API da transportadora",oficial:true})));
       else eventos.push(...extrairEventosTimelineGenericos(rastro.consulta_api,rastro.metodo_consulta||"API da transportadora"));
     }
     if(transportadoraEhSSW(nome)||/accert|\btg\b/i.test(nome)){
       let q=banco.from("ssw_ocorrencias_recebidas").select("*").order("data_hora_evento",{ascending:false,nullsFirst:false}).limit(150);
-      if(rastro.chave_nfe)q=q.eq("chave_nfe",String(rastro.chave_nfe).replace(/\D/g,""));else if(rastro.numero_nfe)q=q.eq("numero_nfe",String(rastro.numero_nfe));
-      const rr=await q;if(!rr.error)for(const o of (rr.data||[]))eventos.push({titulo:o.descricao||o.codigo_ocorrencia?String(o.descricao||`Ocorrência ${o.codigo_ocorrencia}`):"Ocorrência SSW",descricao:[o.descricao,o.complemento].filter(Boolean).join(" — "),data:o.data_hora_evento||o.processado_em||o.created_at,local:o.cidade||o.filial||null,fonte:"SSW — ocorrência recebida"});
+      const chaveSSW=String(rastro.chave_nfe||"").replace(/\D/g,"");
+      const rr=chaveSSW.length===44?await q.eq("chave_nfe",chaveSSW):{data:[]};if(!rr.error)for(const o of (rr.data||[]).filter(o=>nomeNormalizadoTransportadora(o.transportadora_nome)===nomeNormalizadoTransportadora(nome)))eventos.push({titulo:o.descricao||o.codigo_ocorrencia?String(o.descricao||`Ocorrência ${o.codigo_ocorrencia}`):"Ocorrência SSW",descricao:[o.descricao,o.complemento].filter(Boolean).join(" — "),data:o.data_hora_evento||o.processado_em||o.created_at,local:o.cidade||o.filial||null,fonte:"SSW — ocorrência recebida"});
     }
     if(rastro.ultima_ocorrencia && !(/correios|coreios/i.test(nome)&&eventos.some(e=>e.oficial)))eventos.push({titulo:"Última ocorrência registrada",descricao:rastro.ultima_ocorrencia,data:rastro.ultima_ocorrencia_em||rastro.atualizado_em,local:null,fonte:rastro.metodo_consulta||"Portal Sofisticatto"});
     const map=new Map();
@@ -4645,7 +4644,7 @@ async function abrirLinhaTempoRastreio(id){
     const prevV415=redespacho?{texto:'Pendente de confirmação da transportadora de redespacho',origem:''}:previsaoRastreioV415(rastro,vivo,eventos);
     if(redespacho)alertas+='<div class="rast-timeline-aviso"><b>Redespacho: entrega intermediária, não recebimento final.</b><br>Transportadora cadastrada: '+escaparHtmlEmail(redespacho.parceiro)+'<br>Continue acompanhando o segundo trecho. <button class="btn azul" type="button" id="rastConsultarRedespachoV523">Consultar segunda etapa / CT-e</button><div id="rastResultadoRedespachoV523" aria-live="polite"></div></div>';
     const previsaoHtmlV415=`<div class="rast-resumo-api" style="margin:10px 0"><span>📅 <b>Previsão de entrega:</b> ${escaparHtmlEmail(prevV415.texto)} ${prevV415.origem?`<small>(${escaparHtmlEmail(prevV415.origem)})</small>`:""}</span></div>`;
-    const etapasHtml=`<div class="rast-etapas-box"><div class="rast-etapas-titulo">Etapas da entrega <small style="font-weight:500;color:#77718d">(progressão estimada com base nas ocorrências reais)</small></div><div class="rast-etapas">${etapas.map((x,i)=>`<div class="rast-etapa ${i<atual?'concluida':i===atual?'atual':''}"><div class="rast-etapa-dot">${i<atual?'✓':i===atual?'●':i+1}</div><div>${x}</div></div>`).join("")}</div>${locais.length?`<div class="rast-rota-locais"><b style="font-size:11px;color:#655f77">Locais registrados:</b>${locais.map(l=>`<span class="rast-rota-chip">📍 ${escaparHtmlEmail(l)}</span>`).join("")}</div>`:""}</div>`;
+    const etapasHtml=`<div class="rast-etapas-box"><div class="rast-etapas-titulo">Etapas da entrega <small style="font-weight:500;color:#77718d">(situação cadastrada e ocorrências disponíveis)</small></div><div class="rast-etapas">${etapas.map((x,i)=>`<div class="rast-etapa ${i<atual?'concluida':i===atual?'atual':''}"><div class="rast-etapa-dot">${i<atual?'✓':i===atual?'●':i+1}</div><div>${x}</div></div>`).join("")}</div>${locais.length?`<div class="rast-rota-locais"><b style="font-size:11px;color:#655f77">Locais registrados:</b>${locais.map(l=>`<span class="rast-rota-chip">📍 ${escaparHtmlEmail(l)}</span>`).join("")}</div>`:""}</div>`;
     if(!eventos.length){
       body.innerHTML=alertas+previsaoHtmlV415+etapasHtml+
         '<div class="rast-timeline-vazio"><b>Sem ocorrências confirmadas pela transportadora.</b><p>'+
