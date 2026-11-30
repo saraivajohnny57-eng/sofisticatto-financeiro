@@ -2808,7 +2808,7 @@ async function consultarRastreioSSWDiretoRegistro(id,{chave=null}={}){
   const dados=await resposta.json().catch(()=>({}));
   if(!resposta.ok){
     const d=dados.diagnostico||{};
-    const detalhe=[dados.erro||`HTTP ${resposta.status}`,`Código: ${dados.codigo||'HTTP_'+resposta.status}`,`Etapa: ${d.etapa||'consulta'}`,d.numeroNfe?`NF-e: ${d.numeroNfe}`:'',d.chaveNfeFinal?`Chave NF-e (8 finais): ${d.chaveNfeFinal}`:'',d.httpExterno?`HTTP externo: ${d.httpExterno}`:'',d.orientacao||''].filter(Boolean).join('\\n');
+    const detalhe=[dados.erro||`HTTP ${resposta.status}`,`Código: ${dados.codigo||'HTTP_'+resposta.status}`,`Etapa: ${d.etapa||'consulta'}`,d.numeroNfe?`NF-e: ${d.numeroNfe}`:'',d.chaveNfeFinal?`Chave NF-e (8 finais): ${d.chaveNfeFinal}`:'',d.httpExterno?`HTTP externo: ${d.httpExterno}`:'',d.orientacao||''].filter(Boolean).join('\n');
     const erro=new Error(detalhe);erro.codigo=dados.codigo||null;erro.detalhes=dados;throw erro;
   }
   return {rastro,dados};
@@ -2989,6 +2989,10 @@ async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarre
    if(!silencioso)alert(`SSW não retornou novas ocorrências confirmadas para a NF ${rastro.numero_nfe||'—'}.\n\n${resultado?.motivo||'Nenhuma ocorrência encontrada.'}\n\nO histórico anterior foi preservado.`);
    return false;
   }
+  if(resultado.transportadora&&!rastCarrierEquivV542(rastro.frete_transportadoras?.nome,resultado.transportadora)){
+   if(!silencioso)await rastAuditarIndividualV542(rastro,[{id:rastro.id,ok:false,sugestaoTransportadora:{nome:resultado.transportadora,fonte:'SSW — identificação explícita pela chave NF-e'}}]);return false;
+  }
+  if(resultado.transportadoraAmbigua)return false;
   const eventos=resultado.ocorrencias.map(e=>({ocorrencia:e.titulo,descricao:e.descricao,data_hora:e.data,cidade:e.local}));
   const antigo=Array.isArray(rastro.consulta_api?.tracking)?rastro.consulta_api.tracking:[];
   const identidade=e=>[e.ocorrencia,e.descricao,e.data_hora,e.cidade].map(x=>String(x||'').trim()).join('|');
@@ -3008,7 +3012,7 @@ async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarre
     metodo_consulta:'SSW Tracking DANFE',consultado_api_em:new Date().toISOString(),
     atualizado_em:new Date().toISOString()};
   // Não rebaixa um status entregue nem substitui eventos por uma resposta vazia.
-  if(!['entregue','recebido'].includes(String(rastro.status||'').toLowerCase())&&ultimo){
+  if(!['entregue','recebido','cancelado'].includes(String(rastro.status||'').toLowerCase())&&ultimo){
    const ant=dataEventoTimeline(rastro.ultima_ocorrencia_em)?.getTime();
    const nov=dataEventoTimeline(ultimo.data_hora)?.getTime();
    if(Number.isFinite(nov)&&(!Number.isFinite(ant)||nov>=ant)){
@@ -3044,6 +3048,7 @@ async function atualizarRastreioIntegrado(id,botao=null){
   const rastro=await obterRastreamentoPorId(id); if(!rastro)return alert("Rastreio não encontrado.");
   const nome=rastro.frete_transportadoras?.nome||"";
   const nomeTipoV464=nomeNormalizadoTransportadora(nome);
+  if(await rastAuditarIndividualV542(rastro).catch(()=>false))return;
   if(rastro.sentido==='entrada'&&typeof window.atualizarEntradaMultiV524==='function')return window.atualizarEntradaMultiV524(rastro,botao);
   // Nunca direcionar uma API própria ou privada para o SSW por ter chave NF-e.
   if(/(^| )uniao( |$)/.test(nomeTipoV464)){
@@ -3130,6 +3135,8 @@ async function atualizarRastreioIntegrado(id,botao=null){
           alert(`Rastreio SSW atualizado.\n\nTransportadora: ${nome}\nNF: ${rastro.numero_nfe||"—"}\nStatus: ${dados.statusBruto||statusLabelRastreamento(dados.status)}${dados.local?`\nLocal: ${dados.local}`:""}${dados.ultimaOcorrenciaEm?`\nData/hora: ${new Date(dados.ultimaOcorrenciaEm).toLocaleString("pt-BR")}`:""}${dados.totalEventos?`\nEventos encontrados: ${dados.totalEventos}`:""}`);
         }
       }catch(direto){
+        if(direto.detalhes?.sugestaoTransportadora){await rastAuditarIndividualV542(rastro,[{id:rastro.id,ok:false,sugestaoTransportadora:direto.detalhes.sugestaoTransportadora}]);return;}
+        if(direto.codigo==='SSW_TRANSPORTADORA_AMBIGUA'){alert(direto.message);return;}
         const {ocorrencia}=await consultarRastreioSSWRegistro(id);
         await carregarRastreamentosLogistica(rastro.sentido||"saida");await carregarRastreamentosEntregues();
         if(ocorrencia){
@@ -3178,7 +3185,98 @@ async function atualizarRastreioRodonaves(id,botao=null){
 }
 
 
+
+/* V542: progresso modal e auditoria de vínculos, sem trocar por aproximação. */
+function rastCarrierV542(v){return nomeNormalizadoTransportadora(v).replace(/\b(?:ltda|eireli|eire|sa|me|epp)\b/g,'').replace(/\s+/g,' ').trim();}
+function rastCarrierEquivV542(a,b){
+ const x=rastCarrierV542(a),y=rastCarrierV542(b);
+ return !!x&&!!y&&(x===y||(x.length>=4&&y.startsWith(x+' '))||(y.length>=4&&x.startsWith(y+' ')));
+}
+function rastDialogV542(titulo){
+ let d=document.getElementById('rastAuditoriaV542');
+ if(!d){
+  d=document.createElement('dialog');d.id='rastAuditoriaV542';
+  d.style.cssText='width:min(850px,92vw);max-height:85vh;border:1px solid #d7cbea;border-radius:16px;padding:22px;color:#30285b;box-shadow:0 16px 60px #0004;overflow:auto';
+  d.innerHTML='<h2 data-titulo style="margin:0 0 14px;font-size:22px"></h2><progress style="width:100%;accent-color:#6051a8" max="6" value="0"></progress><p data-status aria-live="polite"></p><div data-lista></div><button class="btn azul" type="button" data-fechar>Fechar</button>';
+  d.querySelector('[data-fechar]').onclick=()=>d.close();document.body.append(d);
+ }
+ d.querySelector('[data-titulo]').textContent=titulo;
+ d.querySelector('[data-lista]').replaceChildren();
+ if(!d.open)d.showModal();
+ return d;
+}
+function rastProgressoModalV542(etapa,texto,estado){
+ const d=document.getElementById('rastAuditoriaV542');if(!d?.open)return;
+ const bar=d.querySelector('progress');
+ if(estado==='indeterminado')bar.removeAttribute('value');else bar.value=estado==='concluido'?6:Math.max(0,Math.min(5,etapa));
+ d.querySelector('[data-status]').textContent=texto;
+}
+function rastSugestoesV542(registros,retornos,webhooks){
+ const out=[];
+ for(const r of registros){
+  if(r.status==='cancelado')continue;
+  const atual=r.frete_transportadoras?.nome||'';
+  const resposta=(retornos||[]).find(x=>String(x.id)===String(r.id))?.sugestaoTransportadora;
+  const k=String(r.chave_nfe||'').replace(/\D/g,'');
+  const oficiais=[...(k.length===44?(webhooks||[]).filter(w=>w.chave_nfe===k).map(w=>({nome:w.transportadora_nome,fonte:'Ocorrência SSW recebida com a mesma chave NF-e'})):[]),...(resposta?.nome?[resposta]:[])];
+  const salvo=r.consulta_api?._portalSSW?.transportadora||r.consulta_api?.transportadora_ssw;
+  if(salvo&&/SSW Tracking/i.test(r.metodo_consulta||''))oficiais.push({nome:salvo,fonte:'Identificação explícita SSW salva no histórico'});
+  const unicos=[...new Map(oficiais.filter(x=>rastCarrierV542(x.nome)).map(x=>[rastCarrierV542(x.nome),x])).values()];
+  if(unicos.length===1&&!rastCarrierEquivV542(atual,unicos[0].nome))out.push({r,atual,...unicos[0]});
+  else if(unicos.length>1&&unicos.some(x=>!rastCarrierEquivV542(atual,x.nome)))out.push({r,atual,nome:unicos.map(x=>x.nome).join(' / '),fonte:'Múltiplas transportadoras — possível redespacho',ambigua:true});
+ }
+ return out;
+}
+async function rastLerWebhooksV542(registros){
+ const keys=[...new Set(registros.map(r=>String(r.chave_nfe||'').replace(/\D/g,'')).filter(k=>k.length===44))];
+ const rows=[];let incompleto=false;
+ // Apenas identidade da remessa: não transferir payloads de ocorrência em massa.
+ for(let i=0;i<keys.length;i+=40){
+  const q=await banco.from('ssw_ocorrencias_recebidas').select('chave_nfe,transportadora_nome').in('chave_nfe',keys.slice(i,i+40)).limit(1000);
+  if(q.error){incompleto=true;continue;}if((q.data||[]).length===1000)incompleto=true;
+  rows.push(...(q.data||[]));
+ }
+ return {rows,incompleto};
+}
+async function rastMostrarSugestoesV542(d,registros,retornos=[],resumo=''){
+ const area=d.querySelector('[data-lista]');area.replaceChildren();
+ const {rows,incompleto}=await rastLerWebhooksV542(registros);
+ const sugestoes=rastSugestoesV542(registros,retornos,rows);
+ const p=document.createElement('p');p.textContent=(resumo?resumo+' — ':'')+registros.length+' cadastro(s) conferido(s) com evidências disponíveis; '+sugestoes.length+' divergência(s) ou redespacho(s).'+(incompleto?' Consulta de ocorrências locais parcial.':'')+' Ausência de divergência não confirma a transportadora.';area.append(p);
+ const catalogo=sugestoes.length?await banco.from('frete_transportadoras').select('id,nome').limit(500):{data:[]};
+ for(const item of sugestoes){
+  const box=document.createElement('div');box.style.cssText='border:1px solid #ddd2ee;border-radius:10px;padding:12px;margin:8px 0';
+  const label=document.createElement('div');label.textContent='NF '+(item.r.numero_nfe||'—')+' • '+(item.r.parceiro_nome||'')+' | Atual: '+item.atual+' | Indicada: '+item.nome;box.append(label);
+  const fonte=document.createElement('small');fonte.textContent=item.fonte;box.append(fonte);
+  const opcoes=(catalogo.data||[]).filter(t=>rastCarrierEquivV542(t.nome,item.nome)&&String(t.id)!==String(item.r.transportadora_id));
+  if(!item.ambigua&&opcoes.length===1){
+   const t=opcoes[0],b=document.createElement('button');b.type='button';b.className='btn verde';b.textContent='Trocar para '+t.nome;box.append(document.createElement('br'),b);
+   b.onclick=async()=>{
+    if(!confirm('Trocar somente o vínculo de rastreamento da NF '+item.r.numero_nfe+' para '+t.nome+'? A coleta e o histórico serão preservados.'))return;
+    b.disabled=true;
+    try{
+     const q=await banco.from('logistica_rastreamentos').update({transportadora_id:t.id,atualizado_em:new Date().toISOString(),atualizado_por:'conferencia_transportadora_v542'}).eq('id',item.r.id).eq('transportadora_id',item.r.transportadora_id).select('id').maybeSingle();
+     if(q.error||!q.data)throw Error(q.error?.message||'Cadastro mudou; atualize a lista.');
+     b.textContent='Vínculo alterado — atualize o rastreio';await carregarRastreamentosLogistica(item.r.sentido||'saida');await carregarRastreamentosEntregues();
+    }catch(e){b.textContent='Falha: '+e.message;b.disabled=false;}
+   };
+  }else{const info=document.createElement('p');info.textContent=item.ambigua?'Confira os trechos; não é possível trocar com segurança.':'Transportadora não encontrada de forma única no cadastro. Confira ou cadastre manualmente.';box.append(info);}
+  area.append(box);
+ }
+ const falhas=(retornos||[]).filter(x=>!x.ok&&!x.sugestaoTransportadora);
+ if(falhas.length){const titulo=document.createElement('h3');titulo.textContent='Consultas não confirmadas ('+falhas.length+')';area.append(titulo);for(const x of falhas){const p=document.createElement('p');const r=registros.find(r=>String(r.id)===String(x.id));p.textContent='NF '+(r?.numero_nfe||'—')+' • '+(x.transportadora||'')+': '+String(x.erro||'Sem confirmação').replace(/\\n/g,' — ');area.append(p);}}
+ return sugestoes.length;
+}
+async function rastAuditarIndividualV542(r,retornos=[]){
+ const {rows}=await rastLerWebhooksV542([r]);
+ if(!rastSugestoesV542([r],retornos,rows).length)return false;
+ const d=rastDialogV542('Conferir transportadora da NF '+(r.numero_nfe||''));
+ rastProgressoModalV542(6,'Conferência concluída','concluido');
+ await rastMostrarSugestoesV542(d,[r],retornos);return true;
+}
+
 function rastProgressoV519(tipo,etapa,texto,estado='executando'){
+  if(tipo==='saidas')rastProgressoModalV542(etapa,texto,estado);
   const painel=ce(tipo==='entregues'?'rastProgressoEntreguesV519':'rastProgressoSaidasV519');
   if(!painel)return;
   const barra=painel.querySelector('progress');
@@ -3210,7 +3308,7 @@ async function atualizarTodosRastreiosSaida(silencioso=false){
   try{
     atualizacaoTodosRastreiosEmAndamento=true;
     if(botao&&!silencioso){botao.disabled=true;botao.textContent="Sincronizando...";}
-    if(!silencioso)rastProgressoV519('saidas',0,'Iniciando conferência e autorização');
+    if(!silencioso){rastDialogV542('Verificar APIs e atualizar rastreios');rastProgressoV519('saidas',0,'Iniciando conferência e autorização');}
     if(status&&!silencioso)status.textContent="Buscando mercadorias diretamente nas transportadoras...";
 
     let chave=localStorage.getItem("integrations_admin_key")||sessionStorage.getItem("integrations_admin_key")||"";
@@ -3258,7 +3356,8 @@ async function atualizarTodosRastreiosSaida(silencioso=false){
     if(!silencioso){
       if(Array.isArray(cor.avisos)&&cor.avisos.length)console.warn('Avisos Correios:',cor.avisos);
       if(Array.isArray(dados.resultados)&&dados.resultados.some(x=>!x.ok))console.warn('Falhas por transportadora:',dados.resultados.filter(x=>!x.ok));
-      alert(resumo);
+      const d=document.getElementById('rastAuditoriaV542');
+      if(d?.open){rastProgressoModalV542(5,'Conferindo transportadoras e ocorrências locais','executando');const todos=[...new Map([...(rastreamentosLogistica||[]),...(rastreamentosEntregues||[])].map(r=>[r.id,r])).values()];await rastMostrarSugestoesV542(d,todos,dados.resultados||[],resumo);rastProgressoModalV542(6,'Conferência concluída — '+(dados.lote||0)+' remessas no lote externo de '+(dados.total||0)+' saídas ativas','concluido');}
     }
   }catch(erro){
     if(status&&!silencioso)status.textContent="Falha ao sincronizar os rastreios.";
