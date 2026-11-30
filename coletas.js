@@ -2058,7 +2058,7 @@ async function reagendarColetaManual(id){
     atualizado_em:new Date().toISOString()
   }).eq("id",id);
   if(r.error)return alert(r.error.message);
-  await registrarEventoColeta(id,anterior,"reagendada","atualizacao_manual",{nova_data:dt.toISOString()});
+  await registrarEventoColeta(id,anterior,"reagendada","atualizacao_manual",{data_anterior:a.data_programada||null,nova_data:dt.toISOString()});
   await carregarPainelRodonaves();
 }
 
@@ -4767,6 +4767,29 @@ function rastSituacaoColetaV543(a,day,x){
  }
  return 'Prevista no portal — programação externa não confirmada';
 }
+function agruparProgramacoesV545(rows,agendamentos,dia){
+ const grupos=new Map();
+ for(const it of rows||[]){
+  if(!/^SC\d{12,24}$/.test(it.protocolo||'')||!/^\d{4}-\d{2}-\d{2}$/.test(it.dia||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(it.horarioInicio||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(it.horarioFim||'')||it.horarioInicio>it.horarioFim)continue;
+  if(!grupos.has(it.protocolo))grupos.set(it.protocolo,[]);
+  grupos.get(it.protocolo).push(it);
+ }
+ const saida=[];
+ for(const [protocolo,items] of grupos){
+  const vinculos=(agendamentos||[]).filter(a=>/braspress/i.test(a.transportadora||'')&&String(a.protocolo||'').trim().toUpperCase()===protocolo);
+  if(!items.some(x=>x.dia===dia)&&!vinculos.some(a=>a.dia===dia))continue;
+  const key=x=>[x.dia,x.horarioInicio,x.horarioFim].join('|');
+  const ts=x=>Date.parse(x.recebidoEm||'');
+  const distintas=new Set(items.map(key));
+  const ordenavel=items.every(x=>Number.isFinite(ts(x)))&&!items.some((x,i)=>items.some((y,j)=>j>i&&ts(x)===ts(y)&&key(x)!==key(y)));
+  const ordered=items.slice().sort((a,b)=>ts(a)-ts(b));
+  const historico=[];
+  for(const item of ordered){if(!historico.length||key(historico[historico.length-1])!==key(item))historico.push(item);}
+  const atual=ordenavel?historico[historico.length-1]:distintas.size===1?items[0]:null;
+  saida.push({protocolo,vinculos,ordenavel,atual,historico,alterada:ordenavel&&distintas.size>1,conflito:!ordenavel&&distintas.size>1});
+ }
+ return saida.sort((a,b)=>a.protocolo.localeCompare(b.protocolo));
+}
 async function rastProgramacaoV543(){
  const d=rastDialogV542('Acompanhamento de coletas do dia'),area=d.querySelector('[data-lista]'),status=d.querySelector('[data-status]'),bar=d.querySelector('progress');
  status.textContent='Carregando agendamentos cadastrados...';bar.removeAttribute('value');
@@ -4774,7 +4797,7 @@ async function rastProgramacaoV543(){
  const filtro=document.createElement('input');filtro.type='date';filtro.value=rastDiaV543(new Date());
  const btn=document.createElement('button');btn.className='btn azul';btn.type='button';btn.textContent='Verificar programação na API';
  const topo=document.createElement('div');topo.style.cssText='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0';topo.append(filtro,btn);
- const gmailBtn=document.createElement('button');gmailBtn.className='btn azul';gmailBtn.type='button';gmailBtn.textContent='Consultar programação no Gmail';topo.append(gmailBtn);
+ const gmailBtn=document.createElement('button');gmailBtn.className='btn azul';gmailBtn.type='button';gmailBtn.textContent='Verificar programação e reagendamento (Gmail)';topo.append(gmailBtn);
  const gmailArea=document.createElement('div');gmailArea.style.cssText='white-space:pre-line;padding:8px;color:#554b80';
  const lista=document.createElement('div');area.append(topo,gmailArea,lista);
  let resultados=new Map();
@@ -4783,14 +4806,26 @@ async function rastProgramacaoV543(){
   try{
    const admin=await chaveAdminColeta();if(!admin){gmailArea.textContent='Consulta não autorizada.';return;}
    const dia=filtro.value;
-   const resp=await fetch('/api/integracoes?action=descobrir-entradas-gmail',{method:'POST',headers:{'Content-Type':'application/json','x-integrations-admin-key':admin},body:JSON.stringify({programacaoBraspress:true,dia})});
+   const resp=await fetch('/api/integracoes?action=descobrir-entradas-gmail',{method:'POST',headers:{'Content-Type':'application/json','x-integrations-admin-key':admin},body:JSON.stringify({programacaoBraspress:true,historicoProgramacao:true,dia})});
    const x=await resp.json().catch(()=>({}));if(!resp.ok||x.ok!==true)throw Error(x.erro||'Consulta indisponível');
-   const registrosDia=registros(),rows=(x.resultados||[]),unique=new Map();
-   for(const it of rows)unique.set([it.protocolo,it.horarioInicio,it.horarioFim].join('|'),it);
-   gmailArea.textContent=[unique.size+' programação(ões) Braspress localizada(s) no Gmail'+(x.parcial?' • consulta parcial':''),...Array.from(unique.values()).map(it=>{
-    const vinculos=registrosDia.filter(a=>/braspress/i.test(a.frete_transportadoras?.nome||'')&&String(a.codigo_coleta||'').trim().toUpperCase()===it.protocolo);
-    return it.protocolo+' • '+it.horarioInicio+' às '+it.horarioFim+' • '+(vinculos.length===1?'Protocolo correspondente: '+(vinculos[0].cliente_nome||'coleta cadastrada'):vinculos.length>1?'Vínculo ambíguo — conferir':'Sem vínculo exato no portal');
-   }), 'Somente leitura. Programação por e-mail não comprova retirada.'].join('\n');
+   const todos=(coletaAgendamentos||[]).filter(a=>!coletaEhRascunhoVazio(a)&&a.status!=='rascunho').map(a=>({transportadora:a.frete_transportadoras?.nome,protocolo:a.codigo_coleta,dia:rastDiaV543(a.data_programada),cliente:a.cliente_nome,status:statusColetaPainel(a)}));
+   const grupos=agruparProgramacoesV545(x.resultados,todos,dia);
+   gmailArea.replaceChildren();
+   const intro=document.createElement('p');intro.textContent=grupos.length+' protocolo(s) • '+grupos.filter(g=>g.alterada).length+' com programação alterada nas mensagens • últimos 30 dias, até 30 e-mails'+(x.parcial?' • consulta parcial; podem existir mensagens posteriores':'');gmailArea.append(intro);
+   const fmt=it=>it.dia.split('-').reverse().join('/')+' • '+it.horarioInicio+' às '+it.horarioFim;
+   for(const grupo of grupos){
+    const box=document.createElement('div');box.style.cssText='border:1px solid #dcd3ef;border-radius:10px;padding:12px;margin:8px 0;background:#faf8fe';
+    const title=document.createElement('strong');title.textContent='BRASPRESS • '+grupo.protocolo;box.append(title);
+    const st=document.createElement('p');st.style.fontWeight='bold';st.style.color=grupo.conflito?'#946200':grupo.alterada?'#23653f':'#554b80';
+    st.textContent=grupo.conflito?'Programações divergentes — ordem não confirmada':grupo.alterada?'Reagendamento indicado por e-mails da transportadora':'Programação informada pela transportadora (e-mail)';
+    box.append(st);
+    if(grupo.atual){const atual=document.createElement('p');atual.textContent='Última programação localizada: '+fmt(grupo.atual)+(x.parcial?' (consulta parcial)':'');box.append(atual);}
+    const link=document.createElement('p');link.textContent=grupo.vinculos.length===1?'Vínculo pelo protocolo: '+(grupo.vinculos[0].cliente||'coleta cadastrada')+' • Data no portal: '+(grupo.vinculos[0].dia||'não informada')+' • '+statusLabelColeta(grupo.vinculos[0].status):grupo.vinculos.length>1?'Vínculo ambíguo — conferir':'Sem vínculo exato no portal';box.append(link);
+    if(grupo.atual&&grupo.vinculos.length===1&&grupo.vinculos[0].dia&&grupo.vinculos[0].dia!==grupo.atual.dia){const aviso=document.createElement('p');aviso.textContent='A data informada por e-mail diverge do cadastro. Conferir antes de atualizar.';box.append(aviso);}
+    const hist=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Histórico de programações localizadas ('+grupo.historico.length+')';hist.append(summary);
+    for(const item of grupo.historico){const p=document.createElement('p');p.textContent=fmt(item)+' | Recebido: '+(item.recebidoEm?rastDataV543(item.recebidoEm):'data não informada');hist.append(p);}box.append(hist);gmailArea.append(box);
+   }
+   const rodape=document.createElement('small');rodape.textContent='Somente leitura. Não altera agendamentos, não solicita coleta e não comprova retirada. Ausência de nova mensagem não comprova ausência de reagendamento.';gmailArea.append(rodape);
   }catch(e){gmailArea.textContent='Gmail: '+e.message;}finally{gmailBtn.disabled=false;btn.disabled=false;filtro.disabled=false;}
  };
  const registros=()=> (coletaAgendamentos||[]).filter(a=>!coletaEhRascunhoVazio(a)&&a.status!=='rascunho'&&!a.dados?.arquivado_painel&&rastDiaV543(a.data_programada)===filtro.value);
