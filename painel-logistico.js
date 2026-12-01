@@ -26,6 +26,7 @@ function logisticaTempo(data){
 }
 
 async function carregarPainelLogistico(){
+  if(!["admin","financeiro"].includes(typeof usuarioLogado==="undefined"?null:usuarioLogado?.tipo))return;
   if(typeof bancoPronto==="function" && !bancoPronto())return;
 
   const hoje=new Date();
@@ -181,6 +182,4 @@ async function concluirPendenciaLogistica(id){
   if(r.error)alert(r.error.message);else carregarPainelLogistico();
 }
 
-document.addEventListener("DOMContentLoaded",()=>setTimeout(()=>{
-  if(document.getElementById("emailSubLogistica")?.classList.contains("ativa")) carregarPainelLogistico();
-},900));
+// O painel só é carregado ao selecionar a aba, após autenticação.

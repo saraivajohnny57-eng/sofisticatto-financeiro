@@ -3,18 +3,22 @@ const SUPABASE_KEY = "sb_publishable_TuEwsTMsGX2mXkRGxzTrcw_WXWooOxj";
 let banco = null;
 let realtimeIniciado = false;
 
+let portalSessaoExpirando=false;
 /* REST / Storage somente pelo servidor após login; segredo nunca exposto. */
 async function financeiro02Fetch(input, init) {
   const request = new Request(input, init);
   const target = new URL(request.url);
   const proxied = /^\/rest\/v1\/|^\/storage\/v1\/object\//.test(target.pathname);
   if(target.origin !== SUPABASE_URL || !proxied) return fetch(request);
+  if(!usuarioLogado||portalSessaoExpirando)return new Response(JSON.stringify({code:"PORTAL_FINANCEIRO02",message:"Faça login para acessar o portal."}),{status:401,headers:{"Content-Type":"application/json"}});
   const headers = new Headers(request.headers);
   ["apikey","authorization","x-client-info"].forEach(name => headers.delete(name));
   const body = /^(GET|HEAD)$/i.test(request.method) ? undefined : await request.arrayBuffer();
-  return fetch("/api/integracoes?action=portal-data&path="+encodeURIComponent(target.pathname+target.search),{
+  const response=await fetch("/api/integracoes?action=portal-data&path="+encodeURIComponent(target.pathname+target.search),{
     method:request.method,headers,body,credentials:"same-origin",cache:"no-store"
   });
+  if(response.status===401&&usuarioLogado&&!portalSessaoExpirando){portalSessaoExpirando=true;localStorage.removeItem("usuarioLogado");if(monitoramentoPerfilIntervalo)clearInterval(monitoramentoPerfilIntervalo);sessionStorage.setItem("sf02SessaoExpirada","1");location.reload()}
+  return response;
 }
 let registroNotificacaoMobile = null;
 let monitoramentoPerfilIntervalo = null;
@@ -335,17 +339,19 @@ function iniciarSistema(){
   if(btnIntegracaoBancaria) btnIntegracaoBancaria.style.display = ["financeiro","banco","admin","cobranca"].includes(usuarioLogado.tipo) ? "block" : "none";
   document.getElementById("boxNovoRelatorio").style.display = usuarioLogado.tipo === "banco" ? "none" : "block";
   configurarInterfacePorPerfil();
+  iniciarRealtime();iniciarRealtimeNotificacoes();iniciarMonitoramentoPerfilFallback();
+  if(["admin","financeiro","banco","cobranca","entregador","vendedora_rastreio","gerente_rastreio"].includes(usuarioLogado.tipo))carregarNotificacoesPersistentes();
   if(usuarioLogado.tipo==="entregador"){ mostrarSecao("corridas"); setTimeout(()=>mostrarAbaCorridas("minhas"),30); }
   else if(usuarioEhCobrancaV293()){ mostrarSecao("integracaoBancaria"); setTimeout(configurarIntegracaoPerfilCobrancaV293,30); }
   else if(usuarioEhComercialRastreio()){ mostrarSecao("envioDocumentos"); mostrarAbaEmail("coletas"); setTimeout(()=>mostrarPainelColeta("rodonaves"),50); }
   else { mostrarDashboardHoje(); mostrarSecao("dashboard"); }
-  if(usuarioLogado.tipo!=="entregador" && !usuarioEhCobrancaV293()) carregarRelatorios();
+  if(["admin","financeiro","banco"].includes(usuarioLogado.tipo)) carregarRelatorios();
   carregarUsuarios();
   if(["admin","financeiro","entregador"].includes(usuarioLogado.tipo)){
     setTimeout(()=>carregarModuloCorridas?.(),80);
   }
 
-  if(usuarioLogado.tipo === "financeiro" || usuarioEhComercialRastreio()){
+  if(usuarioLogado.tipo === "financeiro"){
     carregarVendedorasEmail().then(() => { atualizarRemetenteAtualEmail(); return carregarClientesEmail(); }).catch(erro => {
       console.error("Não foi possível carregar a lista rápida de clientes:", erro);
     });
@@ -605,6 +611,7 @@ function acessarModuloFiscalExistenteV476(tipo){
 function sair(){ localStorage.removeItem("usuarioLogado"); fetch("/api/integracoes?action=portal-auth",{method:"DELETE",credentials:"same-origin"}).finally(()=>location.reload()); }
 
 async function carregarBancos(){
+  if(!["admin","financeiro","banco","cobranca"].includes(usuarioLogado?.tipo))return;
   const resposta = await banco.from("bancos").select("*").order("nome",{ascending:true});
   if(resposta.error) return;
   listaBancos = resposta.data || [];
@@ -618,6 +625,7 @@ async function carregarBancos(){
 }
 
 async function carregarRelatorios(silencioso = false){
+  if(!["admin","financeiro","banco"].includes(usuarioLogado?.tipo))return;
   try{
     if(!silencioso) mostrarCarregando("Atualizando dados...");
 
@@ -2490,8 +2498,9 @@ function descricaoModoEmail(){
 async function carregarModuloEmail(){
   if(!garantirFinanceiroEmail() || !bancoPronto()) return;
   if(usuarioEhComercialRastreio()){
-    await Promise.all([carregarVendedorasEmail(), carregarClientesEmail(), carregarHistoricoEmail(),
-      ...(usuarioEhVendedoraRastreio() ? [carregarConfiguracoesRelatorio()] : [])]);
+    await carregarVendedorasEmail();
+    await carregarClientesEmail();
+    if(usuarioEhVendedoraRastreio())await carregarConfiguracoesRelatorio();
   }else{
     await Promise.all([carregarVendedorasEmail(), carregarClientesEmail(), carregarAssinaturasEmail(), carregarHistoricoEmail(), carregarConfiguracoesRelatorio(), carregarRelatoriosClientes()]);
   }
@@ -4576,16 +4585,7 @@ async function carregarHistoricoEmail(){
   const tabela = document.getElementById("emailTabelaHistorico");
   if(!tabela) return;
   let historicoVisivel=resposta.data || [];
-  if(usuarioEhVendedoraRastreio()){
-    const nomesPermitidos=new Set((emailClientes||[]).map(c=>normalizarNomeEmail(c?.nome||"")).filter(Boolean));
-    const emailReceber=String(emailRecebimentoUsuario?.()||"").trim().toLowerCase();
-    const emailEnviar=String(emailRemetenteUsuario?.()||"").trim().toLowerCase();
-    historicoVisivel=historicoVisivel.filter(item=>{
-      const nome=normalizarNomeEmail(item?.cliente_nome||"");
-      const enderecos=[...(item?.destinatarios||[]),...(item?.copia||[])].map(x=>String(x||"").trim().toLowerCase());
-      return nomesPermitidos.has(nome) || (emailReceber&&enderecos.includes(emailReceber)) || (emailEnviar&&enderecos.includes(emailEnviar));
-    });
-  }
+  // O gateway aplica o escopo comercial antes de devolver qualquer registro.
   tabela.innerHTML = historicoVisivel.length ? historicoVisivel.map(item => `
     <tr>
       <td>${new Date(item.created_at).toLocaleString("pt-BR")}</td>
@@ -7661,15 +7661,12 @@ document.addEventListener("DOMContentLoaded", async function(){
       return;
     }
 
-    iniciarRealtime();
     prepararNotificacaoMobile();
-    iniciarRealtimeNotificacoes();
-    iniciarMonitoramentoPerfilFallback();
-    carregarNotificacoesPersistentes();
     esconderCarregando();
 
-    // Revalidar a sessão HttpOnly; dados do localStorage não concedem permissão.
+    // Sem sessão local, não disparar consultas nem gerar 401 de rotina.
     const salvo=localStorage.getItem("usuarioLogado");
+    if(!salvo){if(sessionStorage.getItem("sf02SessaoExpirada")){sessionStorage.removeItem("sf02SessaoExpirada");mostrarBalaoSistema("Sessão expirada","Faça login novamente para continuar.")}return;}
     const resposta=await fetch("/api/integracoes?action=portal-auth",{method:"GET",credentials:"same-origin",cache:"no-store"});
     if(resposta.ok && salvo){
       const sessao=await resposta.json();
@@ -7680,7 +7677,7 @@ document.addEventListener("DOMContentLoaded", async function(){
         localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));
         iniciarSistema();
       }else{localStorage.removeItem("usuarioLogado");atualizarBotaoNotificacao();}
-    }else{localStorage.removeItem("usuarioLogado");atualizarBotaoNotificacao();}
+    }else{localStorage.removeItem("usuarioLogado");atualizarBotaoNotificacao();if(resposta.status===401)mostrarBalaoSistema("Sessão expirada","Faça login novamente para continuar.");else if(resposta.status>=500)mostrarBalaoSistema("Falha ao validar sessão","Faça login novamente ou tente mais tarde.");}
   }catch(erro){
     console.error("Erro ao iniciar sistema:", erro);
     esconderCarregando();
