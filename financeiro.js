@@ -256,7 +256,7 @@ function configurarIntegracaoPerfilCobrancaV293(){
 }
 
 function configurarInterfacePorPerfil(){
-  const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"block":"none";
+  const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=usuarioLogado?"block":"none";
   const cp=document.getElementById("btnContasPagar");if(cp)cp.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"block":"none";
   const comercial=usuarioEhComercialRastreio();
   const entregador=usuarioLogado?.tipo==="entregador";
@@ -354,7 +354,7 @@ function iniciarSistema(){
 
 function mostrarSecao(secao){
   const cd=document.getElementById("centralDocumentos");if(cd)cd.style.display="none";
-  if(secao==="centralDocumentos"&&!["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito.");secao="dashboard";}
+  if(secao==="centralDocumentos"&&!usuarioLogado){alert("Acesso restrito.");secao="dashboard";}
   const cp=document.getElementById("contasPagar");if(cp)cp.style.display="none";
   if(secao==="contasPagar"&&!["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito ao Financeiro e Administração.");secao="dashboard";}
   document.getElementById("dashboard").style.display = "none";
@@ -367,12 +367,12 @@ function mostrarSecao(secao){
   const corridasSec=document.getElementById("corridas"); if(corridasSec)corridasSec.style.display="none";
   const tercSec=document.getElementById("etiquetasTerceirizados");if(tercSec)tercSec.style.display="none";
 
-  if(usuarioLogado?.tipo==="entregador" && secao!=="corridas"){
+  if(usuarioLogado?.tipo==="entregador" && !["corridas","centralDocumentos"].includes(secao)){
     secao="corridas";
   }
   if(secao==="etiquetasTerceirizados" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito.");secao="dashboard";}
   if(secao==="sefazFiscal" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito à área fiscal.");secao="dashboard";}
-  if(usuarioEhCobrancaV293() && secao!=="integracaoBancaria"){ secao="integracaoBancaria"; }
+  if(usuarioEhCobrancaV293() && !["integracaoBancaria","centralDocumentos"].includes(secao)){ secao="integracaoBancaria"; }
   if(secao === "envioDocumentos" && !usuarioPodeModuloEmail()){
     alert("Seu usuário não possui acesso a esta área.");
     secao = "dashboard";
