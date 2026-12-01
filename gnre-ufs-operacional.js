@@ -26,14 +26,34 @@ async function chamar(acao,dados,arquivo=false){
  }
  return {status:resp.status,dados:await resp.json().catch(()=>({ok:false,erro:'Resposta inesperada'}))};
 }
+
+function criarSe(p){
+ const section=document.createElement('section');section.style.cssText='margin:0 0 14px;padding:14px;border:1px solid #bdaee0;border-radius:10px;background:#faf8ff';
+ section.innerHTML='<h3 style="color:#51479b;margin:0">Sergipe (SE) — GNRE de produção</h3><p>Importe a NF-e autorizada GO → SE. DIFAL 100102 e FCP 100129 são tratados separadamente. Confira vencimento legal e valores com o fiscal.</p><label>XML NF-e <input type="file" id="gsexml" accept=".xml,text/xml"></label><div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0"><label>Receita <select id="gser"><option value="100102">100102 — DIFAL</option><option value="100129">100129 — FCP</option></select></label><label>Vencimento legal <input id="gsev" type="date"></label><label>Pagamento <input id="gsep" type="date"></label></div><label style="display:block"><input id="gseok" type="checkbox"> Confirmo obrigação fiscal e vencimento legal</label><label style="display:block"><input id="gseat" type="checkbox"> Ciente dos encargos em caso de atraso</label><label style="display:block"><input id="gseno" type="checkbox"> Conferi que não existe guia anterior desta receita no Portal GNRE</label><div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="buscar" id="gseconf">Atualizar ConfigUF da receita</button><button type="button" class="buscar" id="gseprep">Conferir e preparar</button><button type="button" class="btn verde" id="gseemit" disabled>Emitir GNRE real</button><button type="button" class="buscar" id="gseconsult">Consultar guia / recuperar PDF</button><button type="button" class="buscar" id="gsepdf" disabled>Visualizar PDF oficial</button></div><div id="gseout" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></div><dialog id="gsedialog" style="width:min(1000px,95vw);height:90vh;border:1px solid #bdaee0;border-radius:12px"><button id="gseclose" type="button">Fechar ×</button><iframe title="GNRE oficial" id="gseframe" style="width:100%;height:90%;border:0"></iframe></dialog>';
+ p.insertBefore(section,p.children[2]||null);
+ $('gsep').value=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+ let pre=null,arquivo=null,locked=false,url=null;
+ const out=t=>{$('gseout').textContent=t},buttons=()=>['gseconf','gseprep','gseemit','gseconsult','gsepdf'].forEach(id=>{$(id).disabled=locked||(id==='gseemit'&&!pre)||(id==='gsepdf'&&!arquivo)});
+ function reset(){pre=null;arquivo=null;buttons()}
+ for(const id of ['gsexml','gser','gsev','gsep','gseok','gseat'])$(id).addEventListener('change',reset);
+ async function getNfe(){const f=$('gsexml').files?.[0];if(!f||f.size<500||f.size>2000000)throw Error('Selecione XML autorizado de até 2 MB.');const xml=await f.text();if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error('XML inseguro.');const d=new DOMParser().parseFromString(xml,'application/xml');if(d.getElementsByTagName('parsererror').length||d.getElementsByTagName('infNFe').length!==1||d.getElementsByTagName('infProt').length!==1)throw Error('XML não contém uma única NF-e e protocolo.');const inf=d.getElementsByTagName('infNFe')[0],ide=inf.getElementsByTagName('ide')[0],emit=inf.getElementsByTagName('emit')[0],dest=inf.getElementsByTagName('dest')[0],tot=inf.getElementsByTagName('ICMSTot')[0],prot=d.getElementsByTagName('infProt')[0],end=emit?.getElementsByTagName('enderEmit')[0],ed=dest?.getElementsByTagName('enderDest')[0];return {chave:String(inf.getAttribute('Id')||'').replace(/^NFe/,''),numero:tag(ide,'nNF'),dataEmissao:tag(ide,'dhEmi')||tag(ide,'dEmi'),cnpjEmitente:tag(emit,'CNPJ'),chaveProtocolo:tag(prot,'chNFe'),statusAutorizacao:tag(prot,'cStat'),ambienteNfe:tag(ide,'tpAmb'),ambienteProtocolo:tag(prot,'tpAmb'),tipoOperacao:tag(ide,'tpNF'),destinoOperacao:tag(ide,'idDest'),finalidade:tag(ide,'finNFe'),ufOrigem:tag(end,'UF'),ufDestino:tag(ed,'UF'),consumidorFinal:tag(ide,'indFinal'),indIeDest:tag(dest,'indIEDest'),valorDifal:tag(tot,'vICMSUFDest')||'0.00',valorFcp:tag(tot,'vFCPUFDest')||'0.00',razaoSocialEmitente:tag(emit,'xNome'),municipioEmitente:tag(end,'cMun'),cepEmitente:tag(end,'CEP'),enderecoEmitente:[tag(end,'xLgr'),tag(end,'nro')].filter(Boolean).join(' ').slice(0,60),cpfDestinatario:tag(dest,'CPF'),cnpjDestinatario:tag(dest,'CNPJ'),razaoSocialDestinatario:tag(dest,'xNome'),municipioDestinatario:tag(ed,'cMun')}}
+ async function run(fn){if(locked)return;locked=true;buttons();try{await fn()}catch(e){out(e.message+' — se houve transmissão, não repita; consulte.')}finally{locked=false;buttons()}}
+ $('gseconf').onclick=()=>run(async()=>{reset();out('Consultando ConfigUF SE…');const {dados}=await chamar('gnre-config-multiuf',{uf:'SE',receita:$('gser').value});out(dados.ok?'ConfigUF atualizada: código 450. Confira a NF-e.':dados.erro||'ConfigUF não confirmada.')});
+ $('gseprep').onclick=()=>run(async()=>{pre=null;arquivo=null;out('Conferindo NF-e e regras SE, sem emitir…');const nfe=await getNfe(),fiscal={vencimento:$('gsev').value,pagamento:$('gsep').value,obrigacaoConfirmada:$('gseok').checked,vencimentoConfirmado:$('gseok').checked,atrasoCiente:$('gseat').checked},receita=$('gser').value;const {dados}=await chamar('gnre-producao-se',{modo:'preparar',nfe,fiscal,receita});if(!dados.ok)throw Error(dados.erro||'Conferência não aprovada');out('NF-e '+dados.numero_nfe+' | SE | Receita '+receita+'\nDIFAL R$ '+dados.valor_difal+' | FCP R$ '+dados.valor_fcp+' | Soma R$ '+dados.total_principal+'\nPrincipal desta guia: R$ '+dados.valor+'\n'+(dados.bloqueado?'Já existe guia ou tentativa. Use Consultar.':'Prévia pronta. Confirme ausência de guia anterior antes de emitir.'));if(!dados.bloqueado)pre={nfe,fiscal,receita,hash:dados.hash,valor:dados.valor};const g=dados.guias?.find(x=>x.receita===receita&&x.pdf_disponivel);if(g)arquivo=g.arquivo_id});
+ $('gseemit').onclick=()=>run(async()=>{if(!pre||!$('gseno').checked)throw Error('Confirme ausência de guia anterior.');if(!confirm('Transmitir GNRE real SE/'+pre.receita+' da NF-e '+pre.nfe.numero+', principal R$ '+pre.valor+'? Não haverá reenvio automático.'))return;const b=pre;pre=null;out('Transmitindo uma única vez…');const {dados}=await chamar('gnre-producao-se',{...b,modo:'emitir',confirmacao:'EMITIR_SE',semEmissaoAnterior:true});out([dados.estado,dados.codigo,dados.erro,dados.aviso].filter(Boolean).join(' | ')||'Consulte antes de nova tentativa.')});
+ $('gseconsult').onclick=()=>run(async()=>{const n=await getNfe();pre=null;arquivo=null;out('Consultando resultado oficial…');const {dados}=await chamar('gnre-producao-se',{modo:'consultar',chave:n.chave,receita:$('gser').value});if(dados.pdf_disponivel)arquivo=dados.arquivo_id;out([dados.estado,dados.codigo,dados.numero_guia?'Guia '+dados.numero_guia:null,dados.erro,dados.aviso].filter(Boolean).join(' | '))});
+ $('gsepdf').onclick=()=>run(async()=>{if(!arquivo)return;const resp=await fetch('/api/integracoes?action=gnre-arquivo-guias&id='+encodeURIComponent(arquivo),{headers:{'x-integrations-admin-key':await autorizar()},cache:'no-store'});if(!resp.ok)throw Error('PDF indisponível');const blob=await resp.blob();if(blob.type!=='application/pdf')throw Error('PDF inválido');if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);$('gseframe').src=url;$('gsedialog').showModal()});
+ $('gseclose').onclick=()=> $('gsedialog').close();$('gsedialog').onclose=()=>{ $('gseframe').src='about:blank';if(url){URL.revokeObjectURL(url);url=null}};
+}
+
 function criar(){
  const piloto=$('gnreV490');
  if(!piloto||$('g534painel'))return;
  const p=document.createElement('section');p.id='g534painel';p.className='card';
  p.style.cssText='margin:12px 0;padding:18px;border:1px solid #bdaee0;border-radius:14px;background:#fff';
  p.innerHTML=[
- '<h3 style="color:#4a3c80;margin:0 0 6px">GNRE — Preparar MG e analisar estados</h3>',
- '<p style="margin:0 0 13px;color:#605c76">Emissao somente apos validacao fiscal. As consultas deste painel nao emitem guias.</p>',
+ '<h3 style="color:#4a3c80;margin:0 0 6px">GNRE — Sergipe, Minas Gerais e análise por UF</h3>',
+ '<p style="margin:0 0 13px;color:#605c76">Sergipe: emissão real mediante confirmação individual. Minas Gerais e consultas de estados: somente conferência.</p>',
  '<section style="background:#f8f6fc;padding:13px;border:1px solid #e1d9ee;border-radius:10px">',
  '<strong>Minas Gerais — preparar GNRE pela NF-e</strong>',
  '<p style="font-size:13px">DIFAL 100102; FCP 100129 em guia separada quando devido.</p>',
@@ -77,6 +97,7 @@ function criar(){
  '</section>'
  ].join('');
  piloto.insertAdjacentElement('beforebegin',p);
+ criarSe(p);
  $('g534p').value=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
  // Recolher a area de testes PA preservando os controles e seus eventos.
  const area=document.createElement('details');

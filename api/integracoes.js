@@ -55,6 +55,7 @@ const gnreV491 = require("../lib/integracoes/gnre-producao-real-51185");
 const gnreArquivo = require("../lib/integracoes/gnre-arquivo-guias");
 const gnreConfigMultiUf = require("../lib/integracoes/gnre-config-multiuf");
 const gnrePreEnvioMg = require("../lib/integracoes/gnre-preenvio-mg");
+const gnreProducaoSe = require("../lib/integracoes/gnre-producao-se");
 const gnreRelatorioUfs = require("../lib/integracoes/gnre-relatorio-ufs");
 const diagnosticoDfeV445 = require("../lib/integracoes/diagnostico-dfe-v445");
 const sefazDfeV477 = require("../lib/integracoes/sefaz-dfe");
@@ -67,6 +68,7 @@ const ROTAS = Object.freeze({
   "gnre-arquivo-guias": gnreArquivo,
   "gnre-config-multiuf": gnreConfigMultiUf,
   "gnre-preenvio-mg": gnrePreEnvioMg,
+  "gnre-producao-se": gnreProducaoSe,
   "gnre-relatorio-ufs": gnreRelatorioUfs,
   "gnre-certificado": gnreCertificado,
   "validar-chave": validarChave,
