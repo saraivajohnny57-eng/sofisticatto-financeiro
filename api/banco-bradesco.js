@@ -1101,9 +1101,16 @@ module.exports=async function(req,res){
       const confs=await Promise.all(['dados-bancarios','credenciais','mtls'].map(x=>obter(idRegistro(amb,x))));
       if(confs.some(x=>!x))throw Error('Configuração bancária incompleta.');
       const banco=descriptografar(confs[0]),cred=descriptografar(confs[1]),mtls=descriptografar(confs[2]);validarParMtls(mtls.cert_pem,mtls.key_pem);
-      const auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls),contexto={banco,mtls,token:auth.access_token};
-      const q=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);
-      if(q.http_status!==200)throw Error('Consulta bancária não confirmou HTTP 200. Nenhum PUT.');
+      // V531: somente autenticação e consultas sem PUT podem ser repetidas.
+      const transitorio=e=>[408,429,500,502,503,504].includes(Number(e?.http_status));
+      const retryLeitura=async fn=>{try{return await fn();}catch(e){if(!transitorio(e))throw e;await new Promise(r=>setTimeout(r,750));return fn();}};
+      let auth;
+      try{auth=await retryLeitura(()=>solicitarTokenMtls(endpointToken(amb),cred,mtls));}
+      catch(e){console.error('[BRADESCO V531] autenticação antes de PUT',Number(e?.http_status)||0);return json(res,200,{ok:true,estado:'AUTENTICACAO_FALHOU_SEM_PUT',pronto:false,transmitido:false,http_status_banco:Number(e?.http_status)||null});}
+      const contexto={banco,mtls,token:auth.access_token};
+      let q;
+      try{q=await retryLeitura(async()=>{const r=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);if(r.http_status!==200)throw Object.assign(new Error('Consulta bancária não confirmou HTTP 200.'),{http_status:r.http_status});return r;});}
+      catch(e){return json(res,200,{ok:true,estado:'CONSULTA_FALHOU_SEM_PUT',pronto:false,transmitido:false,http_status_banco:Number(e?.http_status)||null});}
       const t=q.data?.titulo||q.data?.Titulo||{},sit=interpretarConsultaBradesco(q.data,local);
       const update=async body=>{const a=await supabaseRest(table,{method:'PATCH',query:key,body:{...body,atualizado_em:new Date().toISOString()}});if(!Array.isArray(a)||a.length!==1)throw Error('Controle não atualizado');};
       const historico=async()=>{const a=await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:'?id=eq.'+id+'&banco=eq.bradesco&nosso_numero=eq.'+nn+'&status=in.(aberto,vencido)&valor=eq.'+Number(local.valor)+'&vencimento=eq.'+local.vencimento+'&referencia=eq.'+encodeURIComponent(local.referencia)+'&juros_percentual=eq.'+Number(local.juros_percentual)+'&multa_percentual=eq.'+Number(local.multa_percentual),body:{juros_percentual:5,multa_percentual:2,bradesco_ultima_consulta:new Date().toISOString(),atualizado_em:new Date().toISOString()}});if(!Array.isArray(a)||a.length!==1)throw Error('Histórico não atualizado; revisão necessária.');};
@@ -1120,7 +1127,7 @@ module.exports=async function(req,res){
       const plan=prepararRegularizacaoV530(banco,q.data,local);
       if(!plan.pronto)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false,falhas:plan.falhas});
       if(!executar)return json(res,200,{ok:true,estado:'PRONTO',pronto:true,hash:plan.hash,resumo:plan.resumo});
-      if(plan.hash!==req.body.hash_previa)return json(res,409,{ok:false,estado:'PREVIA_DIVERGENTE',erro:'Dados mudaram após a conferência. Nenhum PUT.'});
+      if(plan.hash!==req.body.hash_previa)return json(res,409,{ok:false,estado:'PREVIA_DIVERGENTE',transmitido:false,erro:'Dados mudaram após a conferência. Nenhum PUT.'});
       if(await obter(auditId))return json(res,409,{ok:false,estado:'AUDITORIA_EXISTENTE',erro:'Auditoria anterior existente.'});
       const reserve=await supabaseRest(table,{method:'POST',body:{referencia:ref,nosso_numero:nn,cobranca_id:id,status:'reservado',hash_request:plan.hash,diagnostico:{operacao:'V530',escala:'500/200',confirmacao_contratual:true,usuario:String(u.login||u.id||'')}}});
       if(!Array.isArray(reserve)||reserve.length!==1)throw Error('Reserva não confirmada. Nenhum PUT.');
