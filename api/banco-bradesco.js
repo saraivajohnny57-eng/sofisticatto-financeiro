@@ -1124,6 +1124,10 @@ module.exports=async function(req,res){
       const diagnostico_bancario=regras.diagnostico(t,sit,local);
       if(sit.codStatus!==1||sit.pago||sit.baixado||sit.descontado)return json(res,200,{ok:true,estado:sit.pago?'PAGO_NO_BANCO':sit.baixado?'BAIXADO_NO_BANCO':sit.descontado?'DESCONTADO_NO_BANCO':'NAO_ELEGIVEL_BANCO',pronto:false,transmitido:false,diagnostico_bancario});
       const classificacao=regras.estado(t);
+      // A consulta é somente leitura. Não converter juros diários em percentual nem alterar histórico local.
+      if(classificacao==='ENCARGOS_DIVERGENTES'&&regras.jurosDiariosConferidos(t,local.valor)&&regras.referenciaConfere(t.snumero,local.referencia)&&compararDocumentoSacadoBradescoV487(local.cpf_cnpj,t.sacado?.cnpj).confere===true&&dataBradescoIso(t.dataVencto)===local.vencimento){
+        return json(res,200,{ok:true,estado:'JUROS_DIARIOS_CONFERIDOS',pronto:false,transmitido:false,diagnostico_bancario});
+      }
       if(!['ZERADOS','PARCIAL_PADRAO_CONFIRMADO'].includes(classificacao))return json(res,200,{ok:true,estado:classificacao,pronto:false,transmitido:false,diagnostico_bancario});
       const plan=prepararRegularizacaoV530(banco,q.data,local);
       if(!plan.pronto)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false,transmitido:false,falhas:plan.falhas,diagnostico_bancario});
