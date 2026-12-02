@@ -1121,12 +1121,13 @@ module.exports=async function(req,res){
         await update({status:'historico_pendente'});await historico();await update({status:'confirmado'});
         return json(res,200,{ok:true,estado:'ALTERACAO_CONFIRMADA',comparacao:comp,transmitido:false});
       }
-      if(sit.codStatus!==1||sit.pago||sit.baixado||sit.descontado)return json(res,200,{ok:true,estado:'NAO_ELEGIVEL_BANCO',pronto:false});
+      const diagnostico_bancario=regras.diagnostico(t,sit,local);
+      if(sit.codStatus!==1||sit.pago||sit.baixado||sit.descontado)return json(res,200,{ok:true,estado:sit.pago?'PAGO_NO_BANCO':sit.baixado?'BAIXADO_NO_BANCO':sit.descontado?'DESCONTADO_NO_BANCO':'NAO_ELEGIVEL_BANCO',pronto:false,transmitido:false,diagnostico_bancario});
       const classificacao=regras.estado(t);
-      if(classificacao!=='ZERADOS')return json(res,200,{ok:true,estado:classificacao,pronto:false});
+      if(!['ZERADOS','PARCIAL_PADRAO_CONFIRMADO'].includes(classificacao))return json(res,200,{ok:true,estado:classificacao,pronto:false,transmitido:false,diagnostico_bancario});
       const plan=prepararRegularizacaoV530(banco,q.data,local);
-      if(!plan.pronto)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false,falhas:plan.falhas});
-      if(!executar)return json(res,200,{ok:true,estado:'PRONTO',pronto:true,hash:plan.hash,resumo:plan.resumo});
+      if(!plan.pronto)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false,transmitido:false,falhas:plan.falhas,diagnostico_bancario});
+      if(!executar)return json(res,200,{ok:true,estado:'PRONTO',pronto:true,hash:plan.hash,resumo:plan.resumo,diagnostico_bancario,classificacao});
       if(plan.hash!==req.body.hash_previa)return json(res,409,{ok:false,estado:'PREVIA_DIVERGENTE',transmitido:false,erro:'Dados mudaram após a conferência. Nenhum PUT.'});
       if(await obter(auditId))return json(res,409,{ok:false,estado:'AUDITORIA_EXISTENTE',erro:'Auditoria anterior existente.'});
       const reserve=await supabaseRest(table,{method:'POST',body:{referencia:ref,nosso_numero:nn,cobranca_id:id,status:'reservado',hash_request:plan.hash,diagnostico:{operacao:'V530',escala:'500/200',confirmacao_contratual:true,usuario:String(u.login||u.id||'')}}});
@@ -1601,6 +1602,7 @@ function prepararAlteracaoBradesco56179V521(banco,ret,local){
 }
 
 function prepararRegularizacaoV530(banco,ret,local){
+ const regras=require('../lib/integracoes/bradesco-v530');
  const t=ret?.titulo||ret?.Titulo||{},lim=(v,n)=>String(v??'').trim().slice(0,n),
  dig=v=>String(v??'').replace(/\D/g,''),num=v=>Number(v);
  const checks=[],check=(campo,ok,info)=>checks.push({campo,estado:ok?'OK':'BLOQUEIO',info});
@@ -1624,21 +1626,22 @@ function prepararRegularizacaoV530(banco,ret,local){
  const originalCodJuros=num(t.codComisPerm),originalCodMulta=num(t.codValMul);
  const originalDiasJuros=num(t.diasJuros??t.diasComisPerm);
  const originalDiasMulta=num(t.diasMulta);
+ const partes=regras.partes(t),classe=regras.estado(t);
  // Padrão observado em títulos já emitidos: juros diários em centavos, multa 200 com duas casas decimais.
  const jurosDiaCentavos=Math.floor((originalMoeda*5)/(100*30)+1e-9);
  const multaPercentualEscalado=200;
- check('referencia_bancaria',/^\d{1,15}(?:-\d{2,3})?$/.test(String(t.snumero||''))&&String(t.snumero)===String(local.referencia||'').replace(/^BRADESCO-/i,''),'Seu Número precisa corresponder ao documento selecionado');
+ check('referencia_bancaria',regras.referenciaConfere(t.snumero,local.referencia),'Seu Número precisa corresponder ao documento selecionado');
  check('status_bancario',sit.codStatus===1&&!sit.pago&&!sit.baixado&&!sit.descontado,'Código 1, sem pagamento, baixa ou desconto');
  check('identidade_e_valor',valorConfere&&venc===local.vencimento&&!!dataBradescoIso(t.dataEmis)&&dataBradescoIso(t.dataEmis)<=venc&&String(t.especDocto||'').trim()==='DM','Valor nominal, emissão, vencimento original e espécie confirmados');
  check('contrato_beneficiario',cnpj.length===14&&carteira.length>0&&carteira.length<=2&&negociacao.length===11,'Beneficiário, produto e negociação na configuração protegida');
  check('pagador_bancario',dig(pag.cnpj).length>=11&&dig(pag.cnpj).length<=15&&!!String(pag.nome||'').trim()&&String(pag.nome||'').length<=40&&!!String(pag.endereco||'').trim()&&String(pag.endereco||'').length<=40,'Documento, nome e endereço obtidos da consulta, sem inventar dados');
- check('cep_bancario',dig(pag.cep).length===5&&dig(pag.cepc).length===3,'CEP 5+3 completo no retorno autenticado');
+ check('cep_bancario',regras.cepPreservavel(pag),'CEP numérico presente, inclusive zeros à esquerda omitidos; payload V528 mantém endereço e CEP bancários');
  check('protesto_e_decurso',num(t.codInscrProt)===0&&num(t.diasProt)===0&&num(t.qtdDiasDecurPrz??0)===0,'Sem instrução de protesto e decurso');
  check('sem_descontos_abatimentos',num(t.valAbat??0)===0&&[1,2,3].every(i=>num(t['valDesc'+i]??0)===0)&&[1,2,3].every(i=>!dig(t['dataDesc'+i])||Number(dig(t['dataDesc'+i]))===0),'Não remover descontos ou abatimentos previamente acordados');
  check('pagamento_parcial',String(t.permitePgtoParcial||'N')==='N','Não alterar condição de pagamento parcial');
  check('valor_multa_escala_bancaria',num(t.qtdeCasMul)===2,'Consulta informa 2 casas decimais para a multa');
- check('tipo_juros_original',(originalCodJuros===0&&originalValPerm===0)||(originalCodJuros===1&&originalValPerm===jurosDiaCentavos),'Permitir somente juros zerados ou juros diários já iguais ao previsto; não sobrescrever valores desconhecidos');
- check('tipo_multa_original',(originalCodMulta===0&&originalValMulta===0)||(originalCodMulta===2&&originalValMulta===multaPercentualEscalado),'Permitir somente multa zerada ou percentual de 2% já configurado');
+ check('tipo_juros_original',partes.jurosZero||partes.jurosAlvo,'Somente juros explicitamente zerados ou exatamente no padrão bancário validado');
+ check('tipo_multa_original',partes.multaZero||partes.multaAlvo,'Permitir somente multa zerada ou percentual de 2% já configurado');
  check('dados_de_sacador',!String(aval.nome||'').trim()&&(!dig(aval.cnpj)||Number(dig(aval.cnpj))===0),'Não omitir sacador avalista já presente');
  check('aceite_original',String(t.aceite||'N')==='N','Preservar aceite N');
  check('email_e_controle_originais',String(t.enderecoEma||'').length<=50&&String(t.ctrlPartic||'').length<=25,
@@ -1647,8 +1650,8 @@ function prepararRegularizacaoV530(banco,ret,local){
  const jaConfigurado=originalCodJuros===1&&originalCodMulta===2&&originalValPerm===jurosDiaCentavos&&
   originalValMulta===multaPercentualEscalado&&originalDiasJuros===1&&originalDiasMulta===1;
  check('sem_encargos_especiais',Number(t.valAbat||0)===0&&Number(t.valorIof||0)===0,'Não modificar abatimento ou IOF ativo');
- check('inicio_encargos',((originalCodJuros===0&&originalDiasJuros===0)||(originalCodJuros===1&&originalDiasJuros===1))&&((originalCodMulta===0&&originalDiasMulta===0)||(originalCodMulta===2&&originalDiasMulta===1)),'Dias originais precisam corresponder aos códigos.');
- check('encargos_zerados',['codComisPerm','valPerm','qmoedaComisPerm','diasJuros','codValMul','valMulta','diasMulta'].every(zero),'Somente os dois encargos zerados; títulos parcialmente configurados exigem revisão.');
+ check('inicio_encargos',(partes.jurosZero||partes.jurosAlvo)&&(partes.multaZero||partes.multaAlvo),'Dias originais precisam corresponder aos códigos.');
+ check('encargos_zerados',['ZERADOS','PARCIAL_PADRAO_CONFIRMADO'].includes(classe),'Somente encargos zerados ou um encargo zerado e o outro exatamente no padrão confirmado.');
  check('historico_local',['aberto','vencido'].includes(local.status)&&!!local.emitido_em&&/^\d{1,11}$/.test(String(local.nosso_numero))&&[0,5].includes(Number(local.juros_percentual))&&[0,2].includes(Number(local.multa_percentual))&&local.juros_percentual!=null&&local.multa_percentual!=null,'Identidade e padrão de encargos locais.');
  const falhas=checks.filter(x=>x.estado==='BLOQUEIO').map(x=>x.campo);
  if(falhas.length)return {pronto:false,ja_configurado:false,checks,falhas};
@@ -1688,7 +1691,7 @@ function prepararRegularizacaoV530(banco,ret,local){
  };
  payload.dadosTitulo.indicadorAvisoSacado='';
  const final=require('../lib/integracoes/bradesco-v528').candidato({payload});
- const hash=crypto.createHash('sha256').update(JSON.stringify({payload:final,original:{endereco:pag.endereco,cep:pag.cep,cepc:pag.cepc,agencia:t.agenDepos,banco:t.bcoDepos,credito:t.agencCred,valor:t.valMoeda,documento:pag.cnpj}})).digest('hex');
+ const hash=crypto.createHash('sha256').update(JSON.stringify({payload:final,original:{endereco:pag.endereco,cep:pag.cep,cepc:pag.cepc,agencia:t.agenDepos,banco:t.bcoDepos,credito:t.agencCred,valor:t.valMoeda,documento:pag.cnpj,encargos:regras.diagnostico(t,sit,local).encargos}})).digest('hex');
  return {pronto:!jaConfigurado,ja_configurado:jaConfigurado,checks,falhas,hash,payload:final,
    resumo:{valor_nominal:valorNominal,juros_percentual:5,codigo_juros:2,multa_percentual:2,
     valor_multa_enviado:multaPercentualEscalado,qtde_casas_multa:2,
