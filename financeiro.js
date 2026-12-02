@@ -9459,11 +9459,19 @@ function imprimirRelatorioBancoV290(bancoCod){
 function referenciaParcelaCobrancaV470(x){
   const original=String(x?.numero_nf||'').trim();
   if(!original)return '—';
-  // Referências legadas já terminadas em -01/-02 não recebem segundo sufixo.
+  // V537: parcela única comprovada não recebe sufixo artificial.
+  // Preservar referências legadas já gravadas e não deduzir total pela lista filtrada.
   if(/-\d{2,3}$/.test(original))return original;
-  const parcela=Number(x?.parcela_numero);
-  const numero=Number.isInteger(parcela)&&parcela>0&&parcela<=999?parcela:1;
-  return original+'-'+String(numero).padStart(2,'0');
+  const parcela=Number(x?.parcela_numero),total=Number(x?.parcela_total);
+  if(total===1&&(!Number.isInteger(parcela)||parcela<=1))return original;
+  const numero=Number.isInteger(parcela)&&parcela>0&&parcela<=999?parcela:null;
+  if(numero===null)return original;
+  if(total>1||numero>1)return original+'-'+String(numero).padStart(2,'0');
+  // Total desconhecido: só exibir sufixo quando a própria referência o confirma.
+  const ref=String(x?.referencia||'').trim().replace(/^BRADESCO-/i,'');
+  const seu=String(x?.seu_numero||'').trim();
+  const esperado=original+'-'+String(numero).padStart(2,'0');
+  return ref===esperado||seu===esperado?esperado:original;
 }
 function chaveMesmoBoletoComercialV470(x){
   const original=String(x?.numero_nf||'').trim().toUpperCase().replace(/-\d{2,3}$/,'');
