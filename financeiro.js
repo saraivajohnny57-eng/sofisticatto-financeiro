@@ -252,7 +252,7 @@ function negarOperacaoCobrancaV293(){
 function configurarIntegracaoPerfilCobrancaV293(){
   if(!usuarioEhCobrancaV293()) return;
   const abaEmissao=document.getElementById('cobTabEmissao');if(abaEmissao)abaEmissao.style.display='inline-flex';
-  ['cobTabMassa','cobTabCredenciais'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none';});
+  ['cobTabMassa','cobTabCredenciais','cobTabRegularizacao'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none';});
   const pend=document.querySelector('#cobFiltroStatus option[value="pendente_integracao"]'); if(pend) pend.remove();
   const aviso=document.querySelector('.cobranca-integracao-aviso');
   if(aviso) aviso.textContent='Perfil Cobrança: emissão individual, consulta bancária, segunda via e atualização de status por título ou em lotes BB/Bradesco. Alterações contratuais, baixas, emissão em massa e credenciais continuam restritas.';
@@ -260,6 +260,7 @@ function configurarIntegracaoPerfilCobrancaV293(){
 }
 
 function configurarInterfacePorPerfil(){
+  const reg530=document.getElementById("cobTabRegularizacao");if(reg530)reg530.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"inline-flex":"none";
   const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=usuarioLogado?"block":"none";
   const cp=document.getElementById("btnContasPagar");if(cp)cp.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"block":"none";
   const comercial=usuarioEhComercialRastreio();
@@ -8734,8 +8735,9 @@ function mostrarAbaTesteBancario(banco='bb'){
   else{if(typeof carregarStatusBradesco==='function')carregarStatusBradesco(false);}
 }
 function mostrarAbaIntegracaoBancaria(aba='historico'){
+  if(aba==='regularizacao'&&!['admin','financeiro'].includes(usuarioLogado?.tipo))aba='historico';
   if(usuarioEhCobrancaV293() && !['historico','emissao','remessas'].includes(aba)) aba='historico';
-  const mapa={historico:'cobAbaHistorico',emissao:'cobAbaEmissao',massa:'cobAbaMassa',remessas:'cobAbaRemessas',credenciais:'cobAbaCredenciais'};
+  const mapa={historico:'cobAbaHistorico',emissao:'cobAbaEmissao',massa:'cobAbaMassa',remessas:'cobAbaRemessas',regularizacao:'cobAbaRegularizacao',credenciais:'cobAbaCredenciais'};
   Object.entries(mapa).forEach(([k,id])=>{const el=document.getElementById(id),bt=document.getElementById('cobTab'+k.charAt(0).toUpperCase()+k.slice(1));if(el)el.style.display=k===aba?(k==='emissao'?'grid':'block'):'none';if(bt)bt.classList.toggle('ativa',k===aba);});
   if(aba==='historico'&&typeof carregarCobrancasBancarias==='function')carregarCobrancasBancarias();
   if(aba==='remessas'&&typeof remessaRenderV357==='function')remessaRenderV357();

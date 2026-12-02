@@ -380,7 +380,7 @@ teste513.onclick=async()=>{
  const arquivo=document.createElement('details');arquivo.style.marginTop='12px';const sum=document.createElement('summary');sum.textContent='Histórico técnico — consultas e relatórios anteriores';arquivo.appendChild(sum);
  const ativo=new Set();let coletar=false;for(const el of Array.from(panel.children)){if(el===titulo529)coletar=true;if(coletar)ativo.add(el);if(el.tagName==='BUTTON'&&el.textContent==='Baixar relatório de resultado V529 (TXT)')coletar=false;}
  for(const el of Array.from(panel.children)){if(ativo.has(el)||el===h)continue;if(el.tagName==='BUTTON'&&/confirmar|preparar/i.test(el.textContent))el.remove();else arquivo.appendChild(el);}
- h.textContent='Regularização Bradesco — teste atual';panel.appendChild(arquivo);
+ h.textContent='Arquivo dos pilotos Bradesco';panel.appendChild(arquivo);for(const el of panel.querySelectorAll('button'))if(/confirmar|executar altera|preparar|prepara put/i.test(el.textContent)){el.hidden=true;el.disabled=true;el.style.display='none';}
  base.insertAdjacentElement('afterend',panel);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',montar);else montar();

@@ -2914,6 +2914,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
     <button id="cobTabEmissao" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('emissao')">💳 Emissão de boleto</button>
     <button id="cobTabMassa" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('massa')">📦 Emissão em massa</button>
     <button id="cobTabRemessas" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('remessas')">📤 Remessas</button>
+    <button id="cobTabRegularizacao" class="cobranca-subtab" style="display:none" onclick="mostrarAbaIntegracaoBancaria('regularizacao')">Regularização de encargos</button>
     <button id="cobTabCredenciais" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('credenciais')">🔐 Credenciais e diagnóstico</button>
   </div>
   <div class="cobranca-integracao-aviso"><b>Banco do Brasil:</b> integração ativa. <span><b>Bradesco:</b> Produção ativa para emissão individual e em massa, com registro no Histórico.</span></div>
@@ -3208,6 +3209,11 @@ SOFISTICATTO COSMÉTICOS</textarea>
     <div style="overflow-x:auto"><table style="width:100%"><thead><tr><th>Banco</th><th>Cliente / Pedido</th><th>Valor</th><th>Vencimento</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="remLista"><tr><td colspan="6">Nenhum título preparado.</td></tr></tbody></table></div>
     </details>
   </div>
+  <div id="cobAbaRegularizacao" class="cobranca-card cobranca-aba-interna" style="display:none">
+    <h3>Regularização de juros e multa — Bradesco</h3>
+    <p>V530 • Juros de 5% ao mês e multa de 2%, desde o primeiro dia de atraso, somente quando contratualmente aplicáveis. A consulta não altera títulos.</p>
+    <div id="reg530"></div>
+    <details style="margin-top:20px"><summary>Arquivo técnico — auditorias e pilotos anteriores (somente consulta)</summary>
   <div class="cobranca-card" style="margin:12px 0;padding:16px;border:1px solid #d7c8e6;border-radius:12px">
     <h3>Regularização de juros e multa — Bradesco</h3>
     <p>Auditoria de títulos registrados no portal. Consulta local, sem enviar instruções, alterar vencimentos, gerar novos boletos ou modificar dados bancários.</p>
@@ -3217,7 +3223,10 @@ SOFISTICATTO COSMÉTICOS</textarea>
     <div id="regularizacaoBradescoPrevia" role="status" style="margin-top:10px"></div>
     <div id="auditoriaEncargosBradescoStatus" role="status" style="margin-top:8px"></div>
     <div id="auditoriaEncargosBradescoResultado" style="max-height:260px;overflow:auto;margin-top:8px"></div>
-    <small>A alteração bancária em lote depende de confirmação do canal de manutenção autorizado pelo Bradesco. Percentuais no cadastro não comprovam aceite pelo banco.</small>
+    <small>Histórico técnico arquivado. Os botões de transmissão dos pilotos foram desativados.</small>
+  </div>
+
+    </details>
   </div>
   <div id="cobAbaMassa" class="cobranca-card cobranca-massa-card cobranca-aba-interna" style="display:none;">
     <div class="cobranca-massa-topo">
@@ -3494,7 +3503,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 
 <script src="progresso-operacoes-v460.js?v=461-logo-correcao"></script>
 <script src="endereco-normalizado-v524.js?v=524"></script>
-<script src="financeiro.js?v=524-endereco"></script>
+<script src="financeiro.js?v=530-regularizacao"></script>
 <script src="central-documentos.js?v=4-calculo-acesso-maximizar"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>
 <script src="envelope-impressao.js?v=11-logo-mais-alta-botoes"></script>
@@ -3504,7 +3513,8 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="etiquetas-editor-grafico-v465.js?v=465"></script>
 <script src="relatorio-parcelas-clientes-v429.js?v=429-producao"></script>
 <script src="bradesco-conferencia-v424.js?v=424"></script>
-<script src="bradesco-piloto-v438.js?v=529-piloto-pa"></script>
+<script src="bradesco-piloto-v438.js?v=530-arquivo"></script>
+<script src="bradesco-regularizacao-v530.js?v=530"></script>
 
 
 

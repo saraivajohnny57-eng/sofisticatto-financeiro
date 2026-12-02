@@ -1060,6 +1060,89 @@ module.exports=async function(req,res){
   const action=String(req.query?.action||'status'), amb=ambiente(req.query?.ambiente||req.body?.ambiente);
   if(!podeOperarEmissaoCobranca(req,'bradesco',action,amb)&&!exigirAdmin(req,res))return;
   try{
+    if(/^confirmar-put-/.test(action))return json(res,409,{ok:false,erro:'Pilotos arquivados. Utilize Regularização de encargos V530.'});
+
+    if(['regularizacao-v530-listar','regularizacao-v530-preparar','regularizacao-v530-executar','regularizacao-v530-relatorio','regularizacao-v530-conciliar'].includes(action)){
+      const portal=require('../lib/portal/secure'),u=portal.session(req);
+      if(req.method!=='POST'||amb!=='producao'||!portal.sameOrigin(req)||!u||!['admin','financeiro'].includes(u.tipo))return json(res,403,{ok:false,erro:'Sessão administrativa/financeira de produção necessária.'});
+      const table='bradesco_regularizacao_v530',regras=require('../lib/integracoes/bradesco-v530');
+      const cols='id,cliente_nome,numero_nf,parcela_numero,referencia,status,valor,nosso_numero,vencimento,cpf_cnpj,emitido_em,juros_percentual,multa_percentual';
+      const pilotoNN=['62880000015','62790000004'];
+      if(action==='regularizacao-v530-relatorio'){
+        const rows=await supabaseRest(table,{query:'?select=referencia,nosso_numero,status,http_status,codigo_bancario,diagnostico,atualizado_em&order=atualizado_em.desc&limit=1000'});
+        return json(res,200,{ok:true,rows});
+      }
+      if(action==='regularizacao-v530-listar'){
+        const rows=await supabaseRest('cobrancas_bancarias',{query:'?banco=eq.bradesco&status=in.(aberto,vencido)&emitido_em=not.is.null&nosso_numero=not.is.null&select='+cols+'&order=vencimento.asc,id.asc&limit=1000'});
+        const controls=await supabaseRest(table,{query:'?select=nosso_numero,status&limit=1000'});
+        if(!Array.isArray(rows)||!Array.isArray(controls)||rows.length>=1000||controls.length>=1000)throw Error('Lista incompleta. Operação interrompida.');
+        const map=new Map(controls.map(c=>[c.nosso_numero,c.status]));
+        return json(res,200,{ok:true,rows:rows.map(({cpf_cnpj,emitido_em,...r})=>({...r,controle:pilotoNN.includes(r.nosso_numero)?'PILOTO_CONFIRMADO':map.get(r.nosso_numero)||null}))});
+      }
+      const id=String(req.body?.id||'');
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return json(res,400,{ok:false,erro:'ID inválido.'});
+      const executar=action==='regularizacao-v530-executar',conciliar=action==='regularizacao-v530-conciliar';
+      if(executar&&(req.body?.confirmacao!=='CONFIRMO ENCARGOS CONTRATUAIS 5% 2% V530'||!/^[a-f0-9]{64}$/.test(String(req.body?.hash_previa||''))))return json(res,400,{ok:false,erro:'Confirmação contratual e prévia obrigatórias.'});
+      const rows=await supabaseRest('cobrancas_bancarias',{query:'?id=eq.'+id+'&banco=eq.bradesco&select='+cols+'&limit=2'});
+      const local=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+      if(!local||!['aberto','vencido'].includes(local.status)||!local.emitido_em||!/^\d{1,11}$/.test(String(local.nosso_numero)))return json(res,200,{ok:true,estado:'NAO_ELEGIVEL_LOCAL',pronto:false});
+      const nn=String(local.nosso_numero),ref=String(local.referencia||'').replace(/^BRADESCO-/i,''),key='?nosso_numero=eq.'+nn,auditId='bradesco:producao:regularizacao-v530-'+nn;
+      const duplicate=await supabaseRest('cobrancas_bancarias',{query:'?banco=eq.bradesco&nosso_numero=eq.'+nn+'&select=id&limit=2'});
+      if(!Array.isArray(duplicate)||duplicate.length!==1)return json(res,200,{ok:true,estado:'IDENTIDADE_DUPLICADA',pronto:false});
+      const controls=await supabaseRest(table,{query:key+'&limit=1'}),controle=controls?.[0];
+      if(!Array.isArray(controls))throw Error('Controle indisponível.');
+      if(pilotoNN.includes(nn))return json(res,200,{ok:true,estado:'PILOTO_CONFIRMADO',pronto:false});
+      if(controle&&!conciliar)return json(res,200,{ok:true,estado:'JA_PROCESSADO_'+controle.status.toUpperCase(),pronto:false});
+      if(conciliar&&(!controle||!['aceito_pendente_conciliacao','historico_pendente'].includes(controle.status)))return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false});
+      if(executar){
+        const pend=await supabaseRest(table,{query:'?status=in.(reservado,aceito_pendente_conciliacao,resultado_incerto,historico_pendente,falha_auditoria_sem_envio)&select=nosso_numero&limit=1'});
+        if(!Array.isArray(pend)||pend.length)return json(res,409,{ok:false,estado:'PENDENCIA_ANTERIOR',erro:'Existe resultado pendente. Consulte o relatório antes de continuar.'});
+      }
+      const confs=await Promise.all(['dados-bancarios','credenciais','mtls'].map(x=>obter(idRegistro(amb,x))));
+      if(confs.some(x=>!x))throw Error('Configuração bancária incompleta.');
+      const banco=descriptografar(confs[0]),cred=descriptografar(confs[1]),mtls=descriptografar(confs[2]);validarParMtls(mtls.cert_pem,mtls.key_pem);
+      const auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls),contexto={banco,mtls,token:auth.access_token};
+      const q=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);
+      if(q.http_status!==200)throw Error('Consulta bancária não confirmou HTTP 200. Nenhum PUT.');
+      const t=q.data?.titulo||q.data?.Titulo||{},sit=interpretarConsultaBradesco(q.data,local);
+      const update=async body=>{const a=await supabaseRest(table,{method:'PATCH',query:key,body:{...body,atualizado_em:new Date().toISOString()}});if(!Array.isArray(a)||a.length!==1)throw Error('Controle não atualizado');};
+      const historico=async()=>{const a=await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:'?id=eq.'+id+'&banco=eq.bradesco&nosso_numero=eq.'+nn+'&status=in.(aberto,vencido)&valor=eq.'+Number(local.valor)+'&vencimento=eq.'+local.vencimento+'&referencia=eq.'+encodeURIComponent(local.referencia)+'&juros_percentual=eq.'+Number(local.juros_percentual)+'&multa_percentual=eq.'+Number(local.multa_percentual),body:{juros_percentual:5,multa_percentual:2,bradesco_ultima_consulta:new Date().toISOString(),atualizado_em:new Date().toISOString()}});if(!Array.isArray(a)||a.length!==1)throw Error('Histórico não atualizado; revisão necessária.');};
+      if(conciliar){
+        const saved=await obter(auditId),d=saved&&descriptografar(saved),comp=regras.comparar(d?.antes,q.data);
+        if(!d||!regras.aceite({http_status:d.status_http,data:d.response})||!comp.confirmado||sit.codStatus!==1||sit.pago||sit.baixado||sit.descontado)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',comparacao:comp});
+        await salvar(auditId,amb,'auditoria-put-v530',{...d,depois:q.data,comparacao:comp},{estado:'CONCILIADO',referencia:ref});
+        await update({status:'historico_pendente'});await historico();await update({status:'confirmado'});
+        return json(res,200,{ok:true,estado:'ALTERACAO_CONFIRMADA',comparacao:comp,transmitido:false});
+      }
+      if(sit.codStatus!==1||sit.pago||sit.baixado||sit.descontado)return json(res,200,{ok:true,estado:'NAO_ELEGIVEL_BANCO',pronto:false});
+      const classificacao=regras.estado(t);
+      if(classificacao!=='ZERADOS')return json(res,200,{ok:true,estado:classificacao,pronto:false});
+      const plan=prepararRegularizacaoV530(banco,q.data,local);
+      if(!plan.pronto)return json(res,200,{ok:true,estado:'REVISAO_MANUAL',pronto:false,falhas:plan.falhas});
+      if(!executar)return json(res,200,{ok:true,estado:'PRONTO',pronto:true,hash:plan.hash,resumo:plan.resumo});
+      if(plan.hash!==req.body.hash_previa)return json(res,409,{ok:false,estado:'PREVIA_DIVERGENTE',erro:'Dados mudaram após a conferência. Nenhum PUT.'});
+      if(await obter(auditId))return json(res,409,{ok:false,estado:'AUDITORIA_EXISTENTE',erro:'Auditoria anterior existente.'});
+      const reserve=await supabaseRest(table,{method:'POST',body:{referencia:ref,nosso_numero:nn,cobranca_id:id,status:'reservado',hash_request:plan.hash,diagnostico:{operacao:'V530',escala:'500/200',confirmacao_contratual:true,usuario:String(u.login||u.id||'')}}});
+      if(!Array.isArray(reserve)||reserve.length!==1)throw Error('Reserva não confirmada. Nenhum PUT.');
+      const uri='https://openapi.bradesco.com.br/boleto/cobranca-altera/v1/alterar';
+      const audit={request:plan.payload,antes:q.data,response:null,hash:plan.hash,registrado_em:new Date().toISOString()};
+      try{const a=await salvar(auditId,amb,'auditoria-put-v530',audit,{estado:'RESERVADO_SEM_ENVIO',referencia:ref});const v=await obter(auditId);if(!Array.isArray(a)||a.length!==1||!v||descriptografar(v)?.hash!==plan.hash)throw Error('Auditoria não confirmada');}
+      catch(e){await update({status:'falha_auditoria_sem_envio'}).catch(()=>{});return json(res,200,{ok:true,estado:'FALHA_AUDITORIA_SEM_ENVIO',transmitido:false});}
+      let ret;
+      try{ret=await requestBradescoJson({url:uri,token:contexto.token,mtls,method:'PUT',body:plan.payload});}
+      catch(e){await update({status:'resultado_incerto'}).catch(()=>{});return json(res,200,{ok:true,estado:'RESULTADO_INCERTO',transmitido:'INCERTO'});}
+      const detalhe=String(detalheRespostaBradesco(ret.data)||'').slice(0,450),codigo=detalhe.match(/CBTT\d{4}/i)?.[0]||null;
+      const aceita=regras.aceite(ret),estado=aceita?'aceito_pendente_conciliacao':(ret.http_status>=400&&ret.http_status<500&&ret.http_status!==408&&codigo?'rejeitado':'resultado_incerto');
+      Object.assign(audit,{response:ret.data,status_http:ret.http_status});
+      try{await salvar(auditId,amb,'auditoria-put-v530',audit,{estado:estado.toUpperCase(),referencia:ref});await update({status:estado,http_status:ret.http_status,codigo_bancario:codigo});}
+      catch(e){return json(res,200,{ok:true,estado:'AUDITORIA_PENDENTE',transmitido:true,http_status_put:ret.http_status,codigo_retorno:codigo});}
+      let comp=null;
+      try{const c=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);comp=regras.comparar(q.data,c.http_status===200?c.data:null);await salvar(auditId,amb,'auditoria-put-v530',{...audit,depois:c.data,comparacao:comp},{estado:estado.toUpperCase(),referencia:ref});
+        if(aceita&&comp.confirmado){await update({status:'historico_pendente'});await historico();await update({status:'confirmado'});return json(res,200,{ok:true,estado:'ALTERACAO_CONFIRMADA',transmitido:true,http_status_put:ret.http_status,codigo_retorno:codigo,comparacao:comp});}
+      }catch(e){return json(res,200,{ok:true,estado:'CONCILIACAO_OU_HISTORICO_PENDENTE',transmitido:true,http_status_put:ret.http_status,codigo_retorno:codigo,comparacao:comp});}
+      return json(res,200,{ok:true,estado:estado.toUpperCase(),transmitido:true,http_status_put:ret.http_status,codigo_retorno:codigo,descricao:detalhe,comparacao:comp});
+    }
+
     if(action==='status')return json(res,200,{ok:true,...await status(amb)});
     if(action==='salvar-credenciais'){
       const atual=await obter(idRegistro(amb,'credenciais'));let anterior={};if(atual)anterior=descriptografar(atual);
@@ -1509,6 +1592,104 @@ function prepararAlteracaoBradesco56179V521(banco,ret,local){
     multa_anterior_cod:originalCodMulta,multa_anterior_valor:originalValMulta,
     vencimento_original:venc,codigo_negativacao:0,alteracoes_put_anteriores_neste_titulo:0}};
 }
+
+function prepararRegularizacaoV530(banco,ret,local){
+ const t=ret?.titulo||ret?.Titulo||{},lim=(v,n)=>String(v??'').trim().slice(0,n),
+ dig=v=>String(v??'').replace(/\D/g,''),num=v=>Number(v);
+ const checks=[],check=(campo,ok,info)=>checks.push({campo,estado:ok?'OK':'BLOQUEIO',info});
+ const d=val=>{const iso=dataBradescoIso(val);return iso?Number(iso.slice(8)+iso.slice(5,7)+iso.slice(0,4)):0;};
+ const cnpj=dig(banco?.cnpj),carteira=dig(banco?.carteira||banco?.produto);
+ const agencia=dig(banco?.agencia),conta=dig(banco?.conta);
+ const negociacao=agencia.length<=4&&conta.length<=7&&agencia&&conta?agencia.padStart(4,'0')+conta.padStart(7,'0'):'';
+ const originalMoeda=num(t.valMoeda),valorNominal=Number(local.valor);
+ const valorConfere=Number.isSafeInteger(originalMoeda)&&originalMoeda>0&&originalMoeda===Math.round(valorNominal*100);
+ const sit=interpretarConsultaBradesco(ret,local);
+ const venc=dataBradescoIso(t.dataVencto);
+ const pag=t.sacado||{},aval=t.sacador||{};
+ const docPag=dig(pag.cnpj).padStart(15,'0');
+ const originalValPerm=num(t.valPerm),originalValMulta=num(t.valMulta);
+ const zero=k=>Object.hasOwn(t,k)&&t[k]!==null&&String(t[k]).trim()!==''&&Number(t[k])===0;
+ check('documento_pagador',compararDocumentoSacadoBradescoV487(local.cpf_cnpj,pag.cnpj).confere===true,'Documento consultado precisa coincidir com o cadastro da parcela');
+ check('condicoes_preservadas',['codInscrProt','diasProt','qtdDiasDecurPrz','valAbat','valorIof','valDesc1','valDesc2','valDesc3','codValDe1','codValDe2','codValDe3','qtdePgtoParcial','ctpoVencto'].every(zero)&&t.permitePgtoParcial==='N'&&t.aceite==='N'&&t.debitoAuto==='N'&&['numCartor','numProtoc'].every(k=>Object.hasOwn(t,k)&&!String(t[k]??'').trim())&&['dataDesc1','dataDesc2','dataDesc3'].every(k=>Object.hasOwn(t,k)&&(!String(t[k]??'').trim()||/^0+$/.test(String(t[k])))),'Sem protesto, desconto, abatimento, débito automático, pagamento parcial ou registro de cartório.');
+ check('negativacao_suporte',[t.codNegativacao,t.codigoNegativacao,t.diasNegativacao].every(v=>v==null||String(v).trim()!==''&&Number(v)===0),'WF-99571 / INC1864631: código 0 conforme e-mail de 02/12/2026; não alterar instrução ativa.');
+ check('retorno_encargos_completo',['codComisPerm','valPerm','diasJuros','codValMul','valMulta','diasMulta','qtdeCasMul'].every(k=>Object.prototype.hasOwnProperty.call(t,k)&&t[k]!=null&&String(t[k]).trim()!==''),
+    'Todos os campos precisam estar presentes; ausência de campo não pode virar zero por inferência');
+ const originalCodJuros=num(t.codComisPerm),originalCodMulta=num(t.codValMul);
+ const originalDiasJuros=num(t.diasJuros??t.diasComisPerm);
+ const originalDiasMulta=num(t.diasMulta);
+ // Padrão observado em títulos já emitidos: juros diários em centavos, multa 200 com duas casas decimais.
+ const jurosDiaCentavos=Math.floor((originalMoeda*5)/(100*30)+1e-9);
+ const multaPercentualEscalado=200;
+ check('referencia_bancaria',/^\d{1,15}(?:-\d{2,3})?$/.test(String(t.snumero||''))&&String(t.snumero)===String(local.referencia||'').replace(/^BRADESCO-/i,''),'Seu Número precisa corresponder ao documento selecionado');
+ check('status_bancario',sit.codStatus===1&&!sit.pago&&!sit.baixado&&!sit.descontado,'Código 1, sem pagamento, baixa ou desconto');
+ check('identidade_e_valor',valorConfere&&venc===local.vencimento&&!!dataBradescoIso(t.dataEmis)&&dataBradescoIso(t.dataEmis)<=venc&&String(t.especDocto||'').trim()==='DM','Valor nominal, emissão, vencimento original e espécie confirmados');
+ check('contrato_beneficiario',cnpj.length===14&&carteira.length>0&&carteira.length<=2&&negociacao.length===11,'Beneficiário, produto e negociação na configuração protegida');
+ check('pagador_bancario',dig(pag.cnpj).length>=11&&dig(pag.cnpj).length<=15&&!!String(pag.nome||'').trim()&&String(pag.nome||'').length<=40&&!!String(pag.endereco||'').trim()&&String(pag.endereco||'').length<=40,'Documento, nome e endereço obtidos da consulta, sem inventar dados');
+ check('cep_bancario',dig(pag.cep).length===5&&dig(pag.cepc).length===3,'CEP 5+3 completo no retorno autenticado');
+ check('protesto_e_decurso',num(t.codInscrProt)===0&&num(t.diasProt)===0&&num(t.qtdDiasDecurPrz??0)===0,'Sem instrução de protesto e decurso');
+ check('sem_descontos_abatimentos',num(t.valAbat??0)===0&&[1,2,3].every(i=>num(t['valDesc'+i]??0)===0)&&[1,2,3].every(i=>!dig(t['dataDesc'+i])||Number(dig(t['dataDesc'+i]))===0),'Não remover descontos ou abatimentos previamente acordados');
+ check('pagamento_parcial',String(t.permitePgtoParcial||'N')==='N','Não alterar condição de pagamento parcial');
+ check('valor_multa_escala_bancaria',num(t.qtdeCasMul)===2,'Consulta informa 2 casas decimais para a multa');
+ check('tipo_juros_original',(originalCodJuros===0&&originalValPerm===0)||(originalCodJuros===1&&originalValPerm===jurosDiaCentavos),'Permitir somente juros zerados ou juros diários já iguais ao previsto; não sobrescrever valores desconhecidos');
+ check('tipo_multa_original',(originalCodMulta===0&&originalValMulta===0)||(originalCodMulta===2&&originalValMulta===multaPercentualEscalado),'Permitir somente multa zerada ou percentual de 2% já configurado');
+ check('dados_de_sacador',!String(aval.nome||'').trim()&&(!dig(aval.cnpj)||Number(dig(aval.cnpj))===0),'Não omitir sacador avalista já presente');
+ check('aceite_original',String(t.aceite||'N')==='N','Preservar aceite N');
+ check('email_e_controle_originais',String(t.enderecoEma||'').length<=50&&String(t.ctrlPartic||'').length<=25,
+   'Preservar identificadores complementares sem truncar campos');
+ check('escala_validada_por_retorno_carteira',multaPercentualEscalado===200,'Padrão histórico da carteira: valor diário em centavos e multa com 2 casas');
+ const jaConfigurado=originalCodJuros===1&&originalCodMulta===2&&originalValPerm===jurosDiaCentavos&&
+  originalValMulta===multaPercentualEscalado&&originalDiasJuros===1&&originalDiasMulta===1;
+ check('sem_encargos_especiais',Number(t.valAbat||0)===0&&Number(t.valorIof||0)===0,'Não modificar abatimento ou IOF ativo');
+ check('inicio_encargos',((originalCodJuros===0&&originalDiasJuros===0)||(originalCodJuros===1&&originalDiasJuros===1))&&((originalCodMulta===0&&originalDiasMulta===0)||(originalCodMulta===2&&originalDiasMulta===1)),'Dias originais precisam corresponder aos códigos.');
+ check('encargos_zerados',['codComisPerm','valPerm','qmoedaComisPerm','diasJuros','codValMul','valMulta','diasMulta'].every(zero),'Somente os dois encargos zerados; títulos parcialmente configurados exigem revisão.');
+ check('historico_local',['aberto','vencido'].includes(local.status)&&!!local.emitido_em&&/^\d{1,11}$/.test(String(local.nosso_numero))&&[0,5].includes(Number(local.juros_percentual))&&[0,2].includes(Number(local.multa_percentual))&&local.juros_percentual!=null&&local.multa_percentual!=null,'Identidade e padrão de encargos locais.');
+ const falhas=checks.filter(x=>x.estado==='BLOQUEIO').map(x=>x.campo);
+ if(falhas.length)return {pronto:false,ja_configurado:false,checks,falhas};
+ const doc=dig(local.cpf_cnpj),cpf=doc.length===11?doc.slice(0,9)+'0000'+doc.slice(9):'0'+doc;
+ const titulo={
+  seuNumero:String(t.snumero),
+  dataEmissao:d(t.dataEmis),especie:'DM',
+  vencimento:{dataVencimento:d(t.dataVencto),tipoVencimento:0},
+  protesto:{codInstrucaoProtesto:0,qtdeDiasProtesto:0},
+  decurso:{codDecursoPrazo:0,diasDecursoPrazo:0},
+  abatimento:{tipoAbatimento:1,valorAbatimento:0},
+  dataDesc1:0,valDesc1:0,codValDe1:0,tipoDesc1:0,
+  dataDesc2:0,valDesc2:0,codValDe2:0,tipoDesc2:0,
+  dataDesc3:0,valDesc3:0,codValDe3:0,tipoDesc3:0,
+  codigoControleParticipante:lim(t.ctrlPartic,25),
+  indicadorAvisoSacado:'0',
+  comissaoPermanencia:{diasComissaoPermanencia:1,
+    valorComissaoPermanencia:jurosDiaCentavos,codigoComissaoPermanencia:1},
+  codigoMulta:2,diasMulta:1,valorMulta:multaPercentualEscalado,
+  codigoNegativacao:0,diasNegativacao:0,
+  pagamentoParcial:'N',qtdePagamentoParcial:0
+ };
+ const payload={
+  cpfCnpj:{cpfCnpj:num(cnpj.slice(0,8)),filial:num(cnpj.slice(8,12)),controle:num(cnpj.slice(12,14))},
+  produto:num(carteira),negociacao:num(negociacao),nossoNumero:num(local.nosso_numero),
+  dadosPagador:{
+   sacado:lim(pag.nome,40),
+   cpfCnpjSacado:{cpfCnpj:num(cpf.slice(0,9)),filial:num(cpf.slice(9,13)),controle:num(cpf.slice(13,15))},
+   endereco:lim(pag.endereco,40),
+   cep:num(pag.cep),sufixo:num(pag.cepc),
+   nomeSacador:'',
+   aceite:'N',
+   cpfCnpjSacador:{cpfCnpj:0,filial:0,controle:0},
+   emailSacado:lim(t.enderecoEma,50)
+  },
+  dadosTitulo:titulo
+ };
+ payload.dadosTitulo.indicadorAvisoSacado='';
+ const final=require('../lib/integracoes/bradesco-v528').candidato({payload});
+ const hash=crypto.createHash('sha256').update(JSON.stringify({payload:final,original:{endereco:pag.endereco,cep:pag.cep,cepc:pag.cepc,agencia:t.agenDepos,banco:t.bcoDepos,credito:t.agencCred,valor:t.valMoeda,documento:pag.cnpj}})).digest('hex');
+ return {pronto:!jaConfigurado,ja_configurado:jaConfigurado,checks,falhas,hash,payload:final,
+   resumo:{valor_nominal:valorNominal,juros_percentual:5,codigo_juros:2,multa_percentual:2,
+    valor_multa_enviado:multaPercentualEscalado,qtde_casas_multa:2,
+    juros_anterior_cod:originalCodJuros,juros_anterior_valor:originalValPerm,
+    multa_anterior_cod:originalCodMulta,multa_anterior_valor:originalValMulta,
+    vencimento_original:venc,codigo_negativacao:0,alteracoes_put_anteriores_neste_titulo:0}};
+}
+
 
     if(['preparar-put-56179-v521','confirmar-put-56179-v521','consultar-put-56179-v521','exportar-put-56179-v521'].includes(action)){
       if(req.method!=='POST'||amb!=='producao')return json(res,400,{ok:false,erro:'POST em produção obrigatório.'});
