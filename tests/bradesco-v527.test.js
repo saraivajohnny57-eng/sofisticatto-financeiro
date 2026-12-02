@@ -1,0 +1,13 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{candidato,comparar}=require('../lib/integracoes/bradesco-v527');
+const base={dadosPagador:{endereco:'RUA TESTE 1',cep:74310,sufixo:10,aceite:'N'},dadosTitulo:{codigoNegativacao:0,indicadorAvisoSacado:'',abatimento:{tipoAbatimento:1,valorAbatimento:0},pagamentoParcial:'N',comissaoPermanencia:{diasComissaoPermanencia:1,valorComissaoPermanencia:84,codigoComissaoPermanencia:1},valorMulta:200}};
+const t={snumero:'56348-01',valMoeda:50430,dataEmis:'15102026',dataVencto:'14112026',bcoDepos:237,agenDepos:2274,codInscrProt:0,diasProt:0,permitePgtoParcial:'N',sacado:{cnpj:'TESTE',nome:'TESTE',endereco:'RUA TESTE 1',cep:'74310',cepc:'010'},codComisPerm:0,qmoedaComisPerm:0,diasJuros:0,codValMul:0,valMulta:0,qtdeCasMul:2,diasMulta:0};
+const ok={...t,codComisPerm:2,qmoedaComisPerm:500,diasJuros:1,codValMul:2,valMulta:200,diasMulta:1};
+test('candidato sem alterar objeto original',()=>{const p=candidato({payload:base});assert.equal(p.dadosPagador.cep,0);assert.equal(p.dadosPagador.sufixo,0);assert.equal(p.dadosPagador.endereco,'');assert.equal(p.dadosTitulo.comissaoPermanencia.valorComissaoPermanencia,50000);assert.equal(p.dadosTitulo.valorMulta,20000);assert.equal(base.dadosPagador.cep,74310);assert.equal(p.dadosTitulo.abatimento.tipoAbatimento,1);assert.equal(p.dadosTitulo.pagamentoParcial,'N')});
+test('retorno esperado',()=>assert.equal(comparar({titulo:t},{titulo:ok}).confirmado,true));
+test('CEP alterado',()=>assert.equal(comparar({titulo:t},{titulo:{...ok,sacado:{...ok.sacado,cep:'00000'}}}).confirmado,false));
+test('escala de multa errada',()=>assert.equal(comparar({titulo:t},{titulo:{...ok,valMulta:20000}}).confirmado,false));
+test('juros percentual errado',()=>assert.equal(comparar({titulo:t},{titulo:{...ok,qmoedaComisPerm:50000}}).confirmado,false));
+test('campo ausente',()=>assert.equal(comparar({titulo:t},{titulo:{...ok,qmoedaComisPerm:undefined}}).confirmado,false));
+test('agencia alterada',()=>assert.equal(comparar({titulo:t},{titulo:{...ok,agenDepos:1234}}).confirmado,false));
+test('consulta sem dados',()=>assert.equal(comparar({titulo:t},{}).confirmado,false));

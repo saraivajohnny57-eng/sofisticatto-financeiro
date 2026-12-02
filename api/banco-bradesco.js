@@ -1875,6 +1875,68 @@ function prepararAlteracaoBradesco56179V521(banco,ret,local){
       return json(res,200,{ok:true,transmitido:true,aceito:aceita,estado:reconciliado?'ALTERACAO_CONFIRMADA':estado.toUpperCase(),http_status_put:ret.http_status,codigo_retorno:codigo,reconciliado,descricao:detalhe,proxima_acao:'Não repetir PUT; consulte o resultado.'});
     }
 
+    if(['preparar-put-56348-v527','confirmar-put-56348-v527','consultar-put-56348-v527','exportar-put-56348-v527'].includes(action)){
+      if(req.method!=='POST'||amb!=='producao')return json(res,400,{ok:false,erro:'POST em produção obrigatório.'});
+      if(!exigirAdmin(req,res))return;
+      const portal=require('../lib/portal/secure'),u=portal.session(req);
+      if(!portal.sameOrigin(req)||!u||!['admin','financeiro'].includes(u.tipo))return json(res,403,{ok:false,erro:'Sessão financeira necessária.'});
+      if(String(req.body?.nosso_numero||'')!=='62880000015')return json(res,400,{ok:false,erro:'Somente 56348-01.'});
+      const table='bradesco_put_controlado_v527',ref='56348-01',nn='62880000015',auditId='bradesco:producao:put-v527-56348-01',key='?referencia=eq.'+ref;
+      const executar=action==='confirmar-put-56348-v527',consultar=action==='consultar-put-56348-v527';
+      const list=await supabaseRest(table,{query:key+'&limit=1'});
+      if(!Array.isArray(list))throw Error('Controle indisponível.');
+      const controle=list[0];
+      const recuperavel=false;
+      const regras=require('../lib/integracoes/bradesco-v527');
+      if(action==='exportar-put-56348-v527'){const a=await obter(auditId);if(!a)return json(res,200,{ok:true,referencia:ref,estado:controle?.status||'SEM_TENTATIVA',request:null,response:null,status_http:controle?.http_status??null,codigo:controle?.codigo_bancario??null,aviso:'Sem evidência integral; não repetir PUT.'});const d=descriptografar(a);return json(res,200,{ok:true,referencia:ref,estado:controle?.status,endpoint:'https://openapi.bradesco.com.br/boleto/cobranca-altera/v1/alterar',request:d.request,response:d.response||null,status_http:d.status_http??null,codigo:controle?.codigo_bancario??null,hash:d.hash,curl_sanitizado:d.curl_sanitizado,registrado_em:d.registrado_em??null,consulta_anterior:d.antes??null,consulta_posterior:d.depois??null,comparacao:d.comparacao??null,erro_consulta:d.erro_consulta??null});}
+      if(controle&&!consultar&&!recuperavel)return json(res,409,{ok:false,estado:'OPERACAO_JA_RESERVADA',mensagem:'Já existe tentativa V527. Consulte o resultado; não retransmita.'});
+      if(!consultar){const prev=await supabaseRest('bradesco_put_controlado_v526',{query:key+'&limit=1'});if(prev?.length!==1||prev[0].status!=='rejeitado'||prev[0].http_status!==412||prev[0].codigo_bancario!=='CBTT0441')return json(res,409,{ok:false,estado:'V526_NAO_CONFIRMADA'});if(await obter(auditId))return json(res,409,{ok:false,estado:'AUDITORIA_EXISTENTE'});}
+      if(executar&&(req.body?.confirmacao!=='CONFIRMO PUT V527 56348-01 CAMPOS NEUTROS'||!/^[a-f0-9]{64}$/.test(String(req.body?.hash_previa||''))))return json(res,400,{ok:false,erro:'Confirmação explícita e hash obrigatórios.'});
+      const rows=await supabaseRest('cobrancas_bancarias',{query:'?id=eq.9a4b02f1-41fd-46df-b94f-f68a359ffc2a&banco=eq.bradesco&select=id,numero_nf,parcela_numero,referencia,status,valor,nosso_numero,vencimento,cpf_cnpj&limit=2'});
+      const local=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+      if(!local||local.referencia!=='BRADESCO-56348-01'||String(local.numero_nf)!=='56348'||Number(local.parcela_numero)!==1||local.nosso_numero!==nn||Number(local.valor)!==504.30||local.vencimento!=='2026-11-14')throw Error('Identidade local divergente.');
+      if(!consultar&&!['aberto','vencido'].includes(local.status))return json(res,409,{ok:false,estado:'TITULO_NAO_ELEGIVEL',mensagem:'Título não está em aberto no cadastro.'});
+      const confs=await Promise.all(['dados-bancarios','credenciais','mtls'].map(x=>obter(idRegistro(amb,x))));
+      if(confs.some(x=>!x))throw Error('Configuração bancária incompleta.');
+      const banco=descriptografar(confs[0]),cred=descriptografar(confs[1]),mtls=descriptografar(confs[2]);validarParMtls(mtls.cert_pem,mtls.key_pem);
+      const auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls),contexto={banco,mtls,token:auth.access_token};
+      const q=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);
+      if(q.http_status!==200)throw Error('Consulta não confirmou HTTP 200. Nenhum PUT.');
+      const t=q.data?.titulo||q.data?.Titulo||{};
+      if(consultar){
+        const stored=await obter(auditId);const d=stored?descriptografar(stored):null;
+        const comparacao=regras.comparar(d?.antes,q.data);
+        if(d){await salvar(auditId,amb,'auditoria-put-v527',{...d,depois:q.data,comparacao,consultado_em:new Date().toISOString()},{estado:controle?.status||'CONSULTA',referencia:ref});}
+        if(comparacao.confirmado&&controle?.status==='aceito_pendente_conciliacao')await supabaseRest(table,{method:'PATCH',query:key+'&status=eq.aceito_pendente_conciliacao',body:{status:'confirmado',atualizado_em:new Date().toISOString()}});
+        return json(res,200,{ok:true,estado:comparacao.confirmado&&['confirmado','aceito_pendente_conciliacao'].includes(controle?.status)?'ENCARGOS_CONFIRMADOS_NA_CONSULTA':'CONSULTA_CONCLUIDA',put_anterior:{estado:controle?.status||null,http:controle?.http_status??null,codigo:controle?.codigo_bancario??null,resposta:d?.response??null},consulta:{http:q.http_status,status_bancario:t.codStatus,juros_codigo:t.codComisPerm,juros_percentual_bruto:t.qmoedaComisPerm,multa_codigo:t.codValMul,multa_valor:t.valMulta,agencia:t.agenDepos},comparacao,transmitido_nesta_consulta:false});
+      }
+      const plan=prepararAlteracaoBradesco56348V526(banco,q.data,local);
+      const prior=await obter('bradesco:producao:put-v526-56348-01');const anterior=prior&&descriptografar(prior);const mesmoHash=plan.pronto===true&&anterior?.status_http===412&&anterior.hash===plan.hash&&JSON.stringify(anterior.request)===JSON.stringify(plan.payload);
+      if(mesmoHash){plan.payload=regras.candidato(plan);plan.hash=crypto.createHash('sha256').update(JSON.stringify(plan.payload)).digest('hex');Object.assign(plan.resumo,{juros_mensais_percentual:5,codigo_juros:2,juros_enviado:50000,valor_multa_enviado:20000,cep_original:String(t.sacado.cep)+'-'+String(t.sacado.cepc),cep_enviado:0,sufixo_enviado:0,endereco_enviado:'',agencia_original:t.agenDepos,observacao:'Campos neutros segundo suporte 18/11; preservação do endereço ainda precisa ser comprovada após PUT.'});}
+      const resumo={ok:true,transmitido:false,recuperacao_segura:recuperavel,pronto:plan.pronto&&mesmoHash,hash:plan.hash||null,checks:plan.checks,falhas:[...(plan.falhas||[]),...(!mesmoHash?['Conferência do novo título não aprovada. Nenhum envio.']:[])],resumo:plan.resumo,estado:plan.pronto&&mesmoHash?'PRONTO_PARA_CONFIRMACAO':plan.ja_configurado?'ENCARGOS_JA_CONFIGURADOS':'PREFLIGHT_BLOQUEADO'};
+      if(!executar)return json(res,200,resumo);
+      if(!resumo.pronto||plan.hash!==req.body.hash_previa||!['codComisPerm','valPerm','diasJuros','codValMul','valMulta','diasMulta'].every(k=>t[k]!=null&&String(t[k]).trim()!==''&&Number(t[k])===0))return json(res,409,{...resumo,ok:false,estado:'PREVIA_DIVERGENTE_OU_BLOQUEADA'});
+      const reserve=await supabaseRest(table,{method:'POST',body:{referencia:ref,nosso_numero:nn,status:'reservado',hash_request:plan.hash,diagnostico:{operacao:'V527',chamado:'INC1864631',codigoNegativacao:0,indicadorAvisoSacado:'',piloto:'GO',campos_neutros:true,escala_suporte:'10/11/2026',hash_anterior:anterior.hash}}});
+      if(!Array.isArray(reserve)||reserve.length!==1)return json(res,409,{ok:false,estado:'RESERVA_NAO_CONFIRMADA',transmitido:false});
+      const uri='https://openapi.bradesco.com.br/boleto/cobranca-altera/v1/alterar',curl='curl -X PUT '+JSON.stringify(uri)+' -H "Authorization: Bearer [REDACTED]" -H "Content-Type: application/json" --data-binary @request.json # mTLS protegido';
+      const update=async body=>{const a=await supabaseRest(table,{method:'PATCH',query:key,body:{...body,atualizado_em:new Date().toISOString()}});if(!Array.isArray(a)||a.length!==1)throw Error('Controle não atualizado');};
+      try{const gravado=await salvar(auditId,amb,'auditoria-put-v527',{request:plan.payload,hash:plan.hash,curl_sanitizado:curl,antes:q.data,response:null},{estado:'RESERVADO_SEM_ENVIO',referencia:ref});if(!Array.isArray(gravado)||gravado.length!==1)throw Error('Auditoria não confirmada');const verificado=await obter(auditId);if(!verificado||descriptografar(verificado)?.hash!==plan.hash)throw Error('Auditoria não conferida');}catch(e){await update({status:'falha_auditoria_sem_envio'}).catch(()=>{});console.error('BRADESCO V527 auditoria antes do PUT não confirmada');return json(res,503,{ok:false,estado:'FALHA_AUDITORIA_SEM_ENVIO',transmitido:false,erro:'Falha interna ao gravar/conferir a auditoria; nenhum PUT enviado. Baixe o relatório de estado.'});}
+      let ret;
+      try{ret=await requestBradescoJson({url:uri,token:contexto.token,mtls,method:'PUT',body:plan.payload});}catch(e){await update({status:'resultado_incerto'}).catch(()=>{});return json(res,200,{ok:false,estado:'RESULTADO_INCERTO',transmitido:'INCERTO',mensagem:'Não retransmitir. Consulte o banco.'});}
+      const detalhe=String(detalheRespostaBradesco(ret.data)||'').slice(0,450),codigo=detalhe.match(/CBTT\d{4}/i)?.[0]||null;
+      const aceita=ret.http_status===200&&Number(ret.data?.status??ret.http_status)===200&&String(ret.data?.transacao||'').toUpperCase()==='CBTTIAGP'&&/CBTT0445\s*-\s*ALTERACAO EFETUADA/i.test(String(ret.data?.mensagem||ret.data?.message||''));
+      const estado=aceita?'aceito_pendente_conciliacao':(ret.http_status>=400&&ret.http_status<500&&ret.http_status!==408&&codigo?'rejeitado':'resultado_incerto');
+      try{await salvar(auditId,amb,'auditoria-put-v527',{request:plan.payload,antes:q.data,response:ret.data,status_http:ret.http_status,hash:plan.hash,curl_sanitizado:curl,registrado_em:new Date().toISOString()},{estado:estado.toUpperCase(),referencia:ref});await update({status:estado,http_status:ret.http_status,codigo_bancario:codigo});}catch(e){return json(res,200,{ok:false,transmitido:true,estado:'AUDITORIA_PENDENTE',http_status_put:ret.http_status,codigo_retorno:codigo,mensagem:'Não retransmitir.'});}
+      let comparacao=null,erroConsulta=null,reconciliado=false;
+      try{const c=await consultarTituloBradesco(amb,{nosso_numero:nn},contexto);comparacao=regras.comparar(q.data,c.http_status===200?c.data:null);
+        if(c.http_status!==200)erroConsulta='HTTP '+c.http_status;
+        await salvar(auditId,amb,'auditoria-put-v527',{request:plan.payload,antes:q.data,response:ret.data,status_http:ret.http_status,hash:plan.hash,curl_sanitizado:curl,registrado_em:new Date().toISOString(),depois:c.data,comparacao,erro_consulta:erroConsulta},{estado:estado.toUpperCase(),referencia:ref});
+        if(aceita&&comparacao.confirmado){await update({status:'confirmado'});reconciliado=true;}
+      }catch(e){erroConsulta='Consulta ou gravação posterior não confirmada. Consulte sem retransmitir.';}
+      return json(res,200,{ok:true,transmitido:true,aceito:aceita,estado:reconciliado?'ALTERACAO_CONFIRMADA':estado.toUpperCase(),http_status_put:ret.http_status,codigo_retorno:codigo,reconciliado,descricao:detalhe,resposta_banco:ret.data,comparacao,erro_consulta:erroConsulta,proxima_acao:'Não repetir PUT. Divergência cadastral ou de encargos exige revisão manual.'});
+
+    }
+
     if(action==='auditar-integridade-put-v520'){
       if(amb!=='producao')throw new Error('Disponível somente em produção.');
       const audit=await obter('bradesco:producao:put-v515-60584-02');
