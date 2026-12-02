@@ -496,7 +496,8 @@ async function executarAuditoriaFiscalV481(){
   box.textContent=[
    "DIAGNÓSTICO ÚNICO — "+new Date().toLocaleString("pt-BR"),
    "A1: "+(dados.certificado?.valido?"válido até "+dados.certificado.validade:"não validado"),
-   "Acessos ao Financeiro02: "+Object.entries(dados.acessos_banco||{}).map(([k,v])=>k+"="+(v?"OK":"PENDENTE")).join(", "),
+   "Armazenamento DF-e: "+(dados.armazenamento_dfe==="fiscal_independente"?"Fiscal independente":"Financeiro02 (separação ainda não ativada)"),
+   "Acessos aos bancos: "+Object.entries(dados.acessos_banco||{}).map(([k,v])=>k+"="+(v?"OK":"PENDENTE")).join(", "),
    ...dados.modulos.map((m,i)=>(i+1)+". "+(fiscalModulosV476[m.id]?.[0]||m.id)+" — "+m.situacao.replaceAll("_"," ")+"\n   "+m.detalhe+
     (m.id==="nfe"?"\n   Último NSU: "+(m.ultimo_nsu||"não registrado")+
     " | Máximo: "+(m.max_nsu||"não informado")+
