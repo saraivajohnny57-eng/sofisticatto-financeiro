@@ -124,6 +124,15 @@ function montar(){
  mk525('Consultar resultado 56179-01 (sem PUT)',async()=>{try{caixa525.textContent='Consultando…';const j=await bradescoReqProducao('consultar-put-56179-v525',{nosso_numero:'62790000004'});caixa525.textContent=JSON.stringify(j,null,2)}catch(e){caixa525.textContent=String(e.message||e)}});
  mk525('Baixar relatório de resultado V525 (TXT)',async()=>{try{const j=await bradescoReqProducao('exportar-put-56179-v525',{nosso_numero:'62790000004'});const url=URL.createObjectURL(new Blob([JSON.stringify(j,null,2)],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Bradesco_WF-99571_56179-01_V525.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)}catch(e){caixa525.textContent=String(e.message||e)}});
 
+ const titulo526=document.createElement('h4');titulo526.textContent='V526 — Teste de encargos — 56348-01';panel.appendChild(titulo526);
+ const caixa526=document.createElement('pre');caixa526.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';caixa526.textContent='R$ 504,30 • vencimento 14/11/2026 • consulta antes de transmitir. Novo candidato em Goiânia/GO. Consulta atual antes do PUT, sem alterar endereço ou CEP.';panel.appendChild(caixa526);
+ let hash526='';
+ const mk526=(txt,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn roxo';b.style.margin='4px';b.textContent=txt;b.onclick=fn;panel.appendChild(b);return b};
+ const prep526=mk526('Preparar 56348-01 (sem PUT)',async()=>{hash526='';put526.disabled=true;prep526.disabled=true;caixa526.textContent='Consultando título e conferindo dados…';try{const j=await bradescoReqProducao('preparar-put-56348-v526',{nosso_numero:'62880000015'});caixa526.textContent=[j.estado,'CEP e endereço originais preservados','Aviso sacado: string vazia','Juros R$ '+(j.resumo?.juros_dia_reais??'?')+'/dia | multa '+(j.resumo?.multa_percentual??'?')+'%','Código negativação: '+(j.resumo?.codigo_negativacao??'?'),'Validações aprovadas: '+(j.checks||[]).filter(x=>x.estado==='OK').length+'/'+(j.checks||[]).length,...(j.checks||[]).filter(x=>x.estado!=='OK').map(x=>x.campo+' | '+x.info),...(j.falhas||[]),j.mensagem||''].join('\n');if(j.pronto&&j.hash){hash526=j.hash;put526.disabled=false}}catch(e){caixa526.textContent=String(e.message||e)}finally{prep526.disabled=false}});
+ const put526=mk526('Confirmar UMA alteração V526 56348-01',async()=>{if(!hash526||!confirm('Preservar endereço e CEP originais e alterar juros R$ 0,84/dia e multa 2% do título 56348-01, com aviso sacado vazio e negativação 0 conforme Bradesco? Uma tentativa, sem reenvio.'))return;const h=hash526;hash526='';put526.disabled=true;prep526.disabled=true;caixa526.textContent='Consultando novamente e executando PUT único…';try{const j=await bradescoReqProducao('confirmar-put-56348-v526',{nosso_numero:'62880000015',hash_previa:h,confirmacao:'CONFIRMO PUT V526 56348-01'});caixa526.textContent=JSON.stringify(j,null,2)}catch(e){caixa526.textContent=String(e.message||e)+' — NÃO retransmitir. Consulte o resultado.'}finally{prep526.disabled=false}});put526.disabled=true;
+ mk526('Consultar resultado 56348-01 (sem PUT)',async()=>{try{caixa526.textContent='Consultando…';const j=await bradescoReqProducao('consultar-put-56348-v526',{nosso_numero:'62880000015'});caixa526.textContent=JSON.stringify(j,null,2)}catch(e){caixa526.textContent=String(e.message||e)}});
+ mk526('Baixar relatório de resultado V526 (TXT)',async()=>{try{const j=await bradescoReqProducao('exportar-put-56348-v526',{nosso_numero:'62880000015'});const url=URL.createObjectURL(new Blob([JSON.stringify(j,null,2)],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Bradesco_WF-99571_56348-01_V526.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)}catch(e){caixa526.textContent=String(e.message||e)}});
+
  const registro515=document.createElement('pre');registro515.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;font:13px/1.5 Segoe UI,Arial,sans-serif';
  registro515.textContent='A prévia fará uma consulta atualizada, sem PUT. Ao confirmar, o banco será consultado novamente e, se tudo permanecer idêntico, haverá uma única tentativa real, sem reenvio automático.';
  panel.appendChild(registro515);
@@ -341,6 +350,10 @@ teste513.onclick=async()=>{
   }catch(e){result.textContent='Não foi possível concluir a conferência: '+String(e.message||e);}
   finally{b.disabled=false;}
  };
+ const arquivo=document.createElement('details');arquivo.style.marginTop='12px';const sum=document.createElement('summary');sum.textContent='Histórico técnico — consultas e relatórios anteriores';arquivo.appendChild(sum);
+ const ativo=new Set();let coletar=false;for(const el of Array.from(panel.children)){if(el===titulo526)coletar=true;if(coletar)ativo.add(el);if(el.tagName==='BUTTON'&&el.textContent==='Baixar relatório de resultado V526 (TXT)')coletar=false;}
+ for(const el of Array.from(panel.children)){if(ativo.has(el)||el===h)continue;if(el.tagName==='BUTTON'&&/confirmar|preparar/i.test(el.textContent))el.remove();else arquivo.appendChild(el);}
+ h.textContent='Regularização Bradesco — teste atual';panel.appendChild(arquivo);
  base.insertAdjacentElement('afterend',panel);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',montar);else montar();
