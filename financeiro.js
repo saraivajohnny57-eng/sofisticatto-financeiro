@@ -3958,7 +3958,7 @@ async function salvarClienteEmail(){
   const observacao_logistica = document.getElementById("emailClienteObservacaoLogistica")?.value.trim() || "";
 
   const dados = {
-    nome,cpf_cnpj,emails,vendedora_id,endereco,numero,complemento,bairro,cep,cidade,uf,
+    nome,cpf_cnpj,emails,vendedora_id,...EnderecoV524.separar(endereco,numero),complemento,bairro,cep,cidade,uf,
     transportadora_preferencial,observacao_logistica,
     ativo:true,atualizado_em:new Date().toISOString()
   };
@@ -9661,8 +9661,7 @@ function camposClienteBoleto(c){
     cpf_cnpj:c?.cpf_cnpj||c?.cnpj||c?.cpf||"",
     email:Array.isArray(c?.emails)?c.emails[0]||"":c?.email||c?.emails||"",
     telefone:c?.telefone||c?.whatsapp||"",
-    endereco:c?.endereco||c?.logradouro||"",
-    numero:c?.numero||"",
+    ...EnderecoV524.separar(c?.endereco||c?.logradouro||"",c?.numero||""),
     complemento:c?.complemento||"",
     bairro:c?.bairro||"",
     cep:c?.cep||"",

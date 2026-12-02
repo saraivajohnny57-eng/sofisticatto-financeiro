@@ -532,7 +532,7 @@ async function analisarArquivosClientesImportados(files){
  else if(formato==="pipe"||(formato==="automatico"&&pipe))regs=[analisarCadastroTextoPipe(c,arq.name)];
  else regs=[{arquivo:arq.name,erro:"Formato não reconhecido.",status:"erro",selecionado:false}];
  if(!regs.length)regs=[{arquivo:arq.name,erro:"Nenhum cliente identificado.",status:"erro",selecionado:false}];
- for(const d of regs){if(!d.erro){d.match=encontrarClienteImportacao(d);d.existente=d.match?.cliente||null;d.status=d.existente?"duplicado":"novo"}clientesImportacaoPendentes.push(d)}
+ for(const d of regs){if(!d.erro){Object.assign(d,EnderecoV524.separar(d.endereco,d.numero));d.match=encontrarClienteImportacao(d);d.existente=d.match?.cliente||null;d.status=d.existente?"duplicado":"novo"}clientesImportacaoPendentes.push(d)}
  }catch(e){clientesImportacaoPendentes.push({arquivo:arq.name,erro:e.message,status:"erro",selecionado:false})}}
  montarImportacaoClientes()
 }
@@ -546,6 +546,7 @@ function montarImportacaoClientes(){
 function alterarSelecaoImportacaoCliente(i,v){if(clientesImportacaoPendentes[i])clientesImportacaoPendentes[i].selecionado=v;montarImportacaoClientes()}
 function preencherSelectVendedoraImportacao(){const s=document.getElementById("importadorClienteVendedora");if(!s)return;const a=s.value;s.innerHTML='<option value="">Não definir</option>'+(emailVendedoras||[]).map(v=>`<option value="${v.id}">${escaparHtmlEmail(v.nome||"")}</option>`).join("");if(typeof usuarioEhVendedoraRastreio==="function"&&usuarioEhVendedoraRastreio()){s.value=String(usuarioLogado?.vendedora_id||"");s.disabled=true}else{s.disabled=false;s.value=a}}
 function dadosBancoImportacaoCliente(i){
+  i={...i,...EnderecoV524.separar(i.endereco,i.numero)};
   const vend=document.getElementById("importadorClienteVendedora")?.value||null;
   return{
     nome:i.nome,
