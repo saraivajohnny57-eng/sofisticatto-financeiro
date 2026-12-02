@@ -262,6 +262,7 @@ function configurarIntegracaoPerfilCobrancaV293(){
 function configurarInterfacePorPerfil(){
   const reg530=document.getElementById("cobTabRegularizacao");if(reg530)reg530.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"inline-flex":"none";
   const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=usuarioLogado?"block":"none";
+  const pf=document.getElementById("btnProdutosFaltas");if(pf)pf.style.display=usuarioLogado&&usuarioLogado.tipo!=="entregador"?"block":"none";
   const cp=document.getElementById("btnContasPagar");if(cp)cp.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"block":"none";
   const comercial=usuarioEhComercialRastreio();
   const entregador=usuarioLogado?.tipo==="entregador";
@@ -361,6 +362,8 @@ function iniciarSistema(){
 
 function mostrarSecao(secao){
   const cd=document.getElementById("centralDocumentos");if(cd)cd.style.display="none";
+  const pf=document.getElementById("produtosFaltas");if(pf)pf.style.display="none";
+  if(secao==="produtosFaltas"&&(!usuarioLogado||usuarioLogado.tipo==="entregador")){alert("Acesso restrito.");secao="dashboard";}
   if(secao==="centralDocumentos"&&!usuarioLogado){alert("Acesso restrito.");secao="dashboard";}
   const cp=document.getElementById("contasPagar");if(cp)cp.style.display="none";
   if(secao==="contasPagar"&&!["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito ao Financeiro e Administração.");secao="dashboard";}
@@ -379,7 +382,7 @@ function mostrarSecao(secao){
   }
   if(secao==="etiquetasTerceirizados" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito.");secao="dashboard";}
   if(secao==="sefazFiscal" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito à área fiscal.");secao="dashboard";}
-  if(usuarioEhCobrancaV293() && !["integracaoBancaria","centralDocumentos"].includes(secao)){ secao="integracaoBancaria"; }
+  if(usuarioEhCobrancaV293() && !["integracaoBancaria","centralDocumentos","produtosFaltas"].includes(secao)){ secao="integracaoBancaria"; }
   if(secao === "envioDocumentos" && !usuarioPodeModuloEmail()){
     alert("Seu usuário não possui acesso a esta área.");
     secao = "dashboard";
@@ -392,6 +395,7 @@ function mostrarSecao(secao){
   document.getElementById(secao).style.display = "block";
   if(secao==="contasPagar")window.contasPagarAbrir?.();
   if(secao==="centralDocumentos")window.centralDocumentosAbrir?.();
+  if(secao==="produtosFaltas")window.produtosFaltasAbrir?.(String(usuarioLogado?.id||usuarioLogado?.login||""));
   if(secao==="sefazFiscal")abrirPainelFiscalV476("geral");
   if(secao === "envioDocumentos") carregarModuloEmail();
   if(secao === "integracaoBancaria"){
