@@ -630,8 +630,50 @@ async function carregarBancos(){
   });
 }
 
+// V543: sincronização não deve destruir escolhas ainda não salvas.
+let relatorioCargaV543=0, relatorioCargaAtivaV543=0, relatorioUltimaCargaV543=0, relatorioSalvandoV543=false, relatorioMonitorV543=false;
+function bloquearAtualizacaoRelatoriosV543(){
+ return relatorioSalvandoV543||bancosRelatoriosAlterados.size>0||checksBancosRelatorio().some(c=>c.checked)||usuarioEstaEditandoRelatorio();
+}
+function avisoAtualizacaoRelatoriosV543(pendente){
+ atualizacaoPendenteEnquantoEdita=pendente;
+ const e=document.getElementById('avisoAtualizacaoRelatoriosV543');
+ if(e)e.textContent=pendente?'Atualização automática adiada: suas seleções e alterações estão protegidas. Salve os bancos ou limpe a seleção para liberar a atualização.':'';
+}
+function capturarSelecaoRelatoriosV543(){
+ const selecionados=new Set(checksBancosRelatorio().filter(c=>c.checked).map(c=>String(c.dataset.id))),rascunhos=new Map(),edicoes=new Map();
+ for(const id of bancosRelatoriosAlterados){
+  const b=document.getElementById('banco_'+id),o=document.getElementById('obs_'+id);
+  if(b)rascunhos.set(String(id),{banco:b.value,obs:o?.value??''});
+ }
+ for(const e of document.querySelectorAll('#tabela input[id^="edit_nome_"],#tabela input[id^="edit_valor_"]')){
+  if(e.value!==e.defaultValue)edicoes.set(e.id,e.value);
+ }
+ return {selecionados,rascunhos,edicoes};
+}
+function restaurarSelecaoRelatoriosV543(s){
+ const invalidos=[];
+ for(const id of bancosRelatoriosAlterados){
+  const b=document.getElementById('banco_'+id),o=document.getElementById('obs_'+id),v=s.rascunhos.get(String(id));
+  if(!b||!v){bancosRelatoriosAlterados.delete(id);invalidos.push(id);continue}
+  // Não reintroduzir banco removido do cadastro nem reabrir boleto já emitido.
+  if(v.banco&&!Array.from(b.options).some(opt=>opt.value===v.banco)){bancosRelatoriosAlterados.delete(id);invalidos.push(id);continue}
+  b.value=v.banco;if(o)o.value=v.obs;
+  document.getElementById('linha_relatorio_'+id)?.classList.add('relatorio-alterado');
+ }
+ for(const c of checksBancosRelatorio()){
+  c.checked=s.selecionados.has(String(c.dataset.id));
+  document.getElementById('linha_relatorio_'+c.dataset.id)?.classList.toggle('relatorio-selecionado',c.checked);
+ }
+ for(const [id,v] of s.edicoes){const e=document.getElementById(id);if(e)e.value=v;}
+ if(invalidos.length)mostrarToastSistema('Relatórios alterados no servidor',invalidos.length+' alteração(ões) local(is) não puderam ser reaplicadas. Confira os registros atualizados.');
+}
+
 async function carregarRelatorios(silencioso = false){
   if(!["admin","financeiro","banco"].includes(usuarioLogado?.tipo))return;
+  if(silencioso&&bloquearAtualizacaoRelatoriosV543()){avisoAtualizacaoRelatoriosV543(true);return}
+  if(silencioso&&relatorioCargaAtivaV543)return;
+  const ticket=++relatorioCargaV543;relatorioCargaAtivaV543=ticket;
   try{
     if(!silencioso) mostrarCarregando("Atualizando dados...");
 
@@ -646,10 +688,15 @@ async function carregarRelatorios(silencioso = false){
       return;
     }
 
-    todosBoletos = resposta.data || [];
-    bancosRelatoriosAlterados.clear();
+    if(ticket!==relatorioCargaV543)return;
+    if(silencioso&&bloquearAtualizacaoRelatoriosV543()){avisoAtualizacaoRelatoriosV543(true);return}
     await carregarParcelasRelatoriosFinanceiro();
+    if(ticket!==relatorioCargaV543)return;
+    if(silencioso&&bloquearAtualizacaoRelatoriosV543()){avisoAtualizacaoRelatoriosV543(true);return}
+    todosBoletos = resposta.data || [];
     montarTabela();
+    relatorioUltimaCargaV543=Date.now();
+    avisoAtualizacaoRelatoriosV543(false);
     montarHistorico();
     atualizarDashboard();
     carregarNotificacoes();
@@ -658,6 +705,7 @@ async function carregarRelatorios(silencioso = false){
     console.error("Erro geral ao carregar relatórios:", erro);
     mostrarToastSistema("Erro no carregamento", "Confira sua internet e tente abrir novamente.");
   }finally{
+    if(relatorioCargaAtivaV543===ticket)relatorioCargaAtivaV543=0;
     if(!silencioso) esconderCarregando();
   }
 }
@@ -751,6 +799,7 @@ function resumoParcelasRelatorioFinanceiro(relatorioId){
 
 function montarTabela(){
   const tabela = document.getElementById("tabela");
+  const selecaoV543=capturarSelecaoRelatoriosV543();
   tabela.innerHTML = "";
 
   const podeSalvarEmLote = usuarioLogado && (usuarioLogado.tipo === "banco" || usuarioLogado.tipo === "admin");
@@ -834,6 +883,7 @@ function montarTabela(){
     </tr>`;
   });
 
+  restaurarSelecaoRelatoriosV543(selecaoV543);
   atualizarResumoRelatorios(andamento);
   atualizarContadorBancosLote();
 }
@@ -1389,6 +1439,8 @@ async function sincronizarPerfilImediatamente(mostrarAvisos=true){
   if(!banco || !usuarioLogado) return;
   if(!["banco","financeiro","admin"].includes(usuarioLogado.tipo)) return;
 
+  if(relatorioMonitorV543||document.hidden)return;
+  relatorioMonitorV543=true;
   const perfilConsulta=usuarioLogado.tipo==="admin" ? "financeiro" : usuarioLogado.tipo;
 
   try{
@@ -1433,12 +1485,13 @@ async function sincronizarPerfilImediatamente(mostrarAvisos=true){
           );
         }
       }
-    }else{
-      await carregarRelatorios(true);
+    }else if(atualizacaoPendenteEnquantoEdita||Date.now()-relatorioUltimaCargaV543>=30000){
+      if(!bloquearAtualizacaoRelatoriosV543())await carregarRelatorios(true);
+      else avisoAtualizacaoRelatoriosV543(true);
     }
   }catch(erro){
     console.warn("Erro no monitoramento alternativo do perfil:",erro);
-  }
+  }finally{relatorioMonitorV543=false}
 }
 
 function iniciarMonitoramentoPerfilFallback(){
@@ -1892,10 +1945,11 @@ function atualizarContadorBancosLote(){
     marcarTodos.checked=checks.length>0 && selecionados===checks.length;
     marcarTodos.indeterminate=selecionados>0 && selecionados<checks.length;
   }
-  if(botao) botao.disabled=selecionados===0;
+  if(botao) botao.disabled=relatorioSalvandoV543||selecionados===0;
 }
 
 function alternarTodosBancosRelatorio(marcar){
+  if(relatorioSalvandoV543)return;
   checksBancosRelatorio().forEach(check=>{
     check.checked=marcar;
     atualizarSelecaoBancosRelatorio(check.dataset.id,marcar);
@@ -1908,6 +1962,7 @@ function selecionarTodosBancosRelatorio(){
 }
 
 function selecionarBancosAlterados(){
+  if(relatorioSalvandoV543)return;
   checksBancosRelatorio().forEach(check=>{
     const marcar=bancosRelatoriosAlterados.has(String(check.dataset.id));
     check.checked=marcar;
@@ -1921,6 +1976,7 @@ function limparSelecaoBancosRelatorio(){
 }
 
 async function salvarBancosSelecionados(){
+  if(relatorioSalvandoV543)return;
   const selecionados=checksBancosRelatorio().filter(check=>check.checked);
   if(!selecionados.length){
     alert("Marque pelo menos um relatório.");
@@ -1964,6 +2020,10 @@ async function salvarBancosSelecionados(){
 
   let salvos=0;
   const erros=[];
+  relatorioSalvandoV543=true;
+  // Invalida respostas de sincronização iniciadas antes do salvamento.
+  ++relatorioCargaV543;
+  const tabela=document.getElementById('tabela');if(tabela)tabela.inert=true;
 
   try{
     const resultados=await Promise.all(registros.map(async registro=>{
@@ -1980,11 +2040,14 @@ async function salvarBancosSelecionados(){
         erros.push({id:resultado.registro.id,mensagem:resultado.erro.message});
       }else{
         salvos++;
-        bancosRelatoriosAlterados.delete(String(resultado.registro.id));
+        const id=String(resultado.registro.id);
+        bancosRelatoriosAlterados.delete(id);
+        const check=document.getElementById('check_banco_'+id);if(check)check.checked=false;
+        const linha=document.getElementById('linha_relatorio_'+id);linha?.classList.remove('relatorio-alterado','relatorio-selecionado');
       }
     });
 
-    limparEdicaoRelatorio();
+    if(!bancosRelatoriosAlterados.size&&!capturarSelecaoRelatoriosV543().edicoes.size)limparEdicaoRelatorio();
 
     if(erros.length){
       mostrarBalaoSistema(
@@ -2004,6 +2067,7 @@ async function salvarBancosSelecionados(){
     console.error("Erro ao salvar bancos em lote:",erro);
     alert("Não foi possível salvar os bancos selecionados.");
   }finally{
+    relatorioSalvandoV543=false;if(tabela)tabela.inert=false;
     if(botao){
       botao.disabled=false;
       botao.textContent=textoOriginal;
@@ -2070,12 +2134,16 @@ async function editarRelatorio(id){
   if(usuarioLogado.tipo === "admin"){
     const bancoInput = document.getElementById("banco_" + id);
     const obsInput = document.getElementById("obs_" + id);
-    dados.banco = bancoInput ? bancoInput.value : "";
-    dados.observacao = obsInput ? obsInput.value : "";
+    if(bancoInput)dados.banco = bancoInput.value;
+    if(obsInput)dados.observacao = obsInput.value;
   }
 
-  await banco.from("boletos").update(dados).eq("id",id);
-  limparEdicaoRelatorio();
+  const resultadoEdicao=await banco.from("boletos").update(dados).eq("id",id);
+  if(resultadoEdicao.error){alert("Não foi possível salvar o relatório: "+resultadoEdicao.error.message);return}
+  nomeInput.defaultValue=nomeInput.value;valorInput.defaultValue=valorInput.value;
+  bancosRelatoriosAlterados.delete(String(id));
+  const checkEdicao=document.getElementById("check_banco_"+id);if(checkEdicao)checkEdicao.checked=false;
+  if(!bancosRelatoriosAlterados.size&&!capturarSelecaoRelatoriosV543().edicoes.size)limparEdicaoRelatorio();
   alert("Relatório atualizado!");
   carregarRelatorios();
 }
