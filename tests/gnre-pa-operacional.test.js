@@ -1,0 +1,16 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {supported,confirmed,build}=require('../lib/integracoes/gnre-producao-se')._test;
+const {montarGuiaPa}=require('../lib/integracoes/gnre-preenvio-pa');
+const {montarLoteGnre}=require('../lib/integracoes/gnre-lote-xml');
+const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+const baseKey='52'+hoje.slice(2,4)+hoje.slice(5,7)+'05451985000195'+'55'+'001'+'000099999'+'1'+'00000001';
+let sum=0,w=2;for(let i=42;i>=0;i--){sum+=Number(baseKey[i])*w;w=w===9?2:w+1}const d=11-sum%11,chave=baseKey+(d>=10?0:d);
+const n={chave,numero:'99999',cnpjEmitente:'05451985000195',chaveProtocolo:chave,statusAutorizacao:'100',ambienteNfe:'1',ambienteProtocolo:'1',ufOrigem:'GO',ufDestino:'PA',consumidorFinal:'1',indIeDest:'9',tipoOperacao:'1',destinoOperacao:'2',finalidade:'1',dataEmissao:hoje,valorDifal:'36.11',valorFcp:'0.00',cpfDestinatario:'52998224725',razaoSocialDestinatario:'CLIENTE FICTICIO',municipioDestinatario:'1504208',razaoSocialEmitente:'EMPRESA TESTE',enderecoEmitente:'RUA TESTE 1',municipioEmitente:'5208707',cepEmitente:'74000000'};
+const f={vencimento:hoje,pagamento:hoje,obrigacaoConfirmada:true,vencimentoConfirmado:true};
+const c={ok:true,uf_retorno:'PA',receita_localizada:true,versoes_xml_uf:['2.00'],tipos_gnre_uf:[{codigo:'0'}],tipos_documento_origem:[{codigo:'10'}],campos_adicionais:[{codigo:'101',obrigatorio:'N'}],obrigatoriedade:{exigeContribuinteEmitente:'S',exigeContribuinteDestinatario:'S',exigeDocumentoOrigem:'S',exigePeriodoReferencia:'S',exigeDataVencimento:'S',exigeDataPagamento:'S',exigeCamposAdicionais:'S',exigeConvenio:'S',exigeDetalhamentoReceita:'N',exigeProduto:'N',exigeParcela:'N',exigePeriodoApuracao:'N',exigeValorFecp:'N',valorExigido:'A'}};
+const row={receita:'100102',status_http:200,codigo_gnre:'450',inventario:{config:c}};
+test('PA e MG DIFAL; SE existente; outras receitas e UFs bloqueadas',()=>{assert(supported('PA','100102'));assert(supported('MG','100102'));assert(supported('SE','100129'));assert(!supported('PA','100129'));assert(!supported('MG','100129'));assert(!supported('BA','100102'));assert(!supported('PA','100099'))});
+test('ConfigUF PA compatível com a emissão anterior e bloqueio de mudanças obrigatórias',()=>{assert(confirmed(row,'100102','PA'));assert(!confirmed({...row,codigo_gnre:'999'},'100102','PA'));assert(!confirmed({...row,inventario:{config:{...c,campos_adicionais:[{codigo:'77',obrigatorio:'S'}]}}},'100102','PA'));assert(!confirmed({...row,inventario:{config:{...c,obrigatoriedade:{...c.obrigatoriedade,exigeProduto:'S'}}}},'100102','PA'))});
+test('lote PA replica o construtor que emitiu a guia piloto sem transmissão',()=>{const g=build(n,f,'100102');assert.equal(g.amount,'36.11');assert.equal(g.lote,montarLoteGnre([montarGuiaPa(n,f)]));assert.match(g.id,/^gnre:producao:PA:/)});
+test('bloqueia FCP PA, municipio divergente e NF não autorizada',()=>{assert.throws(()=>build({...n,valorFcp:'1.00'},f,'100102'));assert.throws(()=>build({...n,municipioDestinatario:'3106200'},f,'100102'));assert.throws(()=>build({...n,statusAutorizacao:'101'},f,'100102'))});

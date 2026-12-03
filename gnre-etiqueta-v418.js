@@ -70,7 +70,7 @@ window.abrirEmissorGnreEtiquetaV542=async function(){
   const inf=d.getElementsByTagName('infNFe')[0],prot=d.getElementsByTagName('infProt')[0];
   const parsed=readNfe(d);
   if(parsed.chave!==expected||xmlGet(prot,'chNFe')!==expected||xmlGet(prot,'cStat')!=='100'||parsed.nf!==String($('etqNf')?.value||'').trim()||parsed.uf!==String($('etqUf')?.value||'').trim().toUpperCase())throw Error('Dados da etiqueta e XML autorizado não correspondem. Confira a NF e a UF fiscal.');
-  if(!['MG','SE'].includes(parsed.uf)){alert('UF '+parsed.uf+' ainda não habilitada no emissor geral. Use a conferência existente.');return}
+  if(!['MG','PA','SE'].includes(parsed.uf)){alert('UF '+parsed.uf+' ainda não habilitada no emissor geral. Use a conferência existente.');return}
   if($('etqXml')?.files?.[0]!==file||digits($('etqChave')?.value)!==expected)throw Error('A etiqueta foi alterada. Confira a NF-e e tente novamente.');
   if(typeof window.gnreAbrirModalEtiquetaV546!=='function')throw Error('Emissor oficial indisponível. Atualize o portal.');
   await window.gnreAbrirModalEtiquetaV546(file,expected);
