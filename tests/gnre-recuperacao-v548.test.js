@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {match,checksResultado}=require('../lib/integracoes/gnre-producao-se')._test;
+const {interpretarRetorno}=require('../lib/integracoes/gnre-interpretar-resultado');
+const row={uf_favorecida:'PA',receita:'100102',valor_principal:'36.11',numero_nfe:'99999',chave_nfe:'1'.repeat(44)};
+const pdf=Buffer.from('%PDF-1.4\n'+('x'.repeat(40))).toString('base64'),recibo='1234567890';
+const xml=(uf='PA',valor='36.11',doc='99999')=>'<TResultLote_GNRE><ambiente>1</ambiente><numeroRecibo>'+recibo+'</numeroRecibo><situacaoProcess><codigo>402</codigo></situacaoProcess><resultado><guia><situacaoGuia>0</situacaoGuia><ufFavorecida>'+uf+'</ufFavorecida><receita>100102</receita><documentoOrigem>'+doc+'</documentoOrigem><valor tipo="11">'+valor+'</valor><nossoNumero>12345</nossoNumero><codigoBarras>'+('1'.repeat(44))+'</codigoBarras><linhaDigitavel>'+('2'.repeat(12)+' ').repeat(4)+'</linhaDigitavel></guia><pdfGuias>'+pdf.match(/.{1,20}/g).join('\n')+'</pdfGuias></resultado></TResultLote_GNRE>';
+test('PDF com quebras de linha e linha digitável formatada é recuperado',()=>{const g=match(interpretarRetorno(xml(),recibo,{ambienteEsperado:'1'}),row);assert(g);assert.equal(g.pdf_base64,pdf);assert.equal(g.linha_digitavel.length,48)});
+test('não aceita UF, valor ou documento divergentes',()=>{for(const x of [xml('MG'),xml('PA','36.12'),xml('PA','36.11','11111')])assert.equal(match(interpretarRetorno(x,recibo,{ambienteEsperado:'1'}),row),null)});
+test('lote não processado não libera PDF',()=>{const r=interpretarRetorno(xml().replace('<codigo>402</codigo>','<codigo>401</codigo>'),recibo,{ambienteEsperado:'1'});assert.equal(match(r,row),null);assert.equal(checksResultado(r,row).processamento,false)});
