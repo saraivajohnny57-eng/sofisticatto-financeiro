@@ -449,7 +449,7 @@ function abrirPainelFiscalV476(id){
  if(chave==="geral"||chave==="consumo"){
   const bloco=document.createElement("div");bloco.className="sefaz-nota-v476";
   bloco.textContent="Auditoria consolidada dos 9 módulos: somente leitura, sem consultar a SEFAZ, emitir DARF/GNRE, transmitir eventos ou salvar registros.";
-  const executar=document.createElement("button");executar.type="button";executar.textContent="Verificar os 9 módulos (sem transmissão)";
+  const executar=document.createElement("button");executar.type="button";executar.className="btn roxo";executar.textContent="Verificar os 9 módulos (sem transmissão)";
   executar.onclick=()=>executarAuditoriaFiscalV481();
   const resultado=document.createElement("div");resultado.id="sefazAuditoriaResultadoV481";
   resultado.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;font-size:13px;line-height:1.6";
@@ -498,6 +498,9 @@ async function executarAuditoriaFiscalV481(){
    "A1: "+(dados.certificado?.valido?"válido até "+dados.certificado.validade:"não validado"),
    "Armazenamento DF-e: "+(dados.armazenamento_dfe==="fiscal_independente"?"Fiscal independente":"Financeiro02 (separação ainda não ativada)"),
    "Acessos aos bancos: "+Object.entries(dados.acessos_banco||{}).map(([k,v])=>k+"="+(v?"OK":"PENDENTE")).join(", "),
+   "Conexão fiscal independente: "+(dados.conexao_fiscal_confirmada?"CONFIRMADA (8/8 tabelas)":"PENDENTE")+
+    " | Cursor de produção: "+(dados.cursor_producao_preservado?"presente":"não confirmado"),
+   ...Object.entries(dados.tabelas_fiscais||{}).map(([k,v])=>"   "+k+": "+(v?"OK":"PENDENTE")),
    ...dados.modulos.map((m,i)=>(i+1)+". "+(fiscalModulosV476[m.id]?.[0]||m.id)+" — "+m.situacao.replaceAll("_"," ")+"\n   "+m.detalhe+
     (m.id==="nfe"?"\n   Último NSU: "+(m.ultimo_nsu||"não registrado")+
     " | Máximo: "+(m.max_nsu||"não informado")+
@@ -550,6 +553,8 @@ async function requisicaoDfeFiscalV477(operacao){
      sefazProximaConsultaV479[ambiente]=c.proxima_consulta_em||null;
      result.textContent=[
        "Configuração fiscal: "+(dados.cnpj_configurado?"CNPJ configurado":"CNPJ pendente"),
+       "Banco DF-e: "+(dados.armazenamento_dfe==="fiscal_independente"?"Fiscal independente":"Financeiro02")+" — "+(dados.conexao_dfe_confirmada?"leitura confirmada":"pendente"),
+       ...(ambiente==="producao"?["Cursor de produção: "+(dados.cursor_producao_preservado?"presente":"ausente — não consulte")]:[]),
        "A1: "+(dados.certificado?.valido?"válido até "+dados.certificado.validade:"indisponível ou vencido"),
        "Último NSU: "+(c.ultimo_nsu||"sem consulta registrada"),
        "Maior NSU: "+(c.max_nsu||"não informado"),
