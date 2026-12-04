@@ -416,7 +416,7 @@ function mostrarSecao(secao){
 const fiscalModulosV476={
  geral:["Visão geral","Central Fiscal da Indústria","Menu disponível","Reúne NF-e, manifestação, eventos, apuração e guias. GNRE e entradas aproveitam as telas existentes. Abrir o menu não consome Supabase."],
  nfe:["NF-e de entrada / XML","Notas recebidas e XMLs","Consulta real sob demanda","Distribuição DF-e por CNPJ e NSU, download incremental, conferência de fornecedor e vínculo com Entradas existentes.","entradas","https://www.nfe.fazenda.gov.br/portal/"],
- manifestacao:["Manifestação NF-e","Manifestação do Destinatário","Transmissão desativada","Ciência, confirmação, desconhecimento e operação não realizada, somente com certificado, autorização e conferência prévia.",null,"https://www.nfe.fazenda.gov.br/portal/perguntasFrequentes.aspx"],
+ manifestacao:["Manifestação NF-e","Manifestação do Destinatário","Ciência da Emissão — teste real individual","Selecione resumo oficial de NF-e recebida, confira os dados e autorize individualmente. Outros eventos ainda em validação.",null,"https://www.nfe.fazenda.gov.br/portal/perguntasFrequentes.aspx"],
  eventos:["Eventos IBS / CBS","Eventos fiscais da reforma","Regras a validar","Eventos relacionados a bens, serviços, créditos e imobilização. Não transmitir somente por ter recebido uma mercadoria.",null,"https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx"],
  cbs:["Apuração assistida CBS","Débitos e créditos da CBS","API v2 oficial disponível; integração pendente","Consulta incremental e assíncrona da Receita, com limites de chamadas, checkpoints e cache; não consultar ao abrir a tela.",null,"https://docs.receitafederal.gov.br/apuracao-cbs/"],
  ibs:["Apuração IBS","Apuração do IBS","Manual API oficial publicado; integração pendente","O CGIBS publicou manual de integração. A consulta autenticada exige habilitação e validação da API, separada da CBS.",null,"https://cgibs.gov.br/apuracao-assistida-do-ibs"],
@@ -455,6 +455,7 @@ function abrirPainelFiscalV476(id){
   resultado.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;font-size:13px;line-height:1.6";
   bloco.append(document.createElement("hr"),executar,resultado);conteudo.appendChild(bloco);
  }
+ if(chave==="manifestacao"){montarManifestacaoFiscalV549(conteudo);}
  if(chave==="nfe"){
    const box=document.createElement("div");
    box.style.cssText="margin-top:18px;padding:14px;border:1px solid #e0d9f2;border-radius:13px;background:#fbfaff";
@@ -483,6 +484,21 @@ function abrirPainelFiscalV476(id){
    atualizarEstadoConsultaFiscalV479();
  }
 }
+
+function montarManifestacaoFiscalV549(host){
+ const box=document.createElement('section');box.style.cssText='margin-top:16px;padding:16px;border:1px solid #e0d9f2;border-radius:13px;background:#fbfaff';
+ box.innerHTML='<h3>Ciência da Emissão — 210210</h3><p>Produção: evento fiscal real. A ciência não confirma recebimento e exige acompanhamento da manifestação conclusiva quando aplicável. Nenhum evento é transmitido ao abrir ou listar.</p><button type="button" data-m="list">Listar resumos e histórico</button><div data-m="docs" style="margin:12px 0"></div><div data-m="preview" style="white-space:pre-wrap"></div><label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" data-m="ack" style="width:auto"> Confirmo que esta NF-e foi destinada à empresa e autorizo somente a Ciência da Emissão.</label><button type="button" data-m="send" disabled>Transmitir Ciência real</button><div data-m="out" role="status" style="white-space:pre-wrap;margin-top:12px"></div><h4>Histórico de manifestações</h4><div data-m="history"></div>';
+ host.appendChild(box);const $=n=>box.querySelector('[data-m="'+n+'"]'),out=t=>$('out').textContent=t;let prepared=null,busy=false;
+ const buttons=()=>{$('list').disabled=busy;$('send').disabled=busy||!prepared||!$('ack').checked;$('ack').disabled=busy;for(const b of $('docs').querySelectorAll('button'))b.disabled=busy||b.dataset.blocked==='1'};
+ $('ack').onchange=buttons;
+ async function call(op,body){const key=await chaveAdminColeta();if(!key)throw Error('Autorização administrativa necessária.');const r=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=manifestacao-'+op,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const j=await r.json();if(!r.ok||!j.ok)throw Error([j.erro,j.estado,j.codigo,j.aviso].filter(Boolean).join(' | ')||'HTTP '+r.status);return j}
+ async function run(fn){if(busy)return;busy=true;buttons();try{await fn()}catch(e){out(e.message)}finally{busy=false;buttons()}}
+ $('list').onclick=()=>run(async()=>{prepared=null;$('ack').checked=false;$('preview').textContent='';out('Consultando apenas o banco fiscal…');const j=await call('listar');$('docs').replaceChildren();$('history').replaceChildren();for(const e of j.eventos||[]){const p=document.createElement('p');p.textContent='NF '+String(Number(e.chave_acesso.slice(25,34)))+' | '+e.tipo_evento+' | '+e.estado+' | '+(e.codigo_retorno||'')+' | '+(e.protocolo||'sem protocolo');$('history').appendChild(p)}
+ for(const d of j.documentos||[]){const p=document.createElement('div');p.style.cssText='padding:10px;border-bottom:1px solid #ddd';p.textContent='NF '+String(Number(d.chave_acesso?.slice(25,34)))+' | NSU '+d.nsu+' | '+(d.emitente_cnpj||'');const b=document.createElement('button');b.type='button';b.textContent='Conferir e assinar (sem enviar)';if(j.eventos.some(e=>e.chave_acesso===d.chave_acesso)){b.dataset.blocked='1';b.textContent='Evento/tentativa já registrado'}b.onclick=()=>run(async()=>{prepared=null;$('ack').checked=false;$('preview').textContent='';out('Validando resumo e assinatura A1, sem transmissão…');const j=await call('preparar',{chave:d.chave_acesso,nsu:d.nsu});prepared={chave:d.chave_acesso,nsu:d.nsu};$('preview').textContent='NF '+j.documento.numero+' | '+j.documento.emitente+' | R$ '+j.documento.valor+'\nChave: '+j.documento.chave+'\nAssinatura local conferida. Nenhum evento enviado.';out('Confira os dados e autorize o envio individual.');});p.appendChild(b);$('docs').appendChild(p)}out((j.documentos||[]).length+' resumo(s) fiscal(is). Se vazio, retorne a NF-e de entrada e consulte respeitando o NSU. Nenhuma chamada à SEFAZ.');});
+ $('send').onclick=()=>run(async()=>{if(!prepared||!$('ack').checked)return;const p=prepared;if(!confirm('Transmitir UMA Ciência da Emissão REAL para a NF '+String(Number(p.chave.slice(25,34)))+'? Isso não confirma recebimento. Não haverá reenvio automático.'))return;prepared=null;$('ack').checked=false;out('Transmitindo uma única manifestação…');const j=await call('enviar',{...p,confirmar:true,confirmacao:'CIENCIA_REAL_'+p.chave});out('SEFAZ '+j.codigo+' | '+j.estado+' | Protocolo '+j.protocolo+'\n'+j.aviso);});
+ buttons();
+}
+
 async function executarAuditoriaFiscalV481(){
  if(!["admin","financeiro"].includes(usuarioLogado?.tipo))return;
  const box=document.getElementById("sefazAuditoriaResultadoV481");if(!box)return;
@@ -520,8 +536,8 @@ function atualizarEstadoConsultaFiscalV479(){
  const bloqueado=Number.isFinite(horario)&&horario>Date.now();
  const c=sefazCursorV545[sel.value],pendente=sel.value==="producao"&&!!c?.sincronizacao_nsu;
  const sync=document.getElementById("sefazBtnSincronizarV545");if(sync){sync.hidden=sel.value!=="producao";sync.disabled=!pendente;}
- btn.disabled=bloqueado||pendente;
- btn.textContent=pendente?"Sincronização NSU pendente":bloqueado?"Consulta bloqueada até "+new Date(horario).toLocaleString("pt-BR"):"Consultar novas NF-e (1 lote)";
+ btn.disabled=bloqueado||pendente||!c||!c.ultimo_nsu;
+ btn.textContent=!c||!c.ultimo_nsu?"Verifique a configuração primeiro":pendente?"Sincronização NSU pendente":bloqueado?"Consulta bloqueada até "+new Date(horario).toLocaleString("pt-BR"):"Consultar novas NF-e (1 lote)";
  btn.title=bloqueado?"Use Verificar configuração para atualizar o horário de liberação. Nenhuma consulta será enviada à SEFAZ.":"Uma consulta real e manual de até 50 documentos";
 }
 async function requisicaoDfeFiscalV477(operacao){
@@ -536,6 +552,7 @@ async function requisicaoDfeFiscalV477(operacao){
    payload={confirmar:true,nsu:p.nsu,anterior:c.ultimo_nsu,referencia:p.registrado_em};
  }
  if(operacao==="consultar"){
+   if(!sefazCursorV545[sel.value]?.ultimo_nsu){result.textContent="Verifique a configuração primeiro.";return}
    if(sefazCursorV545[sel.value]?.sincronizacao_nsu){result.textContent="Sincronize o NSU pendente antes de consultar.";return}
    const ate=Date.parse(sefazProximaConsultaV479[sel.value]||"");
    if(Number.isFinite(ate)&&ate>Date.now()){
