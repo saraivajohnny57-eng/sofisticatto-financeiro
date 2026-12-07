@@ -6,5 +6,5 @@
       "includeFiles": "node_modules/{tesseract*,@tesseract.js-data/por,@napi-rs/canvas*,pdfjs-dist,wasm-feature-detect,bmp-js,idb-keyval,is-url,node-fetch,whatwg-url,tr46,webidl-conversions,regenerator-runtime,zlibjs}/**"
     }
   },
-  "installCommand": "npm install && node scripts/check-contas-pagar-ocr.cjs && node --check financeiro.js && node --test tests/financeiro-config-v558.test.js && node scripts/preflight-financeiro-v558.cjs && node --test tests/sefaz-recuperacao-v559.test.js"
+  "installCommand": "npm install && node scripts/check-contas-pagar-ocr.cjs && node --check financeiro.js && node --test tests/financeiro-config-v558.test.js && node scripts/preflight-financeiro-v558.cjs && node --test tests/sefaz-recuperacao-v559.test.js && node --test tests/sefaz-consumo-v560.test.js && node --check lib/integracoes/sefaz-pontual-v550.js"
 }
