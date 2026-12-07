@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {gapPlan,proof}=require('../lib/integracoes/sefaz-recuperacao-v559');
+const k="55555555555555555555555555555555555555555555",cnpj="11111111111111",event="<evento><infEvento><CNPJ>11111111111111</CNPJ><chNFe>55555555555555555555555555555555555555555555</chNFe><tpAmb>1</tpAmb><cOrgao>91</cOrgao><tpEvento>210200</tpEvento><nSeqEvento>1</nSeqEvento><dhEvento>2026-12-04T15:56:23-03:00</dhEvento></infEvento><SignatureValue>ABC=</SignatureValue></evento>",ret="<retEvento><infEvento><chNFe>55555555555555555555555555555555555555555555</chNFe><tpAmb>1</tpAmb><cOrgao>91</cOrgao><tpEvento>210200</tpEvento><nSeqEvento>1</nSeqEvento><cStat>135</cStat><nProt>123456789012345</nProt><dhRegEvento>2026-12-04T15:56:24-03:00</dhRegEvento></infEvento></retEvento>";
+const xml='<procEventoNFe>'+event+ret+'</procEventoNFe>',expected={cnpj,chave:k,tipo:'210200',xmlEnvio:'<envEvento>'+event+'</envEvento>'};
+test('lacuna de 31 NSUs',()=>assert.equal(gapPlan('000000000107327','000000000107358',[]).faltantes.length,31));
+test('não conta duplicatas e limita lacunas grandes',()=>{assert.equal(gapPlan('000000000107327','000000000107358',[{nsu:'000000000107328'},{nsu:'000000000107328'}]).arquivados,1);assert.equal(gapPlan('000000000000001','000000000010000',[]).truncado,true)});
+test('prova oficial com vínculo exato à reserva',()=>assert.equal(proof(xml,expected).tentativa_identica,true));
+test('rejeita ambiente, código, CNPJ, protocolo e DTD inválidos',()=>{assert.equal(proof(xml.replace('<cStat>135','<cStat>136'),expected),null);assert.equal(proof(xml.replace('<tpAmb>1','<tpAmb>2'),expected),null);assert.equal(proof(xml,{...expected,cnpj:'2'.repeat(14)}),null);assert.equal(proof(xml.replace('123456789012345','123'),expected),null);assert.equal(proof('<!DOCTYPE x>'+xml,expected),null)});
+test('evento com assinatura diferente não confirma a tentativa original',()=>assert.equal(proof(xml.replace('<SignatureValue>ABC=','<SignatureValue>XYZ='),expected).tentativa_identica,false));
