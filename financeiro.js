@@ -24,6 +24,8 @@ let registroNotificacaoMobile = null;
 let monitoramentoPerfilIntervalo = null;
 let ultimaNotificacaoPerfilId = null;
 let monitoramentoPerfilPreparado = false;
+let monitoramentoUltimaConsultaV557=0, monitoramentoBloqueadoAteV557=0, relatorioPendenteV557=false;
+function telaFinanceiraV557(){return ['dashboard','relatorios','historico'].some(id=>document.getElementById(id)?.style.display==='block')}
 
 
 async function prepararNotificacaoMobile(){
@@ -324,12 +326,22 @@ async function entrar(){
     localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));
     document.getElementById("senha").value="";
     iniciarSistema();
+    verificarBancosNoLoginV557();
   }catch(e){
     console.error("Login Financeiro02:",e.message);
     alert("Não foi possível validar o login no Financeiro02.");
   }
 }
 
+async function verificarBancosNoLoginV557(){
+ // Sessão já autenticada. A checagem não bloqueia a entrada, não recebe senha.
+ try{
+  const r=await fetch('/api/integracoes?action=portal-auth&health=1',{credentials:'same-origin',cache:'no-store'});
+  if(!r.ok)return;
+  const j=await r.json();
+  if(Array.isArray(j.bancos)){window.statusBancosV557=j.bancos;console.info('Disponibilidade dos bancos (login)',j.bancos);}
+ }catch(e){console.warn('Verificação de bancos indisponível; sessão preservada.')}
+}
 function iniciarSistema(){
   document.getElementById("loginTela").style.display = "none";
   document.getElementById("usuarioInfo").innerHTML = "Usuário: <b>" + usuarioLogado.login + "</b><br>Tipo: <b>" + usuarioLogado.tipo + "</b>";
@@ -393,6 +405,7 @@ function mostrarSecao(secao){
   }
 
   document.getElementById(secao).style.display = "block";
+  if(telaFinanceiraV557()&&sistemaJaCarregado&&(relatorioPendenteV557||Date.now()-relatorioUltimaCargaV543>=120000)) sincronizarPerfilImediatamente(true,true);
   if(secao==="contasPagar")window.contasPagarAbrir?.();
   if(secao==="centralDocumentos")window.centralDocumentosAbrir?.();
   if(secao==="produtosFaltas")window.produtosFaltasAbrir?.(String(usuarioLogado?.id||usuarioLogado?.login||""));
@@ -757,6 +770,7 @@ async function carregarRelatorios(silencioso = false){
     todosBoletos = resposta.data || [];
     montarTabela();
     relatorioUltimaCargaV543=Date.now();
+    relatorioPendenteV557=false;
     avisoAtualizacaoRelatoriosV543(false);
     montarHistorico();
     atualizarDashboard();
@@ -1496,63 +1510,38 @@ function processarNotificacaoTempoReal(payload){
 }
 
 
-async function sincronizarPerfilImediatamente(mostrarAvisos=true){
-  if(!banco || !usuarioLogado) return;
-  if(!["banco","financeiro","admin"].includes(usuarioLogado.tipo)) return;
-
-  if(relatorioMonitorV543||document.hidden)return;
-  relatorioMonitorV543=true;
-  const perfilConsulta=usuarioLogado.tipo==="admin" ? "financeiro" : usuarioLogado.tipo;
-
-  try{
-    const resposta=await banco
-      .from("notificacoes_sistema")
-      .select("*")
-      .eq("destinatario_tipo",perfilConsulta)
-      .order("id",{ascending:false})
-      .limit(20);
-
-    if(resposta.error){
-      console.warn("Falha ao consultar notificações do perfil:",resposta.error.message);
-      return;
-    }
-
-    const registros=resposta.data || [];
-    const maiorId=registros.length ? Number(registros[0].id) : 0;
-
-    if(!monitoramentoPerfilPreparado){
-      ultimaNotificacaoPerfilId=maiorId;
-      monitoramentoPerfilPreparado=true;
-      await carregarRelatorios(true);
-      await carregarNotificacoesPersistentes();
-      return;
-    }
-
-    const novas=registros
-      .filter(item=>Number(item.id)>Number(ultimaNotificacaoPerfilId || 0))
-      .sort((a,b)=>Number(a.id)-Number(b.id));
-
-    if(novas.length){
-      ultimaNotificacaoPerfilId=Math.max(...novas.map(item=>Number(item.id)));
-
-      await carregarRelatorios(true);
-      await carregarNotificacoesPersistentes();
-
-      if(mostrarAvisos){
-        for(const item of novas){
-          await notificarChrome(
-            item.titulo || "Sofisticatto Financeiro",
-            item.mensagem || "Existe uma nova atualização."
-          );
-        }
-      }
-    }else if(atualizacaoPendenteEnquantoEdita||Date.now()-relatorioUltimaCargaV543>=30000){
-      if(!bloquearAtualizacaoRelatoriosV543())await carregarRelatorios(true);
-      else avisoAtualizacaoRelatoriosV543(true);
-    }
-  }catch(erro){
-    console.warn("Erro no monitoramento alternativo do perfil:",erro);
-  }finally{relatorioMonitorV543=false}
+// V557: polling leve e incremental; nenhuma recarga completa em outras áreas.
+async function sincronizarPerfilImediatamente(mostrarAvisos=true,aoAbrir=false){
+ if(!banco||!usuarioLogado||!['banco','financeiro','admin'].includes(usuarioLogado.tipo)||relatorioMonitorV543||document.hidden)return;
+ const agora=Date.now(),visivel=telaFinanceiraV557();
+ if(agora<monitoramentoBloqueadoAteV557)return;
+ if(agora-monitoramentoUltimaConsultaV557<(visivel?4000:30000)){
+   if(aoAbrir&&visivel&&relatorioPendenteV557&&!relatorioCargaAtivaV543&&!bloquearAtualizacaoRelatoriosV543())await carregarRelatorios(true);
+   return;
+ }
+ relatorioMonitorV543=true;monitoramentoUltimaConsultaV557=agora;
+ const perfil=usuarioLogado.tipo==='admin'?'financeiro':usuarioLogado.tipo;
+ try{
+  let q=banco.from('notificacoes_sistema').select('id,titulo,mensagem').eq('destinatario_tipo',perfil);
+  q=monitoramentoPerfilPreparado?q.gt('id',ultimaNotificacaoPerfilId||0).order('id',{ascending:true}).limit(20):q.order('id',{ascending:false}).limit(1);
+  const resposta=await q;
+  if(resposta.error){monitoramentoBloqueadoAteV557=Date.now()+60000;console.warn('Monitoramento: nova tentativa em 60s',resposta.error.message);return;}
+  const registros=resposta.data||[];
+  if(!monitoramentoPerfilPreparado){
+   ultimaNotificacaoPerfilId=registros[0]?.id||0;
+   monitoramentoPerfilPreparado=true;
+  }else if(registros.length){
+   ultimaNotificacaoPerfilId=registros[registros.length-1].id;
+   relatorioPendenteV557=true;
+   await carregarNotificacoesPersistentes();
+   if(mostrarAvisos)for(const item of registros)await notificarChrome(item.titulo||'Sofisticatto Financeiro',item.mensagem||'Existe uma nova atualização.');
+  }
+  if(telaFinanceiraV557()&&sistemaJaCarregado&&(relatorioPendenteV557||atualizacaoPendenteEnquantoEdita||Date.now()-relatorioUltimaCargaV543>=120000)){
+   if(!bloquearAtualizacaoRelatoriosV543())await carregarRelatorios(true);
+   else avisoAtualizacaoRelatoriosV543(true);
+  }
+ }catch(e){monitoramentoBloqueadoAteV557=Date.now()+60000;console.warn('Monitoramento: nova tentativa em 60s',e.message)}
+ finally{relatorioMonitorV543=false}
 }
 
 function iniciarMonitoramentoPerfilFallback(){
