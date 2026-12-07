@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../central-documentos.js'),'utf8');
+const start=source.indexOf('function colName('),end=source.indexOf('function sheetView(');
+const local=(c,k)=>c?.children?.find(n=>n.name===k);
+const {shift,formula,index,calc,display,bounds}=new Function('local',source.slice(start,end)+';return {shift:cdShiftShared,formula:cdFormulaAt,index:cdSharedIndex,calc:cdCalculator,display:cdSheetDisplay,bounds:cdPrintBounds}')(local);
+const node=(name,attrs={},textContent='',children=[])=>({name,children,textContent,getAttribute:k=>attrs[k]??null});
+const cell=(key,si,raw='',range)=>node('c',{r:key},'', [node('f',{t:'shared',si,...(range?{ref:range}:{})},raw)]);
+test('multiplicação compartilhada e referências absolutas',()=>{assert.equal(shift('C2*D2','E2','E8'),'C8*D8');assert.equal(shift('$C2*D$2','E2','F8'),'$C8*E$2');assert.equal(shift('SUM(C2:D2)*1E-2','E2','E8'),'SUM(C8:D8)*1E-2')});
+test('resolve seguidores sem alterar XML e calcula cadeia de valores',()=>{const cells=new Map([['E2',cell('E2','0','C2*D2','E2:E273')],['E8',cell('E8','0')],['F2',cell('F2','1','E2*27.5%','F2:F273')],['F8',cell('F8','1')]]),m=index(cells),data={C8:52.99,D8:50};assert.equal(formula(cells.get('E8'),'E8',m),'C8*D8');const x=calc(k=>cells.has(k)?{formula:formula(cells.get(k),k,m)}:data[k]??null);assert.equal(x.cell('E8'),2649.5);assert.equal(Math.round(x.cell('F8')*100)/100,728.61);assert.equal(cells.get('E8').children[0].textContent,'')});
+test('referência inválida e fórmulas especiais não são inventadas',()=>{assert.throws(()=>shift('A1','B2','A1'));assert.throws(()=>shift('VLOOKUP(A1,A2:B5,2,0)','B2','B3'));assert.throws(()=>formula(cell('E8','9'),'E8',new Map()));assert.throws(()=>formula(cell('E9','0'),'E9',index(new Map([['E2',cell('E2','0','C2*D2','E2:E8')]]))))});
+test('impressão admite todas as 273 linhas e formata reais',()=>{assert.deepEqual(bounds('A1:F273'),[1,273,1,6]);assert.throws(()=>bounds('A1:XFD1048576'));const sty={xfs:[node('xf',{numFmtId:'165'})],numFmts:new Map([[165,'R$ #,##0.00']])};assert.match(display(2649.5,null,sty),/2\.649,50/);assert.equal(display(66.99,null,{xfs:[]}), '66,99')});

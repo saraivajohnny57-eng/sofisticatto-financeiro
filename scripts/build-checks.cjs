@@ -26,6 +26,14 @@ const checks=[
   [
     "--check",
     "lib/integracoes/sefaz-pontual-v550.js"
+  ],
+  [
+    "--check",
+    "central-documentos.js"
+  ],
+  [
+    "--test",
+    "tests/central-documentos-v561.test.js"
   ]
 ];
 for(const args of checks){
