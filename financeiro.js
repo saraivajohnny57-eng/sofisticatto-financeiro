@@ -1,5 +1,7 @@
 const SUPABASE_URL = "https://xrtpidsqbfdlgjefuobs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_TuEwsTMsGX2mXkRGxzTrcw_WXWooOxj";
+let bancoFinanceiroOrigem=SUPABASE_URL;
+function definirBancoFinanceiroOrigem(url){if([SUPABASE_URL,'https://drtgtwwsbxrmqcaabzcs.supabase.co'].includes(url))bancoFinanceiroOrigem=url;}
 let banco = null;
 let realtimeIniciado = false;
 
@@ -322,6 +324,7 @@ async function entrar(){
     if(!response.ok || !data.ok || !data.usuario){
       alert(data.erro||"Login ou senha inválidos");return;
     }
+    definirBancoFinanceiroOrigem(data.bancoUrl);
     usuarioLogado=data.usuario;
     localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));
     document.getElementById("senha").value="";
@@ -4185,7 +4188,7 @@ async function enviarLogoAssinaturaStorage(){
   const caminho=`assinatura/logo-${Date.now()}.${extensao}`;
   const envio=await banco.storage.from("email-assinaturas").upload(caminho,arquivo,{upsert:false,contentType:arquivo.type});
   if(envio.error) throw new Error("Erro ao enviar logo: "+envio.error.message);
-  return banco.storage.from("email-assinaturas").getPublicUrl(caminho).data.publicUrl;
+  return banco.storage.from("email-assinaturas").getPublicUrl(caminho).data.publicUrl.replace(SUPABASE_URL,bancoFinanceiroOrigem);
 }
 
 function dadosFormularioAssinatura(){return{
@@ -7796,10 +7799,12 @@ document.addEventListener("DOMContentLoaded", async function(){
       const sessao=await resposta.json();
       const antigo=JSON.parse(salvo);
       if(sessao.usuario && sessao.usuario.id === antigo.id){
+        definirBancoFinanceiroOrigem(sessao.bancoUrl);
         usuarioLogado={...antigo,...sessao.usuario};
         delete usuarioLogado.senha;
         localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));
         iniciarSistema();
+        verificarBancosNoLoginV557();
       }else{localStorage.removeItem("usuarioLogado");atualizarBotaoNotificacao();}
     }else{localStorage.removeItem("usuarioLogado");atualizarBotaoNotificacao();if(resposta.status===401)mostrarBalaoSistema("Sessão expirada","Faça login novamente para continuar.");else if(resposta.status>=500)mostrarBalaoSistema("Falha ao validar sessão","Faça login novamente ou tente mais tarde.");}
   }catch(erro){

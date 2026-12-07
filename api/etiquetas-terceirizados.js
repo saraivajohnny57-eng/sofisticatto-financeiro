@@ -1,11 +1,12 @@
+const financeiro=require('../lib/portal/financeiro-config');
 // V329 — operações protegidas por autorização de dispositivo já usada nas integrações.
 // A service-role nunca é enviada ao navegador. Não usa acesso anônimo de escrita.
 const {credencialAdmin}=require('../lib/integracoes/_utils');
 module.exports=async function(req,res){
  res.setHeader('Cache-Control','no-store');
  if(!credencialAdmin(req))return res.status(401).json({ok:false,erro:'Autorize este computador com a senha mestre para usar etiquetas.'});
- const url=String(process.env.FINANCEIRO02_SUPABASE_URL || process.env.SUPABASE_URL||'').replace(/\/$/,'');
- const key=String(process.env.FINANCEIRO02_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY||'');
+ const url=String(financeiro.raw().url||'').replace(/\/$/,'');
+ const key=String(financeiro.raw().key||'');
  if(!url||!key)return res.status(503).json({ok:false,erro:'Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY na Vercel.'});
  const body=req.body||{},acao=String(req.query?.acao||body.acao||'');
  const codigo=String(body.codigo||req.query?.codigo||'').trim();

@@ -1,5 +1,7 @@
 const SUPABASE_URL = "https://xrtpidsqbfdlgjefuobs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_TuEwsTMsGX2mXkRGxzTrcw_WXWooOxj";
+let bancoFinanceiroOrigem=SUPABASE_URL;
+function definirBancoFinanceiroOrigem(url){if([SUPABASE_URL,'https://drtgtwwsbxrmqcaabzcs.supabase.co'].includes(url))bancoFinanceiroOrigem=url;}
 let banco = null;
 let realtimeIniciado = false;
 
@@ -100,6 +102,7 @@ async function entrar(){
       alert(dados.erro || "Não foi possível entrar. Verifique seu login e senha.");
       return;
     }
+    definirBancoFinanceiroOrigem(dados.bancoUrl);
     usuarioLogado = dados.usuario;
     localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));
     document.getElementById("senha").value = "";
@@ -2631,7 +2634,7 @@ async function enviarLogoAssinaturaStorage(){
   const caminho=`assinatura/logo-${Date.now()}.${extensao}`;
   const envio=await banco.storage.from("email-assinaturas").upload(caminho,arquivo,{upsert:false,contentType:arquivo.type});
   if(envio.error) throw new Error("Erro ao enviar logo: "+envio.error.message);
-  return banco.storage.from("email-assinaturas").getPublicUrl(caminho).data.publicUrl;
+  return banco.storage.from("email-assinaturas").getPublicUrl(caminho).data.publicUrl.replace(SUPABASE_URL,bancoFinanceiroOrigem);
 }
 
 function dadosFormularioAssinatura(){return{
@@ -5382,6 +5385,7 @@ document.addEventListener("DOMContentLoaded", async function(){
       const atual = await sessao.json();
       const salvo = JSON.parse(anterior);
       if(atual.usuario && salvo.id === atual.usuario.id){
+        definirBancoFinanceiroOrigem(atual.bancoUrl);
         usuarioLogado = {...salvo,...atual.usuario};
         delete usuarioLogado.senha;
         localStorage.setItem("usuarioLogado",JSON.stringify(usuarioLogado));

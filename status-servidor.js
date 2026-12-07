@@ -1,3 +1,4 @@
+const financeiro=require('./lib/portal/financeiro-config');
 const {json,exigirAdmin}=require("./_utils");
 
 module.exports=async function handler(req,res){
@@ -8,8 +9,8 @@ module.exports=async function handler(req,res){
   if(!exigirAdmin(req,res))return;
 
   const variaveis={
-    SUPABASE_URL:!!process.env.FINANCEIRO02_SUPABASE_URL || process.env.SUPABASE_URL,
-    SUPABASE_SERVICE_ROLE_KEY:!!process.env.FINANCEIRO02_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_URL:!!financeiro.raw().url,
+    SUPABASE_SERVICE_ROLE_KEY:!!financeiro.raw().key,
     INTEGRATIONS_ADMIN_KEY:!!process.env.INTEGRATIONS_ADMIN_KEY,
     INTEGRATIONS_ENCRYPTION_KEY:!!process.env.INTEGRATIONS_ENCRYPTION_KEY
   };
