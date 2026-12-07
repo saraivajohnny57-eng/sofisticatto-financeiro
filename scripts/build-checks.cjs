@@ -1,0 +1,36 @@
+'use strict';
+const {spawnSync}=require('node:child_process');
+const checks=[
+  [
+    "scripts/check-contas-pagar-ocr.cjs"
+  ],
+  [
+    "--check",
+    "financeiro.js"
+  ],
+  [
+    "--test",
+    "tests/financeiro-config-v558.test.js"
+  ],
+  [
+    "scripts/preflight-financeiro-v558.cjs"
+  ],
+  [
+    "--test",
+    "tests/sefaz-recuperacao-v559.test.js"
+  ],
+  [
+    "--test",
+    "tests/sefaz-consumo-v560.test.js"
+  ],
+  [
+    "--check",
+    "lib/integracoes/sefaz-pontual-v550.js"
+  ]
+];
+for(const args of checks){
+ console.log('BUILD CHECK: '+args.join(' '));
+ const r=spawnSync(process.execPath,args,{stdio:'inherit'});
+ if(r.error||r.status!==0){console.error('BUILD CHECK FAILED: '+args.join(' '));process.exit(r.status||1);}
+}
+console.log('BUILD CHECKS OK');
