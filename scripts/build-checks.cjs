@@ -58,6 +58,10 @@ const checks=[
   [
     "--check",
     "api/banco-bradesco.js"
+  ],
+  [
+    "--test",
+    "tests/cobranca-emissao-v509.test.js"
   ]
 ];
 for(const args of checks){

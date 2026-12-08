@@ -3221,6 +3221,7 @@ function prepararRegularizacaoV530(banco,ret,local){
         listaMsgs:[{mensagem:String(req.body?.mensagem||'').trim()||'COBRANCA SOFISTICATTO'}]
       };
       const auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls);
+      registroV562=await auditoriaV562.iniciar(req,'bradesco',action,amb);
       const retorno=await enviarRegistroCobrancaSandbox(auth.access_token,mtls,payload);
       const http2xx=retorno.http_status>=200&&retorno.http_status<300;
       const d=retorno.data||{};
@@ -3228,7 +3229,8 @@ function prepararRegularizacaoV530(banco,ret,local){
       // V232: a rota interna sempre responde ok:true quando conseguiu conversar com o Bradesco.
       // O status do Bradesco fica em registro.http_status. Assim o frontend não perde o body quando
       // o banco responde 4xx/422, nem confunde HTTP da rota Vercel (200) com HTTP do Bradesco.
-      return json(res,200,{ok:true,registro:{ambiente:'SANDBOX',versao:'V233',http_status:retorno.http_status,enviado_ao_bradesco:true,http_2xx_bradesco:http2xx,confirmado_pelo_bradesco:false,status_negocio:'NAO_CONFIRMADO',seuNumero,nuTitulo_enviado:false,nossoNumero_retornado:nossoNumero,resposta_bradesco:d},mensagem:http2xx?'O Bradesco respondeu HTTP 2xx. O sistema preservou a resposta completa, mas não marca o título como confirmado apenas pelo HTTP. Analise os campos retornados antes de novo envio.':'O Bradesco respondeu HTTP '+retorno.http_status+'. A resposta completa foi preservada abaixo. Nenhuma nova tentativa foi feita automaticamente.'});
+      const auditOk=await auditoriaV562.finalizar(registroV562,http2xx?'resposta_sandbox':'rejeitado',retorno.http_status,nossoNumero);registroV562=null;
+      return json(res,200,{ok:true,registro:{auditoria_v562:auditOk,ambiente:'SANDBOX',versao:'V233',http_status:retorno.http_status,enviado_ao_bradesco:true,http_2xx_bradesco:http2xx,confirmado_pelo_bradesco:false,status_negocio:'NAO_CONFIRMADO',seuNumero,nuTitulo_enviado:false,nossoNumero_retornado:nossoNumero,resposta_bradesco:d},mensagem:http2xx?'O Bradesco respondeu HTTP 2xx. O sistema preservou a resposta completa, mas não marca o título como confirmado apenas pelo HTTP. Analise os campos retornados antes de novo envio.':'O Bradesco respondeu HTTP '+retorno.http_status+'. A resposta completa foi preservada abaixo. Nenhuma nova tentativa foi feita automaticamente.'});
     }
     if(action==='diagnosticar-payload-minimo'){
       if(amb!=='sandbox')throw new Error('O diagnóstico está liberado somente para o Sandbox.');

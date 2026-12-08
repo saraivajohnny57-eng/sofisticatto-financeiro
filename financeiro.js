@@ -11220,7 +11220,7 @@ function parcelasDoRelatorioMassa(id){
 }
 function dadosGrupoCobrancaMassa(rel){
   const parcelas=parcelasDoRelatorioMassa(rel.id);
-  const riscoV562=parcelas.length?SegurancaEmissaoV562.motivo(valorParaNumero(rel.valor),[rel.numero_nf],parcelas):'';
+  const riscoV562=parcelas.length?SegurancaEmissaoV562.motivo(Number(rel.valor),[rel.numero_nf,...parcelas.map(p=>p.referencia)],parcelas):'';
   const pronto=Boolean(!riscoV562&&rel.banco&&bancoEmissaoRealDisponivel(rel.banco)&&parcelas.length&&parcelas.every(p=>p.status==='pendente_integracao'&&p.vencimento&&Number(p.valor)>0));
   const valorTotal=parcelas.length?parcelas.reduce((s,p)=>s+Number(p.valor||0),0):valorParaNumero(rel.valor||0);
   return {rel,parcelas,pronto,valorTotal,riscoV562,condicao:parcelas[0]?.condicao_pagamento||""};
@@ -12822,7 +12822,7 @@ function configurarAbasBancoV562(){
  for(const id of ['cobTabMassa','cobTabRemessas','cobTabCredenciais']){const e=document.getElementById(id);if(e)e.style.display=restrito?'none':'inline-flex';}
  for(const el of document.querySelectorAll('[onclick*="abrirEmissaoMassaRelatorios"]'))el.style.display=restrito?'none':'';
  if(restrito){const a=document.querySelector('.cobranca-integracao-aviso');if(a)a.textContent='Perfil Banco: Histórico e Emissão de boleto.';for(const id of ['cobAbaMassa','cobAbaRemessas','cobAbaCredenciais','cobAbaRegularizacao']){const e=document.getElementById(id);if(e)e.style.display='none';}const e=document.getElementById('cobAbaHistorico');if(e)e.style.display='block';}
- const b=document.getElementById('btnAuditoriaV562');if(b)b.hidden=usuarioLogado?.tipo!=='admin';
+ const b=document.getElementById('btnAuditoriaV562');if(b){b.hidden=usuarioLogado?.tipo!=='admin';b.style.display=b.hidden?'none':'inline-flex';}
 }
 function avisoSegurancaV562(){
  const v=document.getElementById('valor'),n=document.getElementById('relatorioNumeroNf'),a=document.getElementById('relatorioSegurancaV562');
@@ -12834,6 +12834,6 @@ document.addEventListener('change',e=>{if(e.target?.closest('#boxNovoRelatorio,#
 async function abrirAuditoriaV562(){
  if(usuarioLogado?.tipo!=='admin')return;
  const box=document.getElementById('auditoriaV562');if(!box)return;box.hidden=false;box.textContent='Carregando últimas 50 tentativas...';
- try{const r=await banco.from('auditoria_bancaria_v562').select('criado_em,usuario_login,banco,referencia,valor,estado,origem,finalidade,http_status,nosso_numero').order('criado_em',{ascending:false}).limit(50);if(r.error)throw r.error;const esc=escaparHtmlEmail;box.innerHTML='<h4>Auditoria de emissões — últimas 50 tentativas (V562)</h4><div style="overflow:auto"><table><thead><tr><th>Data/hora</th><th>Usuário</th><th>Banco</th><th>Referência</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Nosso nº</th></tr></thead><tbody>'+((r.data||[]).map(x=>'<tr>'+[new Date(x.criado_em).toLocaleString('pt-BR'),x.usuario_login,x.banco,x.referencia,cobMoeda(x.valor),x.origem,x.estado,x.nosso_numero||'—'].map(v=>'<td>'+esc(String(v??''))+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="8">Nenhuma emissão auditada nesta versão.</td></tr>')+'</tbody></table></div>';}
+ try{const r=await banco.from('auditoria_bancaria_v562').select('criado_em,usuario_login,banco,referencia,cliente_nome,valor,estado,origem,finalidade,http_status,nosso_numero').order('criado_em',{ascending:false}).limit(50);if(r.error)throw r.error;const esc=escaparHtmlEmail;box.innerHTML='<h4>Auditoria de emissões — últimas 50 tentativas (V562)</h4><div style="overflow:auto"><table><thead><tr><th>Data/hora</th><th>Usuário</th><th>Banco</th><th>Referência</th><th>Cliente</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Nosso nº</th></tr></thead><tbody>'+((r.data||[]).map(x=>'<tr>'+[new Date(x.criado_em).toLocaleString('pt-BR'),x.usuario_login,x.banco,x.referencia,x.cliente_nome,cobMoeda(x.valor),x.origem,x.estado,x.nosso_numero||'—'].map(v=>'<td>'+esc(String(v??''))+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="9">Nenhuma emissão auditada nesta versão.</td></tr>')+'</tbody></table></div>';}
  catch{box.textContent='Auditoria indisponível; não foi possível listar os registros.';}
 }

@@ -28,7 +28,7 @@ test('Cobranca não pode configurar credenciais ou emitir em massa via API',()=>
   assert.equal(permitir(req('cobranca',action),banco,action,'producao'),false);
 });
 test('Sessão, origem, método, ambiente e perfil são obrigatórios',()=>{
- for(const role of ['banco','financeiro','entregador'])
+ for(const role of ['financeiro','entregador'])
   assert.equal(permitir(req(role,'emitir-boleto'),'bb','emitir-boleto','producao'),false);
  assert.equal(permitir(req('cobranca','emitir-boleto',{anonymous:true}),'bb','emitir-boleto','producao'),false);
  assert.equal(permitir(req('cobranca','emitir-boleto',{origin:'https://site-externo.com'}),'bb','emitir-boleto','producao'),false);
@@ -91,4 +91,12 @@ test('Cobrança permite as consultas individuais e segunda via que a interface r
  const segunda=fs.readFileSync(path.join(repo,'segunda-via-v388.js'),'utf8');
  assert.match(segunda,/bradescoReqProducao\('consultar-segunda-via-v389'/);
  assert.match(segunda,/bbReq\('consultar-boleto'/);
+});
+
+test('Perfil Banco pode emitir individualmente, sem credenciais ou baixa',()=>{
+ for(const [b,action] of [['bb','emitir-boleto'],['bradesco','emitir-cobranca-producao-v248']]){
+  assert.equal(permitir(req('banco',action),b,action,'producao'),true);
+  for(const a of ['salvar-credenciais','emitir-piloto','baixar-titulo-producao-v353','regularizacao-v530-executar'])assert.equal(permitir(req('banco',a),b,a,'producao'),false);
+  assert.equal(permitir(req('banco',action,{anonymous:true}),b,action,'producao'),false);
+ }
 });
