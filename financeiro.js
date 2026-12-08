@@ -489,7 +489,7 @@ function abrirPainelFiscalV476(id){
    }
    label.appendChild(sel);
    const botoes=document.createElement("div");botoes.className="sefaz-acoes-v476";
-   for(const [id,texto] of [["status","Verificar configuração"],["documentos","Listar documentos gravados"],["auditar-lacuna","Conferir lacuna NSU (sem consulta)"],["sincronizar-nsu","Sincronizar NSU"],["consultar","Consultar novas NF-e (1 lote)"]]){
+   for(const [id,texto] of [["status","Verificar configuração"],["documentos","Listar documentos gravados"],["auditar-lacuna","Conferir lacunas e histórico NSU (sem consulta)"],["sincronizar-nsu","Sincronizar NSU"],["consultar","Consultar novas NF-e (1 lote)"]]){
      const b=document.createElement("button");b.type="button";b.textContent=texto;
      if(id==="consultar")b.id="sefazBtnConsultarV479";
      if(id==="sincronizar-nsu")b.id="sefazBtnSincronizarV545";
@@ -516,9 +516,9 @@ function montarArquivoFiscalV550(host){
  $('batch').onclick=()=>run(async()=>{
    if(!confirm('Recuperar até 10 NSUs faltantes reais, em sequência e sem transmitir manifestações? Confirme que o contador e outros sistemas não estão consultando este CNPJ. A sequência para ao primeiro erro, sem repetir.'))return;
    const key=await chaveAdminColeta();if(!key)throw Error('Autorização administrativa necessária.');
-   const response=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=auditar-lacuna',{credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key}});
+   const chosen=sefazLacunaSelecionadaV563;const response=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=auditar-lacuna'+(chosen?'&intervalo='+encodeURIComponent(chosen.id)+'&inicio='+encodeURIComponent(chosen.inicio):''),{credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key}});
    const data=await response.json();if(!response.ok||!data.ok)throw Error(data.erro||'Auditoria indisponível.');
-   const ids=(data.lacuna?.faltantes||[]).slice(0,10);if(!ids.length){out('Nenhuma lacuna pendente.');return;}
+   const ids=(data.lacuna?.faltantes||[]).slice(0,10);if(!ids.length){out('Nenhuma posição faltante nesta página. Confira outros intervalos históricos sem consultar a SEFAZ.');return;}
    $('stop').disabled=false;$('progress').max=ids.length;$('progress').value=0;
    let done=0,archived=0;const lines=[];
    for(const v of ids){
@@ -596,6 +596,7 @@ async function executarAuditoriaFiscalV481(){
 // Somente estado visual: sem timers, sem consultas automáticas e sem gravar credenciais no navegador.
 const sefazProximaConsultaV479={producao:null,homologacao:null};
 const sefazCursorV545={producao:null,homologacao:null};
+let sefazLacunaSelecionadaV563=null;
 function atualizarEstadoConsultaFiscalV479(){
  const sel=document.getElementById("sefazAmbienteV477"),btn=document.getElementById("sefazBtnConsultarV479");
  if(!sel||!btn)return;
@@ -607,7 +608,7 @@ function atualizarEstadoConsultaFiscalV479(){
  btn.textContent=!c||!c.ultimo_nsu?"Verifique a configuração primeiro":pendente?"Sincronização NSU pendente":bloqueado?"Consulta bloqueada até "+new Date(horario).toLocaleString("pt-BR"):"Consultar novas NF-e (1 lote)";
  btn.title=bloqueado?"Use Verificar configuração para atualizar o horário de liberação. Nenhuma consulta será enviada à SEFAZ.":"Uma consulta real e manual de até 50 documentos";
 }
-async function requisicaoDfeFiscalV477(operacao){
+async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
  if(usuarioLogado?.tipo!=="financeiro"&&usuarioLogado?.tipo!=="admin")return;
  const result=document.getElementById("sefazResultadoV477"),sel=document.getElementById("sefazAmbienteV477");
  if(!result||!sel)return;
@@ -615,7 +616,7 @@ async function requisicaoDfeFiscalV477(operacao){
  if(operacao==="sincronizar-nsu"){
    const c=sefazCursorV545[sel.value],p=c?.sincronizacao_nsu;
    if(sel.value!=="producao"||!p)return;
-   if(!confirm("NSU atual: "+c.ultimo_nsu+"\nNSU informado pela SEFAZ: "+p.nsu+"\n\nA retomada não recupera automaticamente documentos anteriores. Confirme somente se os XMLs anteriores foram conferidos com o emissor/contador ou se você aceita retomar deste ponto e tratar o histórico separadamente. O bloqueio atual será mantido. Confirmar sincronização?"))return;
+   if(!confirm("NSU atual: "+c.ultimo_nsu+"\nNSU informado pela SEFAZ: "+p.nsu+"\nIntervalo a preservar no histórico: "+(BigInt(c.ultimo_nsu)+1n).toString().padStart(15,"0")+" até "+p.nsu+"\n\nA retomada não recupera automaticamente documentos anteriores. O intervalo ficará disponível para recuperação separada, sem afirmar que os XMLs já foram recebidos. O bloqueio atual será respeitado. Confirmar sincronização?"))return;
    payload={confirmar:true,nsu:p.nsu,anterior:c.ultimo_nsu,referencia:p.registrado_em};
  }
  if(operacao==="consultar"){
@@ -626,7 +627,7 @@ async function requisicaoDfeFiscalV477(operacao){
      result.textContent="Consulta suspensa até "+new Date(ate).toLocaleString("pt-BR")+". Use Verificar configuração para conferir sem consumir quota da SEFAZ.";
      atualizarEstadoConsultaFiscalV479();return;
    }
-   if(!confirm("Atenção: isto fará UMA consulta REAL ao Ambiente Nacional da NF-e para o CNPJ da indústria.\n\nSerão processados no máximo 50 documentos, sem transmitir manifestações. Continuar?"))return;
+   if(!confirm("Atenção: isto fará UMA consulta REAL ao Ambiente Nacional da NF-e para o CNPJ da indústria.\n\nNSU de partida: "+sefazCursorV545[sel.value].ultimo_nsu+". Serão processados no máximo 50 documentos, sem transmitir manifestações. Confirme que nenhuma outra aplicação está consultando simultaneamente, se possível. Continuar?"))return;
  }
  result.textContent="Verificando autorização e processando a operação solicitada…";
  const buttons=[...document.querySelectorAll("#sefazConteudoV476 button")];buttons.forEach(x=>x.disabled=true);
@@ -634,7 +635,7 @@ async function requisicaoDfeFiscalV477(operacao){
    if(typeof chaveAdminColeta!=="function")throw Error("A autorização administrativa não está disponível nesta tela.");
    const chave=await chaveAdminColeta();if(!chave)throw Error("É necessária autorização administrativa.");
    const ambiente=sel.value==="homologacao"?"homologacao":"producao";
-   const url="/api/integracoes?action=sefaz-dfe&operacao="+encodeURIComponent(operacao)+"&ambiente="+ambiente;
+   const url="/api/integracoes?action=sefaz-dfe&operacao="+encodeURIComponent(operacao)+"&ambiente="+ambiente+(operacao==="auditar-lacuna"?(intervalo?"&intervalo="+encodeURIComponent(intervalo):"")+(inicio?"&inicio="+encodeURIComponent(inicio):""):"");
    const mutacao=["consultar","sincronizar-nsu"].includes(operacao);
    const resposta=await fetch(url,{method:mutacao?"POST":"GET",credentials:"same-origin",cache:"no-store",
      headers:{"x-integrations-admin-key":chave,...(mutacao?{"Content-Type":"application/json"}:{})},
@@ -646,7 +647,7 @@ async function requisicaoDfeFiscalV477(operacao){
      (dados.nsu_reportado_sefaz?"\nÚltimo NSU informado pela SEFAZ: "+dados.nsu_reportado_sefaz+" (não altera o cursor local automaticamente)":"")+
      (dados.proxima_consulta_em?"\nNova consulta permitida após: "+new Date(dados.proxima_consulta_em).toLocaleString("pt-BR"):""));
    if(operacao==="sincronizar-nsu"){
-     sefazCursorV545[ambiente]=dados.cursor;result.textContent="NSU sincronizado: "+dados.cursor.ultimo_nsu+"\nNenhuma consulta à SEFAZ. Bloqueio preservado até: "+(dados.cursor.proxima_consulta_em?new Date(dados.cursor.proxima_consulta_em).toLocaleString("pt-BR"):"sem bloqueio registrado")+"\nDocumentos anteriores não foram recuperados por esta operação.";
+     sefazCursorV545[ambiente]=dados.cursor;sefazLacunaSelecionadaV563=null;result.textContent="NSU sincronizado: "+dados.cursor.ultimo_nsu+"\nNenhuma consulta à SEFAZ. Bloqueio preservado até: "+(dados.cursor.proxima_consulta_em?new Date(dados.cursor.proxima_consulta_em).toLocaleString("pt-BR"):"sem bloqueio registrado")+"\nIntervalo anterior preservado no histórico. Clique em Conferir lacunas e histórico NSU para recuperar separadamente. Nenhum documento anterior foi declarado recebido.";
    }else if(operacao==="status"){
      const c=dados.cursor||{};sefazCursorV545[ambiente]=c;
      sefazProximaConsultaV479[ambiente]=c.proxima_consulta_em||null;
@@ -663,14 +664,19 @@ async function requisicaoDfeFiscalV477(operacao){
      ].join("\n");
    }else if(operacao==="auditar-lacuna"){
      const a=dados.lacuna||{};result.replaceChildren();
+     sefazLacunaSelecionadaV563=a.ativo?{id:a.intervalo.id,inicio:a.inicio}:null;
      const p=document.createElement('div');p.textContent=a.ativo?[
       'CONFERÊNCIA LOCAL — nenhuma consulta à SEFAZ',
-      'NSU atual: '+a.anterior+' | Referência: '+a.referencia,
-      'Posições no intervalo: '+a.total+' | Verificadas: '+a.verificados+' | Arquivadas: '+a.arquivados,
+      'Intervalo '+(a.intervalo.tipo==='pendente'?'pendente':'histórico')+': '+a.intervalo.anterior+' → '+a.intervalo.referencia+' | Total: '+a.intervalo.total,
+      'Página: '+a.inicio+' a '+a.fim+' | Verificadas: '+a.verificados+' | Arquivadas: '+a.arquivados,
       'Posições sem documento local: '+(a.faltantes||[]).length,
       ...(a.truncado?['Intervalo parcial (até 1.000 posições).']:[]),
       (a.faltantes||[]).join(', '),dados.aviso||''
-     ].join('\n'):'Não há divergência NSU pendente.';result.appendChild(p);
+     ].join('\n'):'Não há lacunas de sincronização registradas.';result.appendChild(p);
+     const history=document.createElement('div');history.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';
+     for(const h of dados.intervalos||[]){const b=document.createElement('button');b.type='button';b.textContent=(h.tipo==='pendente'?'Pendente ':'Histórico ')+h.anterior+' → '+h.referencia+' ('+h.total+')';b.disabled=h.id===a.intervalo?.id;b.onclick=()=>requisicaoDfeFiscalV477('auditar-lacuna',h.id);history.appendChild(b)}
+     for(const [label,start] of [['Página anterior',a.anterior_pagina],['Próxima página',a.proxima_pagina]])if(start){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>requisicaoDfeFiscalV477('auditar-lacuna',a.intervalo.id,start);history.appendChild(b)}
+     if(a.ativo){const label=document.createElement('p');label.textContent='O botão Recuperar NSUs pendentes usa a página selecionada acima. Documentos antigos podem estar fora do prazo de disponibilidade.';history.appendChild(label)}result.appendChild(history);
      if(a.proximo){const b=document.createElement('button');b.type='button';b.textContent='Preparar próximo NSU faltante (sem enviar)';b.className='btn roxo';b.onclick=()=>{const m=document.querySelector('[data-p="mode"]'),v=document.querySelector('[data-p="value"]');if(m&&v){m.value='consNSU';m.dispatchEvent(new Event('change'));v.value=String(BigInt(a.proximo));v.focus();v.scrollIntoView({block:'center',behavior:'smooth'})}};result.appendChild(b)}
    }else if(operacao==="documentos"){
      const list=dados.documentos||[];

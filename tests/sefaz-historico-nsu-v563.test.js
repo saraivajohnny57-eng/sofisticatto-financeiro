@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const h=require('../lib/integracoes/sefaz-recuperacao-v559');
+const c={ultimo_nsu:'000000000107358',sincronizacao_nsu:{nsu:'000000000107430'},historico_sincronizacao_nsu:[{anterior:'000000000000000',novo:'000000000107327'},{anterior:'000000000107327',novo:'000000000107358'}]};
+const synced={...c,ultimo_nsu:c.sincronizacao_nsu.nsu,sincronizacao_nsu:null,historico_sincronizacao_nsu:[...c.historico_sincronizacao_nsu,{anterior:c.ultimo_nsu,novo:c.sincronizacao_nsu.nsu}]};
+test('72 posições continuam auditáveis após sincronização',()=>{assert.equal(h.recoveryRanges(c).length,3);assert.equal(h.recoveryRanges(synced).length,3);const p=h.recoveryPage(synced);assert.equal(p.inicio,'000000000107359');assert.equal(p.fim,'000000000107430');assert.equal(h.gapPlan(p.anterior,p.fim,[]).faltantes.length,72);assert.equal(h.gapPlan(p.anterior,p.fim,[{nsu:p.inicio},{nsu:p.inicio}]).faltantes.length,71)});
+test('consNSU histórico não permite posição fora do intervalo',()=>{assert.equal(h.recoveryContains(synced,'000000000107430'),true);assert.equal(h.recoveryContains(synced,'000000000107431'),false);assert.equal(h.recoveryContains(synced,'000000000000000'),false);assert.equal(h.recoveryContains(c,'000000000107359'),true)});
+test('histórico extenso é paginado e começa pela janela mais recente',()=>{const r=h.recoveryRanges(synced)[2];const p=h.recoveryPage(synced,r.id);assert.equal(p.inicio,'000000000106328');assert.equal(p.fim,'000000000107327');assert.equal(p.anterior_pagina,'000000000105328');assert.equal(h.recoveryPage(synced,r.id,'000000000000001').proxima_pagina,'000000000001001');assert.equal(h.recoveryPage(synced,'fake'),null)});
+test('histórico não aceita intervalo à frente do cursor',()=>assert.equal(h.recoveryRanges({ultimo_nsu:'000000000000002',historico_sincronizacao_nsu:[{anterior:'000000000000001',novo:'000000000000003'}]}).length,0));
