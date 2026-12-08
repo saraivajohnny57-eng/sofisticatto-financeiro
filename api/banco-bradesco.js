@@ -37,6 +37,7 @@ const https=require('https');
 const forge=require('node-forge');
 const {exigirAdmin,supabaseRest,criptografar,descriptografar}=require('../lib/integracoes/_utils');
 const {podeOperarEmissaoCobranca}=require('../lib/portal/permitir-emissao-cobranca');
+const auditoriaV562=require('../lib/portal/auditoria-bancaria-v562');
 
 const TABELA='integracoes_bradesco_segredos';
 const AMBIENTE_PADRAO='sandbox';
@@ -1058,7 +1059,10 @@ function diagnosticarPayloadMinimoRegistroSandbox(token,mtls){
 
 module.exports=async function(req,res){
   const action=String(req.query?.action||'status'), amb=ambiente(req.query?.ambiente||req.body?.ambiente);
-  if(!podeOperarEmissaoCobranca(req,'bradesco',action,amb)&&!exigirAdmin(req,res))return;
+  const permitido=podeOperarEmissaoCobranca(req,'bradesco',action,amb);
+  if(auditoriaV562.session(req)?.tipo==='banco'&&!permitido)return json(res,403,{ok:false,erro:'Perfil Banco: operação restrita.'});
+  if(!permitido&&!exigirAdmin(req,res))return;
+  let registroV562=null;
   try{
     if(/^confirmar-put-/.test(action))return json(res,409,{ok:false,erro:'Pilotos arquivados. Utilize Regularização de encargos V530.'});
 
@@ -3057,6 +3061,7 @@ function prepararRegularizacaoV530(banco,ret,local){
       const banco=descriptografar(reg)||{}, cred=descriptografar(credReg)||{}, mtls=descriptografar(mtlsReg)||{};validarParMtls(mtls.cert_pem,mtls.key_pem);
       const prep=montarPayloadRegistroReal(req.body,banco), hashRecebido=String(req.body?.preview_hash||'');
       if(!hashRecebido||hashRecebido!==prep.hash)throw new Error('Os dados mudaram depois da prévia. Gere uma nova prévia antes de emitir. Nenhuma cobrança foi enviada.');
+      registroV562=await auditoriaV562.iniciar(req,'bradesco',action,amb);
       const seuNumero=String(req.body?.seuNumero||'').trim();
       const travaId=idRegistro(amb,'emissao-v248-'+crypto.createHash('sha256').update(seuNumero).digest('hex').slice(0,24));
       const anterior=await obter(travaId);
@@ -3125,7 +3130,8 @@ function prepararRegularizacaoV530(banco,ret,local){
         await salvar(travaId,amb,'emissao',{seuNumero,hash:prep.hash,estado:historico.salvo?'ACEITA_E_SALVA_NO_HISTORICO':'ACEITA_HISTORICO_PENDENTE',http_status:retorno.http_status,nossoNumero:nossoNumero||null,resposta:d,historico,finalizada_em:new Date().toISOString()},{seuNumero_mascarado:mascarar(seuNumero,2,2),estado:historico.salvo?'ACEITA_E_SALVA_NO_HISTORICO':'ACEITA_HISTORICO_PENDENTE',http_status:retorno.http_status,historico_salvo:historico.salvo});
       }
       const detalheBradesco=detalheRespostaBradesco(d);
-      return json(res,200,{ok:true,registro:{ambiente:'PRODUCAO',versao:'V268',http_status:retorno.http_status,enviado_ao_bradesco:true,http_2xx_bradesco:http2xx,reenvio_automatico:false,seuNumero,nossoNumero_retornado:nossoNumero,historico,resposta_bradesco:d,detalhe_bradesco:detalheBradesco},mensagem:http2xx?(historico.salvo?'Bradesco respondeu HTTP 2xx e o boleto foi salvo no Histórico pelo backend.':'Bradesco respondeu HTTP 2xx. A emissão foi preservada no backend, mas houve falha ao copiar para o Histórico. NÃO reemita; recupere esta emissão antes de qualquer nova tentativa.'):'O Bradesco respondeu HTTP '+retorno.http_status+'. A tentativa foi registrada e não será repetida automaticamente.',detalhe_bradesco:detalheBradesco});
+      const auditOk=await auditoriaV562.finalizar(registroV562,http2xx?'aceito':'rejeitado',retorno.http_status,nossoNumero);registroV562=null;
+      return json(res,200,{ok:true,registro:{auditoria_v562:auditOk,ambiente:'PRODUCAO',versao:'V268',http_status:retorno.http_status,enviado_ao_bradesco:true,http_2xx_bradesco:http2xx,reenvio_automatico:false,seuNumero,nossoNumero_retornado:nossoNumero,historico,resposta_bradesco:d,detalhe_bradesco:detalheBradesco},mensagem:http2xx?(historico.salvo?'Bradesco respondeu HTTP 2xx e o boleto foi salvo no Histórico pelo backend.':'Bradesco respondeu HTTP 2xx. A emissão foi preservada no backend, mas houve falha ao copiar para o Histórico. NÃO reemita; recupere esta emissão antes de qualquer nova tentativa.'):'O Bradesco respondeu HTTP '+retorno.http_status+'. A tentativa foi registrada e não será repetida automaticamente.',detalhe_bradesco:detalheBradesco});
     }
     if(action==='preparar-homologacao-controlada'){
       if(amb!=='sandbox')throw new Error('A preparação controlada está liberada somente para o Sandbox.');
@@ -3313,6 +3319,8 @@ function prepararRegularizacaoV530(banco,ret,local){
     }
     return json(res,400,{ok:false,erro:'Ação inválida.'});
   }catch(e){
+    if(registroV562)await auditoriaV562.finalizar(registroV562,'sem_confirmacao',null,null);
+    if(e.publicStatus)return json(res,e.publicStatus,{ok:false,erro:e.message});
     console.error('[BANCO-BRADESCO]',action,e);
     const upstream=Number(e?.http_status)||0;
     const statusHttp=(upstream>=400&&upstream<=599)?upstream:500;

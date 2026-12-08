@@ -2,6 +2,7 @@ const https=require('https');
 const forge=require('node-forge');
 const {exigirAdmin,supabaseRest,criptografar,descriptografar}=require('../lib/integracoes/_utils');
 const {podeOperarEmissaoCobranca}=require('../lib/portal/permitir-emissao-cobranca');
+const auditoriaV562=require('../lib/portal/auditoria-bancaria-v562');
 
 const TABELA='integracoes_bancarias_segredos';
 const TABELA_SEQUENCIAS='integracoes_bancarias_sequencias';
@@ -712,7 +713,10 @@ async function testarOAuth(amb){
 module.exports=async function(req,res){
   const action=String(req.query?.action||'status');
   const amb=normalizarAmb(req.query?.ambiente||req.body?.ambiente);
-  if(!podeOperarEmissaoCobranca(req,'bb',action,amb)&&!exigirAdmin(req,res))return;
+  const permitido=podeOperarEmissaoCobranca(req,'bb',action,amb);
+  if(auditoriaV562.session(req)?.tipo==='banco'&&!permitido)return json(res,403,{ok:false,erro:'Perfil Banco: operação restrita.'});
+  if(!permitido&&!exigirAdmin(req,res))return;
+  let registroV562=null;
   try{
     if(action==='status')return json(res,200,{ok:true,...await statusAmbiente(amb)});
     if(action==='salvar-credenciais'){
@@ -755,8 +759,10 @@ module.exports=async function(req,res){
       return json(res,200,{ok:true,preparo:seguro});
     }
     if(action==='emitir-piloto'||action==='emitir-boleto'){
+      registroV562=await auditoriaV562.iniciar(req,'bb',action,amb);
       const emissao=await emitirBoletoPiloto(amb,req.body||{});
-      return json(res,201,{ok:true,emissao});
+      const auditOk=await auditoriaV562.finalizar(registroV562,'aceito',emissao.status,emissao.numeroTituloCliente);registroV562=null;
+      return json(res,201,{ok:true,emissao:{...emissao,auditoria_v562:auditOk}});
     }
     if(action==='consultar-boleto'){
       const nosso=String(req.body?.nosso_numero||req.query?.nosso_numero||'').trim();
@@ -788,5 +794,5 @@ module.exports=async function(req,res){
       return json(res,200,out);
     }
     return json(res,400,{ok:false,erro:'Ação inválida.'});
-  }catch(e){console.error('[BANCO-BB V176]',action,e);return json(res,500,{ok:false,erro:e.message||'Falha na integração Banco do Brasil.'});}
+  }catch(e){if(registroV562)await auditoriaV562.finalizar(registroV562,'sem_confirmacao',null,null);if(e.publicStatus)return json(res,e.publicStatus,{ok:false,erro:e.message});console.error('[BANCO-BB V176]',action,e);return json(res,500,{ok:false,erro:e.message||'Falha na integração Banco do Brasil.'});}
 };

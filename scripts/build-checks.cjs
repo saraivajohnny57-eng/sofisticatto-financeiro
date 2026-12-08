@@ -34,6 +34,30 @@ const checks=[
   [
     "--test",
     "tests/central-documentos-v561.test.js"
+  ],
+  [
+    "--test",
+    "tests/seguranca-emissao-v562.test.js"
+  ],
+  [
+    "--check",
+    "lib/portal/auditoria-bancaria-v562.js"
+  ],
+  [
+    "--check",
+    "lib/portal/data.js"
+  ],
+  [
+    "--check",
+    "lib/portal/contas-pagar.js"
+  ],
+  [
+    "--check",
+    "api/banco-bb.js"
+  ],
+  [
+    "--check",
+    "api/banco-bradesco.js"
   ]
 ];
 for(const args of checks){

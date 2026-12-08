@@ -267,7 +267,8 @@ function configurarInterfacePorPerfil(){
   const reg530=document.getElementById("cobTabRegularizacao");if(reg530)reg530.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"inline-flex":"none";
   const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=usuarioLogado?"block":"none";
   const pf=document.getElementById("btnProdutosFaltas");if(pf)pf.style.display=usuarioLogado&&usuarioLogado.tipo!=="entregador"?"block":"none";
-  const cp=document.getElementById("btnContasPagar");if(cp)cp.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"block":"none";
+  const cp=document.getElementById("btnContasPagar");if(cp)cp.style.display=["admin","financeiro","banco"].includes(usuarioLogado?.tipo)?"block":"none";
+  configurarAbasBancoV562();
   const comercial=usuarioEhComercialRastreio();
   const entregador=usuarioLogado?.tipo==="entregador";
   const cobranca=usuarioEhCobrancaV293();
@@ -381,7 +382,7 @@ function mostrarSecao(secao){
   if(secao==="produtosFaltas"&&(!usuarioLogado||usuarioLogado.tipo==="entregador")){alert("Acesso restrito.");secao="dashboard";}
   if(secao==="centralDocumentos"&&!usuarioLogado){alert("Acesso restrito.");secao="dashboard";}
   const cp=document.getElementById("contasPagar");if(cp)cp.style.display="none";
-  if(secao==="contasPagar"&&!["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito ao Financeiro e Administração.");secao="dashboard";}
+  if(secao==="contasPagar"&&!["admin","financeiro","banco"].includes(usuarioLogado?.tipo)){alert("Acesso restrito ao Financeiro, Banco e Administração.");secao="dashboard";}
   document.getElementById("dashboard").style.display = "none";
   document.getElementById("relatorios").style.display = "none";
   document.getElementById("historico").style.display = "none";
@@ -419,9 +420,9 @@ function mostrarSecao(secao){
       carregarClientesEmail().catch(e=>console.warn("Integração Bancária: clientes:",e));
     }
     if(typeof carregarCobrancasBancarias==="function") carregarCobrancasBancarias();
-    if(!usuarioEhCobrancaV293() && typeof carregarFilaCobrancaMassa==="function") carregarFilaCobrancaMassa();
+    if(!usuarioEhCobrancaV293() && !usuarioEhBancoV562() && typeof carregarFilaCobrancaMassa==="function") carregarFilaCobrancaMassa();
     if(typeof aplicarPadraoBancoCobrancaManual==="function") aplicarPadraoBancoCobrancaManual();
-    if(typeof carregarStatusBancoBB==="function") setTimeout(()=>carregarStatusBancoBB(),50);
+    if(!usuarioEhBancoV562() && typeof carregarStatusBancoBB==="function") setTimeout(()=>carregarStatusBancoBB(),50);
   }
   if(secao === "etiquetasTerceirizados") listarEtiquetasTerc();
   if(secao === "corridas") carregarModuloCorridas?.();
@@ -1930,6 +1931,7 @@ function atualizarParcelasNovoRelatorio(){
   box.innerHTML=`<b>${escaparHtmlEmail(condicaoNovoRelatorio())} • ${ps.length} parcela(s)</b><br>`+ps.map(p=>`<span class="relatorio-parcela-chip">${p.numero}/${p.total} • ${new Date(p.vencimento+"T12:00:00").toLocaleDateString("pt-BR")} • ${formatarMoeda(p.valor)}</span>`).join("");
 }
 function abrirEmissaoMassaRelatorios(){
+  if(usuarioEhBancoV562()){mostrarSecao("integracaoBancaria");mostrarAbaIntegracaoBancaria("historico");return;}
   mostrarSecao("integracaoBancaria");
   setTimeout(()=>{document.querySelector(".cobranca-massa-card")?.scrollIntoView({behavior:"smooth",block:"start"});carregarFilaCobrancaMassa?.();},120);
 }
@@ -1959,6 +1961,7 @@ async function salvarRelatorio(){
   const condicao=condicaoNovoRelatorio(),dataBase=document.getElementById("relatorioDataBase")?.value||null,numeroNf=String(document.getElementById("relatorioNumeroNf")?.value||"").trim();
   const parcelas=parcelasNovoRelatorio();
   if(!nome||!valorTexto){alert("Preencha cliente e valor");return;}
+  const riscoV562=SegurancaEmissaoV562.motivo(valor,[numeroNf],parcelas);if(riscoV562)return alert(riscoV562);
   if(!numeroNf){alert("Informe o Nº da NF/Título. Todos os relatórios precisam de uma numeração para impedir cadastros duplicados.");return;}
   if(clienteId&&!cliente)return alert("O cliente selecionado não foi localizado no cadastro. Pesquise novamente.");
   if(cliente){
@@ -8320,7 +8323,7 @@ function bradescoRespostaBruta(ret){
 }
 
 async function bradescoReqProducao(action,body,_tentativa=0){
-  const perfilCobranca=usuarioEhCobrancaV293();
+  const perfilCobranca=usuarioEhCobrancaV293()||usuarioEhBancoV562();
   const acoesCobranca=new Set(['preparar-emissao-producao-v248','emitir-cobranca-producao-v248','verificar-preparacao-sem-envio-v495','consultar-status-titulo','listar-pendencias-carteira','consultar-segunda-via-v389','sincronizar-status']);
   if(perfilCobranca&&!acoesCobranca.has(action))throw new Error('Operação Bradesco não permitida para o perfil Cobrança.');
   const chave=perfilCobranca?'':await garantirAutorizacaoIntegracoesV315(false);
@@ -8362,6 +8365,7 @@ async function emitirCobrancaBancaria(){
  const conf=validarParcelasManualCobrancaV471();
  if(!conf.ok)return alert(conf.erro);
  const numeroNf=String(d.numero_nf||'').trim();
+ const riscoV562=SegurancaEmissaoV562.motivo(d.valor,[numeroNf,d.referencia],conf.parcelas);if(riscoV562)return alert(riscoV562);
  if(!numeroNf)return alert('Informe o Nº NF/Título para emitir as parcelas com segurança.');
  if(conf.parcelas.length>1&&/-\d{1,3}$/.test(numeroNf))return alert('Informe a NF sem o sufixo da parcela. O sistema acrescentará -01, -02... automaticamente.');
  if(numeroNf.length>(d.banco==='bradesco'?(conf.parcelas.length>1?7:10):(conf.parcelas.length>1?12:15)))
@@ -8901,6 +8905,7 @@ function mostrarAbaTesteBancario(banco='bb'){
   else{if(typeof carregarStatusBradesco==='function')carregarStatusBradesco(false);}
 }
 function mostrarAbaIntegracaoBancaria(aba='historico'){
+  if(usuarioEhBancoV562()&&!["historico","emissao"].includes(aba))aba="historico";
   if(aba==='regularizacao'&&!['admin','financeiro'].includes(usuarioLogado?.tipo))aba='historico';
   if(usuarioEhCobrancaV293() && !['historico','emissao','remessas'].includes(aba)) aba='historico';
   const mapa={historico:'cobAbaHistorico',emissao:'cobAbaEmissao',massa:'cobAbaMassa',remessas:'cobAbaRemessas',regularizacao:'cobAbaRegularizacao',credenciais:'cobAbaCredenciais'};
@@ -11178,6 +11183,7 @@ async function prepararRelatorioParaFilaMassaV176(rel){
 }
 
 async function carregarFilaCobrancaMassa(){
+  if(usuarioEhBancoV562())return;
   const tb=document.getElementById("cobMassaTabela");
   if(!(emailClientes||[]).length&&typeof carregarClientesEmail==="function"){try{await carregarClientesEmail();}catch(e){console.warn("Clientes para fila em massa:",e)}}
   if(tb)tb.innerHTML='<tr><td colspan="7">Carregando relatório financeiro...</td></tr>';
@@ -11214,9 +11220,10 @@ function parcelasDoRelatorioMassa(id){
 }
 function dadosGrupoCobrancaMassa(rel){
   const parcelas=parcelasDoRelatorioMassa(rel.id);
-  const pronto=Boolean(rel.banco&&bancoEmissaoRealDisponivel(rel.banco)&&parcelas.length&&parcelas.every(p=>p.status==='pendente_integracao'&&p.vencimento&&Number(p.valor)>0));
+  const riscoV562=parcelas.length?SegurancaEmissaoV562.motivo(valorParaNumero(rel.valor),[rel.numero_nf],parcelas):'';
+  const pronto=Boolean(!riscoV562&&rel.banco&&bancoEmissaoRealDisponivel(rel.banco)&&parcelas.length&&parcelas.every(p=>p.status==='pendente_integracao'&&p.vencimento&&Number(p.valor)>0));
   const valorTotal=parcelas.length?parcelas.reduce((s,p)=>s+Number(p.valor||0),0):valorParaNumero(rel.valor||0);
-  return {rel,parcelas,pronto,valorTotal,condicao:parcelas[0]?.condicao_pagamento||""};
+  return {rel,parcelas,pronto,valorTotal,riscoV562,condicao:parcelas[0]?.condicao_pagamento||""};
 }
 function renderFilaCobrancaMassa(){
   const tb=document.getElementById("cobMassaTabela");if(!tb)return;
@@ -11232,6 +11239,7 @@ function renderFilaCobrancaMassa(){
     }
     else if(g.parcelas.every(p=>['aberto','pago','vencido'].includes(p.status)))situacao=`<span class="cob-massa-status pronto">${codigoBancoCobranca(g.rel.banco)==='bradesco'?'Bradesco':'BB'} • já emitido</span>`;
     else if(g.parcelas.some(p=>p.status!=='pendente_integracao'))situacao='<span class="cob-massa-status falta">BB • lote parcialmente processado</span>';
+    else if(g.riscoV562)situacao=`<span class="cob-massa-status falta">${escaparHtmlEmail(g.riscoV562)}</span>`;
     else situacao=`<span class="cob-massa-status pronto">${codigoBancoCobranca(g.rel.banco)==='bradesco'?'Bradesco':'BB'} • pronto para emissão real</span>`;
     const cond=g.parcelas.length?`${escaparHtmlEmail(g.condicao||"Personalizado")} • ${g.parcelas.length} boleto(s)`:'—';
     const acao=g.rel.banco&&bancoSuportaCobrancaIntegrada(g.rel.banco)
@@ -11504,6 +11512,7 @@ function criarProgressoCobrancaMassaV457(total,comPasta){
   };atualizar('Preparando lote...');return {s,atualizar,fechar:()=>el.remove()};
 }
 async function emitirBoletosEmMassa(){
+  if(usuarioEhBancoV562())return alert("Emissão em massa restrita ao Financeiro e Administração.");
   if(negarOperacaoCobrancaV293()) return;
   const grupos=ordemCobrancaMassa(gruposSelecionadosCobrancaMassa());
   if(!grupos.length)return alert('Não há boletos selecionados e prontos para emissão.');
@@ -11806,7 +11815,7 @@ async function executarDiagnosticoBancoBB(){
   }
 }
 async function bbReq(action,{method='GET',body,raw=false,_tentativa=0}={}){
-  const perfilCobranca=usuarioEhCobrancaV293();
+  const perfilCobranca=usuarioEhCobrancaV293()||usuarioEhBancoV562();
   const acoesCobranca=new Set(['emitir-boleto','verificar-titulo','consultar-boleto','sincronizar-status','listar-pendencias-carteira','diagnosticar-titulo-externo']);
   if(perfilCobranca && (!acoesCobranca.has(action)||method!=='POST'))throw new Error('Operação BB não permitida para o perfil Cobrança.');
   if(perfilCobranca&&action==='sincronizar-status'&&!body?.id&&!['planejar','lote'].includes(body?.modo))throw new Error('Perfil Cobrança: atualização permitida por título ou pelos lotes do botão Atualizar todos.');
@@ -12805,4 +12814,26 @@ function prepararRegularizacaoBradescoPortal(){
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
   area.appendChild(botao);
+}
+
+function usuarioEhBancoV562(){return usuarioLogado?.tipo==='banco';}
+function configurarAbasBancoV562(){
+ const restrito=usuarioEhBancoV562();
+ for(const id of ['cobTabMassa','cobTabRemessas','cobTabCredenciais']){const e=document.getElementById(id);if(e)e.style.display=restrito?'none':'inline-flex';}
+ for(const el of document.querySelectorAll('[onclick*="abrirEmissaoMassaRelatorios"]'))el.style.display=restrito?'none':'';
+ if(restrito){const a=document.querySelector('.cobranca-integracao-aviso');if(a)a.textContent='Perfil Banco: Histórico e Emissão de boleto.';for(const id of ['cobAbaMassa','cobAbaRemessas','cobAbaCredenciais','cobAbaRegularizacao']){const e=document.getElementById(id);if(e)e.style.display='none';}const e=document.getElementById('cobAbaHistorico');if(e)e.style.display='block';}
+ const b=document.getElementById('btnAuditoriaV562');if(b)b.hidden=usuarioLogado?.tipo!=='admin';
+}
+function avisoSegurancaV562(){
+ const v=document.getElementById('valor'),n=document.getElementById('relatorioNumeroNf'),a=document.getElementById('relatorioSegurancaV562');
+ if(a&&v&&n){const msg=v.value.trim()?SegurancaEmissaoV562.motivo(valorParaNumero(v.value),[n.value],parcelasNovoRelatorio()):'';a.textContent=msg?'⚠ '+msg:'';}
+ const b=document.getElementById('cobSegurancaV562');if(b&&document.getElementById('cobValor')?.value){const d=dadosNovaCobranca(),msg=SegurancaEmissaoV562.motivo(d.valor,[d.numero_nf,d.referencia],cobrancaManualParcelasV471);b.textContent=msg?'⚠ '+msg:'';}else if(b)b.textContent='';
+}
+document.addEventListener('input',e=>{if(['valor','relatorioNumeroNf','relatorioDataBase','relatorioCondicaoPagamento','relatorioCondicaoPersonalizada','cobValor','cobNumeroNf','cobReferencia','cobVencimento','cobCondicaoManualV471','cobCondicaoCustomV471'].includes(e.target?.id))avisoSegurancaV562();});
+document.addEventListener('change',e=>{if(e.target?.closest('#boxNovoRelatorio,#cobAbaEmissao'))avisoSegurancaV562();});
+async function abrirAuditoriaV562(){
+ if(usuarioLogado?.tipo!=='admin')return;
+ const box=document.getElementById('auditoriaV562');if(!box)return;box.hidden=false;box.textContent='Carregando últimas 50 tentativas...';
+ try{const r=await banco.from('auditoria_bancaria_v562').select('criado_em,usuario_login,banco,referencia,valor,estado,origem,finalidade,http_status,nosso_numero').order('criado_em',{ascending:false}).limit(50);if(r.error)throw r.error;const esc=escaparHtmlEmail;box.innerHTML='<h4>Auditoria de emissões — últimas 50 tentativas (V562)</h4><div style="overflow:auto"><table><thead><tr><th>Data/hora</th><th>Usuário</th><th>Banco</th><th>Referência</th><th>Valor</th><th>Origem</th><th>Estado</th><th>Nosso nº</th></tr></thead><tbody>'+((r.data||[]).map(x=>'<tr>'+[new Date(x.criado_em).toLocaleString('pt-BR'),x.usuario_login,x.banco,x.referencia,cobMoeda(x.valor),x.origem,x.estado,x.nosso_numero||'—'].map(v=>'<td>'+esc(String(v??''))+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="8">Nenhuma emissão auditada nesta versão.</td></tr>')+'</tbody></table></div>';}
+ catch{box.textContent='Auditoria indisponível; não foi possível listar os registros.';}
 }
