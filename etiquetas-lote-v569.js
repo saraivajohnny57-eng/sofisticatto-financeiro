@@ -14,7 +14,12 @@ function somaVolumesV569(values){
 }
 function somaPesoV569(values){if(!values.length||values.some(x=>!/^\d+(?:\.\d+)?$/.test(x)||!Number.isFinite(Number(x))))return null;return Math.round(values.reduce((a,b)=>a+Number(b),0)*1000)/1000}
 function chaveValidaV569(k){if(!/^\d{44}$/.test(k))return false;let s=0,w=2;for(let i=42;i>=0;i--){s+=Number(k[i])*w;w=w===9?2:w+1}const r=11-s%11;return Number(k[43])===(r>=10?0:r)}
-function enderecoV569(n){return {endereco:up([enderecoSemNumeroDuplicadoEtiqueta(text(n,'xLgr'),text(n,'nro')),text(n,'xCpl')].filter(Boolean).join(' - ')),bairro:up(text(n,'xBairro')),cep:text(n,'CEP').replace(/\D/g,''),cidade:up(text(n,'xMun')),uf:up(text(n,'UF'))}}
+function enderecoV569(n){
+ const rua=text(n,'xLgr'),numero=text(n,'nro'),complemento=text(n,'xCpl');
+ const montar=window.montarEnderecoEtiquetaSemDuplicarV465;
+ if(typeof montar!=='function')throw Error('Módulo de endereços indisponível. Atualize o portal com Ctrl + F5.');
+ return {endereco:rua?up(montar(rua,numero,complemento)):'',bairro:up(text(n,'xBairro')),cep:text(n,'CEP').replace(/\D/g,''),cidade:up(text(n,'xMun')),uf:up(text(n,'UF'))};
+}
 function lerV569(raw,file){
  if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('XML com declaração insegura.');
  const xml=new DOMParser().parseFromString(raw,'application/xml'),inf=all(xml,'infNFe'),prot=all(xml,'infProt');
@@ -34,7 +39,7 @@ function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.le
 function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
 function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
 function aviso(t){$('etqLoteAvisoV569').textContent=t}
-function atualizar(){const p=planoV569([...rows.values()]);$('etqLoteTotaisV569').textContent=rows.size+' NF-e importada(s) | '+p.notas+' selecionada(s) | '+p.total+' etiquetas | '+p.pendentes+' pendente(s)';$('etqLoteGerarV569').disabled=busy||!p.notas||!!p.pendentes||p.total>MAX_PAGINAS;$('etqLoteTodasV569').checked=rows.size>0&&p.notas===rows.size;$('etqLoteTodasV569').indeterminate=p.notas>0&&p.notas<rows.size}
+function atualizar(){const p=planoV569([...rows.values()]);$('etqLoteTotaisV569').textContent=rows.size+' NF-e importada(s) | '+p.notas+' selecionada(s) | '+p.total+' etiquetas | '+p.pendentes+' pendente(s)';const gerar=$('etqLoteGerarV569');gerar.disabled=busy;gerar.textContent=busy?'Processando...':p.notas?'Visualizar / imprimir '+p.total+' etiqueta(s)':'Visualizar / imprimir etiquetas selecionadas';$('etqLoteTodasV569').checked=rows.size>0&&p.notas===rows.size;$('etqLoteTodasV569').indeterminate=p.notas>0&&p.notas<rows.size}
 function status(row){const p=problemasV569(row.data);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
 function campo(label,key,row,wrap,type='text',max=180){
  const l=el('label',label),i=el('input');l.style.cssText='display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:#524487';i.type=type;i.value=row.data[key]??'';i.style.cssText='width:100%;box-sizing:border-box';i.maxLength=max;
@@ -84,9 +89,12 @@ async function importar(files){
 async function gerar(){
  if(busy)return;
  const items=ordem([...rows.values()].filter(x=>x.selected)),p=planoV569(items);
- if(!p.notas||p.pendentes||p.total>MAX_PAGINAS)return aviso('Confira pendências e selecione até 500 etiquetas.');
+ if(!p.notas){aviso(rows.size?'Selecione pelo menos uma NF-e para gerar etiquetas.':'Nenhuma NF-e importada. Selecione os arquivos XML e confira o resultado da importação.');return}
+ if(p.pendentes){aviso('Há '+p.pendentes+' NF-e selecionada(s) com dados incompletos. Corrija os campos indicados ou desmarque a nota.');return}
+ if(p.total>MAX_PAGINAS)return aviso('O limite é de 500 etiquetas por PDF. Selecione menos notas.');
  if(typeof window.visualizarLoteEtiquetasV569!=='function')return aviso('Atualize a página para carregar o visualizador.');
  if(!confirm('Gerar '+p.total+' etiquetas de entrega para '+p.notas+' NF-e? Confira os endereços e volumes de todas as notas selecionadas. Não cria postagem, coleta nem GNRE.'))return;
+ if(typeof dadosEtiquetaFormulario!=='function'||typeof formatarCepEtiqueta!=='function')return aviso('Módulo de etiquetas indisponível. Atualize com Ctrl + F5.');
  const modelo=dadosEtiquetaFormulario(),data=items.map(r=>({...modelo,...r.data,cliente:up(r.data.cliente),endereco:up(r.data.endereco),bairro:up(r.data.bairro),cidade:up(r.data.cidade),uf:up(r.data.uf),transportadora:up(r.data.transportadora),cep:formatarCepEtiqueta(r.data.cep),pedidos_faixas:[],ajustes_tamanho:{...modelo.ajustes_tamanho}}));
  busy=true;atualizar();try{await window.visualizarLoteEtiquetasV569(data)}catch(e){aviso(e.message)}finally{busy=false;atualizar()}
 }

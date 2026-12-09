@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8');
+const s=read('etiquetas-lote-v569.js'),f=read('financeiro.js');
+const a=f.indexOf('function normalizarNumeroEtiquetaV465('),b=f.indexOf('window.montarEnderecoEtiquetaSemDuplicarV465=',a);
+const montar=new Function(f.slice(a,b)+';return montarEnderecoEtiquetaSemDuplicarV465')();
+const core=s.slice(s.indexOf('const child='),s.indexOf('function el('));
+const make=w=>new Function('window',core+';return enderecoV569')(w);
+const n=(tag,value)=>({localName:tag,textContent:value});
+test('importador usa a função de endereço realmente publicada no financeiro',()=>{const e=make({montarEnderecoEtiquetaSemDuplicarV465:montar});const kids=[n('xLgr','RUA 04'),n('nro','217'),n('xCpl','QD 35'),n('CEP','74550470'),n('xMun','GOIANIA'),n('UF','GO')];assert.equal(e({children:kids}).endereco,'RUA 04, NR. 217 - QD 35');kids[0]=n('xLgr','RUA A, Nr. 217');assert.equal(e({children:kids}).endereco,'RUA A, NR. 217 - QD 35');kids[0]=n('xLgr','');assert.equal(e({children:kids}).endereco,'');assert.throws(()=>make({})({children:kids}),/Módulo de endereços/)});
+test('não há referência ao helper legado inexistente',()=>assert.doesNotMatch(s,/enderecoSemNumeroDuplicadoEtiqueta/));
