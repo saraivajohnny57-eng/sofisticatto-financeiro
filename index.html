@@ -1309,6 +1309,17 @@ SOFISTICATTO COSMÉTICOS</textarea>
             </select>
           </div>
 
+          <details open style="border:1px solid #e0d9f2;border-radius:12px;padding:12px;margin:12px 0;background:#faf9fe">
+            <summary style="cursor:pointer;font-weight:700;color:#55489c">Filtrar por transportadoras <span id="freteFiltroContagemV565" style="font-weight:normal"></span></summary>
+            <p style="font-size:12px;margin:8px 0">Marque uma ou várias. A lista mostra as cotações que incluem pelo menos uma das selecionadas. Sem marcação, mostra todas.</p>
+            <div id="freteTransFiltroListaV565" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            <button type="button" class="btn roxo" style="margin-top:8px" onclick="limparFiltroTransportadorasV565()">Limpar seleção</button>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;align-items:end">
+              <label style="flex:1;min-width:220px">Transportadoras no PDF<select id="freteRelatorioEscopoV565"><option value="marcadas">Somente marcadas (ou todas se nenhuma)</option><option value="todas">Todas as respostas das cotações filtradas</option></select></label>
+              <label style="flex:1;min-width:220px">Critério do relatório<select id="freteRelatorioModoV565"><option value="todos">Todas as respostas</option><option value="menor">Somente menor valor por cotação</option><option value="prazo">Somente menor prazo por cotação</option><option value="ordenar_valor">Ordenar do menor ao maior valor</option><option value="ordenar_prazo">Ordenar por menor prazo (por unidade)</option></select></label>
+            </div>
+            <small>Menores valores e prazos são comparados entre as transportadoras incluídas, por modalidade CIF/FOB. Dias úteis, corridos, horas e dias sem especificação são separados.</small>
+          </details>
           <div id="freteListaAndamento" class="frete-lista-andamento"></div>
         </div>
       </div>
@@ -1320,6 +1331,15 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <div><h2>Histórico de cotações</h2><p>Cotações, respostas e transportadora autorizada.</p></div>
             <button class="buscar" onclick="carregarHistoricoFrete()">Atualizar</button>
           </div>
+          <section style="padding:12px;margin:10px 0;border:1px solid #e0d9f2;border-radius:12px;background:#faf9fe">
+            <h3 style="margin:0 0 6px;color:#55489c">Relatório de fretes autorizados por período</h3>
+            <p style="font-size:12px">Considera a data de liberação da cotação. Inclui resumo por transportadora, CIF, FOB, total aprovado e clientes liberados. Não representa pagamentos realizados.</p>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+              <label>Data inicial<input id="freteHistoricoInicioV565" type="date"></label>
+              <label>Data final<input id="freteHistoricoFimV565" type="date"></label>
+              <button id="freteHistoricoPdfV565" type="button" class="btn roxo" onclick="baixarHistoricoPeriodoV565()">Baixar relatório por período</button>
+            </div>
+          </section>
           <div class="busca-clientes-box">
             <input id="freteBuscaHistorico" placeholder="Buscar cliente, NF ou transportadora" oninput="montarHistoricoFrete()">
           </div>
@@ -3532,7 +3552,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="clientes.js?v=13.5-endereco"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="transportadoras.js?v=245-cobertura-unica-cache"></script>
-<script src="cotacoes.js?v=564-resumo-relatorio-coleta"></script>
+<script src="cotacoes.js?v=565-filtros-historico"></script>
 <script src="whatsapp.js?v=11"></script>
 <script src="dashboard.js?v=11"></script>
 <script src="notificacoes.js?v=11"></script>
