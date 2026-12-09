@@ -1,0 +1,49 @@
+/* V572: endereço logístico das informações complementares da NF-e. */
+(function(root){
+'use strict';
+const trim=v=>String(v??'').trim().replace(/\s+/g,' ');
+const norm=v=>trim(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const cep=v=>/^\d{5}-?\d{3}$/.test(trim(v))?trim(v).replace(/\D/g,''):'';
+const ufs='AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO';
+function numero(v){return trim(v).replace(/^(?:(?:NRO|NR|N[º°]|NÚMERO|NUMERO|N)\.?\s*)+/i,'').replace(/\./g,'')}
+function chave(d){return [norm(d.endereco.replace(/(?:[, ]+(?:NRO|NR|N[º°]|NÚMERO|NUMERO|N)\.?\s*|\s*,\s*)\d[\d.]*[A-Z]?\s*$/i,'')),norm(numero(d.numero)),norm(d.bairro),norm(d.cidade),norm(d.uf)].join('|')}
+function parse(raw){
+ const s=String(raw||''),re=/ENDERE[ÇC]O\s+DE\s+ENTREGA\s*:/gi,ms=[...s.matchAll(re)];
+ if(!ms.length)return null;
+ const tail=s.slice(ms[0].index+ms[0][0].length).trim();
+ const cut=tail.search(/\b(?:VENDEDOR(?:A)?|PR[ÉE][ -]?VENDA|PEDIDO|BASE\s+(?:DE\s+)?C[ÁA]LCULO|OBS(?:ERVA[ÇC][ÃA]O)?|ICMS|DIFAL)\s*(?::|\b)/i);
+ let body=trim(cut>=0?tail.slice(0,cut):tail);
+ const rawAddress=body;
+ if(ms.length!==1)return {ok:false,raw:rawAddress,motivo:'Mais de um endereço de entrega'};
+ let code='';const comp=body.match(/\s+(COMP\d+)\s*$/i);if(comp){code=comp[1];body=body.slice(0,comp.index).trim()}
+ let postal='';const ceps=[...body.matchAll(/\bCEP\s*:?\s*(\d{5}-?\d{3})(?!\d)/gi)];
+ if(ceps.length>1)return {ok:false,raw:rawAddress,motivo:'Mais de um CEP informado'};
+ if(ceps.length){postal=cep(ceps[0][1]);body=body.replace(ceps[0][0],'').replace(/[,; -]+$/,'').trim()}
+ const reg=new RegExp('^(.+?),\\s*((?:(?:NRO|NR|N[º°]|NÚMERO|NUMERO|N)\\.?\\s*)?(?:\\d[\\d.]*[A-Z]?|S\\s*/?\\s*N))\\s*,\\s*([^,]+?)\\s*[-–]\\s*([^,/]+?)\\s*/\\s*('+ufs+')$','i');
+ const m=body.match(reg);
+ if(!m)return {ok:false,raw:rawAddress,motivo:'Formato não reconhecido; confira os campos manualmente'};
+ const d={endereco:trim(m[1]),numero:numero(m[2]),complemento:'',bairro:trim(m[3]),cidade:trim(m[4]),uf:m[5].toUpperCase(),cep:postal};
+ return {ok:true,raw:rawAddress,code,dados:d};
+}
+function original(n){const get=t=>Array.from(n?.children||[]).find(x=>x.localName===t)?.textContent?.trim()||'';return {endereco:get('xLgr'),numero:get('nro'),complemento:get('xCpl'),bairro:get('xBairro'),cidade:get('xMun'),uf:get('UF'),cep:cep(get('CEP'))}}
+function cepCorrespondente(d,originais){if(!d.endereco||!d.numero||!d.bairro||!d.cidade||!d.uf)return '';const values=[...new Set(originais.filter(x=>x&&chave(x)===chave(d)).map(x=>cep(x.cep)).filter(Boolean))];return values.length===1?values[0]:''}
+function deNfe(n){const child=(a,t)=>Array.from(a?.children||[]).find(x=>x.localName===t);const info=child(child(n,'infAdic'),'infCpl');return parse(info?.textContent)}
+const cache=new Map();
+async function buscar(d){
+ if(!d.endereco||!d.cidade||!d.uf||!d.bairro)throw Error('Informe rua, bairro, cidade e UF.');
+ const key=[d.uf,d.cidade,d.endereco,d.bairro].map(norm).join('|');if(cache.has(key))return cache.get(key);
+ const url='https://viacep.com.br/ws/'+[d.uf,d.cidade,d.endereco].map(encodeURIComponent).join('/')+'/json/';
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+ try{const res=await fetch(url,{signal:ctrl.signal});if(!res.ok)throw Error('Consulta de CEP indisponível.');const a=await res.json();const matches=Array.isArray(a)?a.filter(x=>norm(x.logradouro)===norm(d.endereco)&&norm(x.bairro)===norm(d.bairro)&&norm(x.localidade)===norm(d.cidade)&&norm(x.uf)===norm(d.uf)&&cep(x.cep)):[];const codes=[...new Set(matches.map(x=>cep(x.cep)))];if(codes.length!==1)throw Error('CEP não identificado de forma única. Confira o CEP manualmente.');cache.set(key,codes[0]);return codes[0]}finally{clearTimeout(timer)}
+}
+async function escolher(p,orig){
+ if(!p)return null;
+ if(!p.ok){alert('ENDEREÇO DE ENTREGA localizado, mas não interpretado automaticamente:\n'+p.raw+'\nConfira manualmente antes de usar.');return {manual:true}}
+ if(!confirm('ENDEREÇO DE ENTREGA identificado no rodapé:\n'+p.raw+'\n\nUsar este endereço somente nesta operação? Cancelar mantém o endereço original.'))return null;
+ const d={...p.dados};d.cep=d.cep||cepCorrespondente(d,[orig]);
+ if(!d.cep&&confirm('O rodapé não informa CEP. Consultar pelo logradouro no ViaCEP?')){try{const c=await buscar(d);if(confirm('CEP encontrado: '+c+'. Confira se atende ao número do imóvel. Aplicar?'))d.cep=c}catch(e){alert(e.message)}}
+ if(!d.cep)alert('CEP de entrega pendente. Preencha e confira antes de imprimir ou enviar.');
+ return {dados:d};
+}
+root.EnderecoEntregaV572={parse,original,deNfe,cepCorrespondente,buscar,escolher};
+})(typeof window==='undefined'?globalThis:window);

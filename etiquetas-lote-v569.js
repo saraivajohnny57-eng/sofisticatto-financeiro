@@ -28,19 +28,24 @@ function lerV569(raw,file){
  const numero=text(ide,'nNF');
  if(!chaveValidaV569(key)||text(p,'chNFe')!==key||!['100','150'].includes(text(p,'cStat'))||text(ide,'tpAmb')!=='1'||text(p,'tpAmb')!=='1'||text(ide,'mod')!=='55'||!/^\d{1,9}$/.test(numero)||key.slice(25,34)!==numero.padStart(9,'0'))throw Error('Chave, número, modelo ou protocolo de produção divergentes.');
  const vol=Array.from(transp?.children||[]).filter(x=>x.localName==='vol'),end=enderecoV569(child(dest,'enderDest')),entrega=child(n,'entrega'),tr=text(child(transp,'transporta'),'xNome'),total=child(child(n,'total'),'ICMSTot');
- return {file,selected:true,data:{cliente:up(text(dest,'xNome')),...end,numero_nf:numero,chave_nfe:key,transportadora:up(tr.split(/\s+/)[0]),quantidade_volumes:somaVolumesV569(vol.map(x=>text(x,'qVol'))),pedidos_faixas:[]},peso:somaPesoV569(vol.map(x=>text(x,'pesoB'))),tr,entrega:entrega?enderecoV569(entrega):null,ufFiscal:end.uf,difal:Number(text(total,'vICMSUFDest')||0),fcp:Number(text(total,'vFCPUFDest')||0)};
+ const original=EnderecoEntregaV572.original(child(dest,'enderDest')),rodape=EnderecoEntregaV572.deNfe(n);
+ return {file,selected:true,original,originalLabel:end,rodape,origemEndereco:rodape?'pendente':'destinatario',data:{cliente:up(text(dest,'xNome')),...end,numero_nf:numero,chave_nfe:key,transportadora:up(tr.split(/\s+/)[0]),quantidade_volumes:somaVolumesV569(vol.map(x=>text(x,'qVol'))),pedidos_faixas:[]},peso:somaPesoV569(vol.map(x=>text(x,'pesoB'))),tr,entrega:entrega?enderecoV569(entrega):null,ufFiscal:end.uf,difal:Number(text(total,'vICMSUFDest')||0),fcp:Number(text(total,'vFCPUFDest')||0)};
 }
+function aplicarEnderecoRodapeV572(row,cepSugerido=''){
+ const p=row.rodape;if(!p?.ok)return;const a=p.dados;Object.assign(row.data,{endereco:up(window.montarEnderecoEtiquetaSemDuplicarV465(a.endereco,a.numero,a.complemento)),bairro:up(a.bairro),cep:a.cep||cepSugerido||'',cidade:up(a.cidade),uf:up(a.uf)});row.origemEndereco='rodape';row.cepFonte=a.cep?'Rodapé':cepSugerido?'Endereço idêntico em XML do lote — confira':'CEP pendente';
+}
+function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.origemEndereco==='pendente'?['Confirmar endereço de entrega']:[])]}
 function problemasV569(d){
  const e=[];if(!String(d.cliente||'').trim())e.push('Cliente');if(!String(d.endereco||'').trim())e.push('Endereço');if(!String(d.cidade||'').trim()||!UFS.has(up(d.uf)))e.push('Cidade/UF');
  if(!/^\d{8}$/.test(String(d.cep||'').replace(/\D/g,'')))e.push('CEP');
  if(!Number.isInteger(d.quantidade_volumes)||d.quantidade_volumes<1||d.quantidade_volumes>999)e.push('Volumes');return e;
 }
-function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>problemasV569(x.data).length).length}}
+function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>pendenciasLinhaV572(x).length).length}}
 function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
 function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
 function aviso(t){$('etqLoteAvisoV569').textContent=t}
 function atualizar(){const p=planoV569([...rows.values()]);$('etqLoteTotaisV569').textContent=rows.size+' NF-e importada(s) | '+p.notas+' selecionada(s) | '+p.total+' etiquetas | '+p.pendentes+' pendente(s)';const gerar=$('etqLoteGerarV569');gerar.disabled=busy;gerar.textContent=busy?'Processando...':p.notas?'Visualizar / imprimir '+p.total+' etiqueta(s)':'Visualizar / imprimir etiquetas selecionadas';$('etqLoteTodasV569').checked=rows.size>0&&p.notas===rows.size;$('etqLoteTodasV569').indeterminate=p.notas>0&&p.notas<rows.size}
-function status(row){const p=problemasV569(row.data);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
+function status(row){const p=pendenciasLinhaV572(row);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
 function campo(label,key,row,wrap,type='text',max=180){
  const l=el('label',label),i=el('input');l.style.cssText='display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:#524487';i.type=type;i.value=row.data[key]??'';i.style.cssText='width:100%;box-sizing:border-box';i.maxLength=max;
  if(type==='number'){i.min=1;i.max=999;i.step=1;i.placeholder='Informe'}
@@ -125,7 +130,8 @@ function render(){
   const details=el('details'),summary=el('summary','Editar cliente e endereço');summary.style.cssText='cursor:pointer;color:#55489c;font-weight:600';details.append(summary);
   const fields=el('div');fields.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px';
   for(const [l,k,m] of [['Cliente','cliente',160],['Endereço','endereco',180],['Bairro','bairro',80],['CEP','cep',9],['Cidade','cidade',80],['UF','uf',2]])campo(l,k,row,fields,'text',m);details.append(fields);
-  if(row.entrega){details.open=true;details.append(el('p','A NF-e contém endereço de entrega separado. Confira qual utilizar.'),btn('Usar endereço de entrega do XML',()=>{if(!busy){Object.assign(d,row.entrega);render()}}))}
+  if(row.rodape){details.open=true;const p=row.rodape;details.append(el('p','ENDEREÇO DE ENTREGA (rodapé): '+p.raw),el('small','Origem atual: '+row.origemEndereco+' | '+(row.cepFonte||'Conferir CEP')+(p.code?' | Referência adicional no rodapé: '+p.code+' (confira se é complemento)':'')));if(p.ok){details.append(btn('Usar endereço do rodapé',()=>{if(!busy){aplicarEnderecoRodapeV572(row,EnderecoEntregaV572.cepCorrespondente(p.dados,[...rows.values()].map(r=>r.original)));render()}}),btn('Buscar CEP do rodapé',async()=>{if(busy)return;try{const c=await EnderecoEntregaV572.buscar(p.dados);if(confirm('CEP encontrado '+c+'. Confira se atende ao número do imóvel. Aplicar nesta nota?')){aplicarEnderecoRodapeV572(row,c);row.cepFonte='Consulta ViaCEP confirmada';render()}}catch(e){aviso(e.message)}}));}else{details.append(el('p',p.motivo),btn('Confirmar endereço revisado manualmente',()=>{if(!busy&&confirm('Os campos preenchidos correspondem ao endereço correto de entrega?')){row.origemEndereco='manual';render()}}))}details.append(btn('Usar endereço do destinatário',()=>{if(!busy&&confirm('Usar o endereço do destinatário em vez do rodapé?')){Object.assign(d,row.originalLabel);row.origemEndereco='destinatario';row.cepFonte='XML destinatário';render()}}))}
+  if(row.entrega){details.open=true;details.append(el('p','A NF-e contém endereço de entrega estruturado. Confira qual utilizar.'),btn('Usar endereço de entrega estruturado',()=>{if(!busy){Object.assign(d,row.entrega);row.origemEndereco='estruturado';row.cepFonte='XML entrega';render()}}))}
   const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center';
   actions.append(btn('Prévia / ajustar fonte',()=>previaV571(row)));
   if(row.difal>0||row.fcp>0){const f=el('small','Conferir GNRE: DIFAL R$ '+row.difal.toFixed(2)+' | FCP R$ '+row.fcp.toFixed(2));f.style.color='#97530c';actions.append(f)}
@@ -136,7 +142,7 @@ function render(){
    try{if(typeof importarXmlAgendamentoColeta!=='function'||typeof limparFormularioColeta!=='function')throw Error('Módulo de coleta indisponível.');
     mostrarAbaEmail('coletas');await inicializarModuloColetas();mostrarPainelColeta('nova');limparFormularioColeta();
     for(const id of ['coletaTransportadoraId','coletaModeloId','coletaChaveNfeFiscal','coletaMedidas','coletaNatureza','coletaMercadoria','coletaEmbalagem'])if($(id))$(id).value='';
-    await importarXmlAgendamentoColeta(row.file);
+    await importarXmlAgendamentoColeta(row.file, row.origemEndereco==='rodape'&&row.rodape?.ok?{...row.rodape.dados,cep:d.cep}:null);
     if($('coletaChaveNfeFiscal')?.value===d.chave_nfe&&$('coletaNumeroNf')?.value===d.numero_nf&&Number.isInteger(d.quantidade_volumes)&&$('coletaVolumes')){$('coletaVolumes').value=String(d.quantidade_volumes);atualizarPreviaColeta()}
    }catch(e){aviso(e.message)}finally{busy=false;atualizar()}
   }));
@@ -148,8 +154,8 @@ async function importar(files){
  if(busy)return;busy=true;atualizar();const errors=[];let count=0,dup=0;
  try{for(const file of Array.from(files||[])){
   if(rows.size>=MAX_NOTAS){errors.push('Limite de 50 NF-e atingido.');break}
-  try{if(!/\.xml$/i.test(file.name)||file.size>2*1024*1024||!file.size)throw Error('Selecione XML de até 2 MB.');const r=lerV569(await file.text(),file);if(rows.has(r.data.chave_nfe)){dup++;continue}rows.set(r.data.chave_nfe,r);count++}catch(e){errors.push(file.name+': '+e.message)}
- }}finally{busy=false;render();aviso(count+' adicionada(s), '+dup+' duplicada(s) ignorada(s). '+errors.join(' | '))}
+  try{if(!/\.xml$/i.test(file.name)||file.size>2*1024*1024||!file.size)throw Error('Selecione XML de até 2 MB.');const r=lerV569(await file.text(),file);if(rows.has(r.data.chave_nfe)){dup++;continue}rows.set(r.data.chave_nfe,r);if(r.rodape?.ok&&!r.entrega){aplicarEnderecoRodapeV572(r,EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original)))}count++}catch(e){errors.push(file.name+': '+e.message)}
+ }}finally{for(const r of rows.values())if(r.origemEndereco==='rodape'&&!r.data.cep&&r.rodape?.ok){const c=EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original));if(c){r.data.cep=c;r.cepFonte='Endereço idêntico em XML do lote — confira'}}busy=false;render();aviso(count+' adicionada(s), '+dup+' duplicada(s) ignorada(s). '+errors.join(' | '))}
 }
 async function gerar(){
  if(busy)return;

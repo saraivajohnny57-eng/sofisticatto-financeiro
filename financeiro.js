@@ -7120,8 +7120,11 @@ async function lerXmlEtiqueta(evento){
     };
 
     const cadastroEncontrado=cliente ? clienteEtiquetaJaCadastrado(cliente) : null;
-
-    if(cadastroEncontrado && cadastroPossuiEnderecoLogistico(cadastroEncontrado)){
+    const rodape=EnderecoEntregaV572.deNfe(xml.querySelector('infNFe'));
+    const escolhaEntrega=await EnderecoEntregaV572.escolher(rodape,dadosEnderecoXml);
+    if(escolhaEntrega?.manual){preencherEnderecoEtiquetaComXml({endereco:'',numero:'',complemento:'',bairro:'',cep:'',cidade:'',uf:''});atualizarPreviewEtiqueta();evento.target.value='';return;}
+    if(escolhaEntrega?.dados){preencherEnderecoEtiquetaComXml(escolhaEntrega.dados);}
+    else if(cadastroEncontrado && cadastroPossuiEnderecoLogistico(cadastroEncontrado)){
       const escolha=await abrirEscolhaEnderecoEtiqueta(cadastroEncontrado,dadosEnderecoXml);
 
       if(escolha===null){
@@ -7139,7 +7142,7 @@ async function lerXmlEtiqueta(evento){
     // V94: ao importar o XML, verifica automaticamente se a NF já está no
     // Painel de Coletas. Se não estiver, permite registrar uma coleta externa
     // sem disparar nova solicitação para a transportadora.
-    await verificarERegistrarColetaDoXmlEtiqueta({
+    if(!escolhaEntrega?.dados)await verificarERegistrarColetaDoXmlEtiqueta({
       chave,
       numeroNf,
       cliente,
@@ -7162,7 +7165,7 @@ async function lerXmlEtiqueta(evento){
       const cadastro=clienteEtiquetaJaCadastrado(cliente);
 
       if(!cadastro){
-        setTimeout(()=>abrirModalClienteEtiqueta(cliente),250);
+        if(!escolhaEntrega?.dados)setTimeout(()=>abrirModalClienteEtiqueta(cliente),250);
       }else{
         const atualizacao={};
 
@@ -7288,6 +7291,7 @@ function criarElementoEtiqueta(d,volumeAtual){
 function validarEtiqueta(){
   const d=dadosEtiquetaFormulario();
   if(!d.cliente){alert("Informe o nome do cliente.");return null}
+  if(!d.endereco||!/^\d{5}-?\d{3}$/.test(d.cep||"")){alert("Confira endereço e CEP de entrega antes de imprimir.");return null}
   if(!d.cidade || !d.uf){alert("Informe a cidade e o estado.");return null}
   if(!d.numero_nf){alert("Informe o número da Nota Fiscal.");return null}
   if(d.chave_nfe.length!==44){alert("A chave da NF-e deve ter 44 dígitos.");return null}

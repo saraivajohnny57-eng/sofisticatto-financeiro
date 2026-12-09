@@ -119,7 +119,7 @@ function atualizarVendedoraClienteColeta(){
   botao.textContent=c?.vendedora_id?"Editar vendedora":"Vincular vendedora";
   botao.disabled=!c;
 }
-async function importarXmlAgendamentoColeta(arquivo){
+async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
   if(!arquivo)return;
   if(!/\.xml$/i.test(arquivo.name)||arquivo.size>5*1024*1024)return alert("Selecione um arquivo XML de até 5 MB.");
   try{
@@ -140,6 +140,10 @@ async function importarXmlAgendamentoColeta(arquivo){
     if(atual&&atual!==nf&&!confirm("A NF atual é "+atual+" e o XML é da NF "+nf+". Substituir os dados?"))return;
     const endereco=dest?.getElementsByTagName("enderDest")[0];
     const enderecoXml={coletaCepDestino:get(endereco,"CEP"),coletaEnderecoDestino:get(endereco,"xLgr"),coletaNumeroDestino:get(endereco,"nro"),coletaBairroDestino:get(endereco,"xBairro"),coletaComplementoDestino:get(endereco,"xCpl"),coletaCidadeDestino:[get(endereco,"xMun"),get(endereco,"UF")].filter(Boolean).join("/")};
+    const rodape=EnderecoEntregaV572.deNfe(inf),original=EnderecoEntregaV572.original(endereco);
+    const escolha=enderecoConfirmado?{dados:enderecoConfirmado}:await EnderecoEntregaV572.escolher(rodape,original);
+    if(escolha?.manual)throw Error('Confira o endereço do rodapé manualmente antes de importar a coleta.');
+    if(escolha?.dados){const d=escolha.dados;Object.assign(enderecoXml,{coletaCepDestino:d.cep,coletaEnderecoDestino:d.endereco,coletaNumeroDestino:d.numero,coletaBairroDestino:d.bairro,coletaComplementoDestino:d.complemento,coletaCidadeDestino:[d.cidade,d.uf].filter(Boolean).join('/')});}
     const enderecoSeparadoXml=separarNumeroLogradouroColeta(enderecoXml.coletaEnderecoDestino,enderecoXml.coletaNumeroDestino);
     enderecoXml.coletaEnderecoDestino=enderecoSeparadoXml.logradouro;
     enderecoXml.coletaNumeroDestino=enderecoSeparadoXml.numero;
@@ -159,13 +163,13 @@ async function importarXmlAgendamentoColeta(arquivo){
     const normalizar=(v)=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
     const ids=Object.keys(enderecoXml);
     const divergentes=ids.filter(id=>enderecoXml[id]&&normalizar(enderecoXml[id])!==normalizar(ce(id)?.value));
-    let usarXml=!cliente;
-    if(cliente&&divergentes.length){
+    let usarXml=!!escolha?.dados||!cliente;
+    if(!escolha?.dados&&cliente&&divergentes.length){
       const rotulos={coletaCepDestino:"CEP",coletaEnderecoDestino:"Logradouro",coletaNumeroDestino:"Número",coletaBairroDestino:"Bairro",coletaComplementoDestino:"Complemento",coletaCidadeDestino:"Cidade/UF"};
       const descricao=ids.map(id=>(rotulos[id]||id)+": "+(enderecoXml[id]||"-")).join("\n");
       usarXml=confirm("O endereço da NF-e é diferente do cadastro de "+(nome||"cliente")+".\n\nEndereço do XML:\n"+descricao+"\n\nDeseja usar o endereço do XML SOMENTE nesta coleta?\n\nCancelar mantém o endereço cadastrado. Os demais dados da NF serão importados normalmente.");
     }
-    if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if(val&&ce(id))ce(id).value=val;
+    if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if((val||escolha?.dados)&&ce(id))ce(id).value=val||'';
     if(typeof atualizarPreviaColeta==="function")atualizarPreviaColeta();
     const info=ce("coletaXmlStatus");if(info)info.textContent="NF "+nf+" importada. "+(cliente&&divergentes.length?(usarXml?"Endereço do XML aplicado somente nesta coleta.":"Endereço cadastrado preservado."):"")+" Confira os dados antes de salvar.";
   }catch(e){alert("Não foi possível importar XML: "+e.message)}

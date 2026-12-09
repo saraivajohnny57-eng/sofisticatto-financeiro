@@ -1,0 +1,6 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const env={};new Function('window',fs.readFileSync(path.join(__dirname,'../endereco-entrega-v572.js'),'utf8'))(env);const e=env.EnderecoEntregaV572;
+test('interpreta rodapé C&S e não inclui vendedor nem código interno como rua',()=>{const p=e.parse('ENDERECO DE ENTREGA: RUA EXEMPLO, 972, CENTRO - CAMPO GRANDE/MS COMP0010 Vendedor: 22 - TESTE Pre-venda: 123');assert.equal(p.ok,true);assert.equal(p.dados.endereco,'RUA EXEMPLO');assert.equal(p.dados.numero,'972');assert.equal(p.code,'COMP0010');assert.equal(p.dados.cep,'')});
+test('CEP somente com identidade completa e resultado único',()=>{const d={endereco:'RUA EXEMPLO',numero:'972',bairro:'CENTRO',cidade:'CAMPO GRANDE',uf:'MS'};assert.equal(e.cepCorrespondente(d,[{...d,endereco:'RUA EXEMPLO Nr. 972',numero:'Nr. 972',cep:'79002180'}]),'79002180');assert.equal(e.cepCorrespondente(d,[{...d,numero:'1374',cep:'79002180'}]),'');assert.equal(e.cepCorrespondente(d,[{...d,cep:'79002180'},{...d,cep:'79002000'}]),'')});
+test('ambiguidades não são aplicadas silenciosamente',()=>{assert.equal(e.parse('ENDEREÇO DE ENTREGA: Rua A').ok,false);assert.equal(e.parse('ENDERECO DE ENTREGA: Rua A ENDERECO DE ENTREGA: Rua B').ok,false);assert.equal(e.parse('Vendedor: teste'),null)});
