@@ -619,6 +619,13 @@ SOFISTICATTO COSMÉTICOS</textarea>
                 <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteAutoRodapeV573" type="checkbox" checked style="width:auto"> Usar rodapé automaticamente nas novas XMLs (conflitos ficam pendentes)</label>
                 <button type="button" id="etqLoteRodapesV573" class="btn roxo">Usar endereço do rodapé em todas as notas</button>
                 <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteFinalV573" type="checkbox" style="width:auto"> Mostrar os 2 últimos dígitos do CNPJ (FINAL:XX)</label>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <small>Fonte do FINAL (px)</small>
+                  <button type="button" class="btn roxo" id="etqLoteMenosFinalV574" aria-label="Diminuir fonte do FINAL">A−</button>
+                  <input id="etqLoteFonteFinalV574" aria-label="Tamanho da fonte do FINAL" value="18" readonly style="width:48px;text-align:center;padding:5px">
+                  <button type="button" class="btn roxo" id="etqLoteMaisFinalV574" aria-label="Aumentar fonte do FINAL">A+</button>
+                  <button type="button" class="btn roxo" id="etqLoteResetFinalV574">Padrão 18</button>
+                </div>
                 <small>Identificação de nomes/pedidos por faixa de volumes disponível em cada nota. O final vem do CNPJ do destinatário; CPF não é utilizado.</small>
               </div>
               <p id="etqLoteAvisoV569" role="status" style="font-size:12px;overflow-wrap:anywhere"></p>
@@ -3549,7 +3556,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
 <script src="endereco-entrega-v572.js?v=572"></script>
-<script src="financeiro.js?v=573-identificacoes"></script>
+<script src="financeiro.js?v=574-fonte-final"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>
@@ -4119,7 +4126,7 @@ document.getElementById("toggleMenuSof")?.setAttribute("aria-expanded",String(!d
 <script src="gnre-piloto-v490.js?v=532-pagamento-bb-mg-config-completa"></script>
 <script src="gnre-ufs-operacional.js?v=568-retomada-51309"></script>
 <script src="etiquetas-visualizador-pdf.js?v=569-lote"></script>
-<script src="etiquetas-lote-v569.js?v=573-rodapes-identificacoes"></script>
+<script src="etiquetas-lote-v569.js?v=574-fonte-final"></script>
 <script src="etiquetas-clientes-endereco-fix.js?v=465-sem-numero-duplicado"></script>
 <script src="correios-preview-interno.js?v=3-restaurado"></script>
 <script>

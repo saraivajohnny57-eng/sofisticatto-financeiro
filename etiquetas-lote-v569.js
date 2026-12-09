@@ -18,13 +18,16 @@ function faixaValidaV573(faixas,nome,inicio,fim,total,fonte){
  if(faixas.some(f=>inicio<=f.fim&&fim>=f.inicio))return 'Essa faixa coincide com outra identificação. Remova a faixa anterior para alterar.';
  return '';
 }
-function faixasImpressaoV573(faixas,total,final,mostrar){
+function fonteFinalV574(valor){
+ const n=Number(valor);return Number.isFinite(n)&&n>=10&&n<=18?Math.round(n):18;
+}
+function faixasImpressaoV573(faixas,total,final,mostrar,tamanhoFinal=18){
  const f=mostrar&&/^\d{2}$/.test(final)?'FINAL:'+final:'';
  const result=[];
  for(let i=1;i<=total;i++){
   const item=faixas.find(x=>i>=x.inicio&&i<=x.fim),nome=[f,item?.nome].filter(Boolean).join('\n');
   if(!nome)continue;
-  const fonte=f&&item?'auto':item?.fonte||'auto',prev=result[result.length-1];
+  const fonte=f&&!item?String(fonteFinalV574(tamanhoFinal)):item?.fonte||'auto',prev=result[result.length-1];
   if(prev&&prev.fim===i-1&&prev.nome===nome&&prev.fonte===fonte)prev.fim=i;
   else result.push({nome,fonte,inicio:i,fim:i});
  }
@@ -93,7 +96,7 @@ function campo(label,key,row,wrap,type='text',max=180){
 }
 function dadosLoteV571(row,modelo){
  const d=row.data;
- return {...modelo,...d,cliente:up(d.cliente),endereco:up(d.endereco),bairro:up(d.bairro),cidade:up(d.cidade),uf:up(d.uf),transportadora:up(d.transportadora),cep:formatarCepEtiqueta(d.cep),pedidos_faixas:faixasImpressaoV573(d.pedidos_faixas||[],Number.isInteger(d.quantidade_volumes)?d.quantidade_volumes:1,row.finalCnpj,$('etqLoteFinalV573').checked),ajustes_tamanho:{...modelo.ajustes_tamanho},fontes_lote_v571:{...row.fontes}};
+ return {...modelo,...d,cliente:up(d.cliente),endereco:up(d.endereco),bairro:up(d.bairro),cidade:up(d.cidade),uf:up(d.uf),transportadora:up(d.transportadora),cep:formatarCepEtiqueta(d.cep),pedidos_faixas:faixasImpressaoV573(d.pedidos_faixas||[],Number.isInteger(d.quantidade_volumes)?d.quantidade_volumes:1,row.finalCnpj,$('etqLoteFinalV573').checked,$('etqLoteFonteFinalV574').value),final_cnpj_fonte_v574:$('etqLoteFinalV573').checked&&row.finalCnpj?fonteFinalV574($('etqLoteFonteFinalV574').value):null,ajustes_tamanho:{...modelo.ajustes_tamanho},fontes_lote_v571:{...row.fontes}};
 }
 function destinosFonteV571(rows,row,scope){return scope==='lote'?rows:scope==='transportadora'?rows.filter(r=>up(r.data.transportadora)===up(row.data.transportadora)): [row]}
 const CAMPOS_FONTES_V571=[['transportadora','Transportadora'],['destino','Destinatário'],['endereco','Endereço'],['bairro','Bairro'],['cep','CEP'],['cidade','Cidade / UF'],['nf','Nota fiscal'],['volume','Volume']];
@@ -244,6 +247,12 @@ function init(){
  $('etqLoteLimparV569').onclick=()=>{if(!busy&&(!rows.size||confirm('Limpar o lote atual? Nenhum histórico será excluído.'))){rows.clear();render();aviso('Lote limpo.')}};
  $('etqLoteRodapesV573').onclick=()=>{if(busy||!rows.size)return;if(!confirm('Aplicar o endereço do rodapé a TODAS as notas importadas que tenham essa observação? Endereços revisados anteriormente poderão ser substituídos. Notas sem rodapé permanecem intactas; casos ambíguos ficam pendentes.'))return;const p=aplicarRodapesLoteV573([...rows.values()]);render();aviso(p.aplicados+' endereço(s) aplicado(s) | '+p.semCep+' sem CEP | '+p.ambiguos+' ambíguo(s) | '+p.ignorados+' sem rodapé. Confira as pendências antes de imprimir.')};
  $('etqLoteFinalV573').onchange=()=>{atualizar();aviso($('etqLoteFinalV573').checked?'Final do CNPJ habilitado para todas as etiquetas do lote. Notas sem CNPJ não recebem final.':'Final do CNPJ desabilitado.')};
+ const fonteFinal=$('etqLoteFonteFinalV574');
+ const ajustarFinal=delta=>{fonteFinal.value=String(delta===null?18:Math.min(18,Math.max(10,fonteFinalV574(fonteFinal.value)+delta)));$('etqLoteMenosFinalV574').disabled=Number(fonteFinal.value)<=10;$('etqLoteMaisFinalV574').disabled=Number(fonteFinal.value)>=18;aviso('Fonte FINAL: '+fonteFinal.value+' px para todas as etiquetas do lote. Abra a prévia para conferir.');};
+ $('etqLoteMenosFinalV574').onclick=()=>ajustarFinal(-1);
+ $('etqLoteMaisFinalV574').onclick=()=>ajustarFinal(1);
+ $('etqLoteResetFinalV574').onclick=()=>ajustarFinal(null);
+ $('etqLoteMaisFinalV574').disabled=true;
  $('etqLoteGerarV569').onclick=gerar;render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

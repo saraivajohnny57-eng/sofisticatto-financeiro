@@ -7220,6 +7220,22 @@ function aplicarFontesEtiquetaV571(etiqueta,fontes){
   }
  }
 }
+// V574: FINAL tem tamanho independente da identificação do volume.
+function aplicarFonteFinalV574(tag,pedido,fonteFinal){
+ if(!tag||!Number.isInteger(fonteFinal)||fonteFinal<10||fonteFinal>18)return;
+ const m=String(pedido?.nome||'').match(/^(FINAL:\d{2})(?:\n([\s\S]+))?$/);
+ if(!m)return;
+ tag.style.fontSize=fonteFinal+'px';
+ tag.style.lineHeight='1';
+ if(!m[2])return;
+ // Duas linhas no quadro existente; a segunda usa tamanho compacto para caber.
+ const final=document.createElement('span'),nome=document.createElement('span');
+ final.textContent=m[1];nome.textContent=m[2];
+ final.style.cssText='display:block;white-space:nowrap;line-height:1;font-size:'+fonteFinal+'px';
+ nome.style.cssText='display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.05;font-size:'+Math.min(m[2].length>16?10:m[2].length>10?12:14,pedido.fonte==='auto'?14:Math.max(12,Number(pedido.fonte)||14))+'px';
+ tag.replaceChildren(final,nome);
+}
+
 function criarElementoEtiqueta(d,volumeAtual){
   const etiqueta=document.createElement("div");
   etiqueta.className="etiqueta-papel";
@@ -7252,11 +7268,7 @@ function criarElementoEtiqueta(d,volumeAtual){
   const pedidoTag=etiqueta.querySelector(".etiqueta-pedido-tag");
   const pedidoNomeTag=pedidoTag?.querySelector(".pedido-nome");
   ajustarFontePedidoEtiqueta(pedidoNomeTag,pedidoVolume?.nome || "",pedidoVolume?.fonte || "auto");
-  // V573: duas informações no mesmo quadro, sem ampliar a área nem cobrir a logo.
-  if(pedidoNomeTag&&/^FINAL:\d{2}\n/.test(pedidoVolume?.nome||"")){
-    pedidoNomeTag.style.whiteSpace="pre-line";pedidoNomeTag.style.overflowWrap="anywhere";
-    pedidoNomeTag.style.lineHeight="1.05";pedidoNomeTag.style.fontSize=(pedidoVolume.nome.split("\n")[1].length>16?10:pedidoVolume.nome.split("\n")[1].length>10?12:14)+"px";
-  }
+  aplicarFonteFinalV574(pedidoNomeTag,pedidoVolume,d.final_cnpj_fonte_v574);
 
   const destino=etiqueta.querySelector(".etiqueta-destino");
   const endereco=etiqueta.querySelector(".etiqueta-endereco");
