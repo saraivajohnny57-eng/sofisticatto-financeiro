@@ -7122,6 +7122,7 @@ async function lerXmlEtiqueta(evento){
     const cadastroEncontrado=cliente ? clienteEtiquetaJaCadastrado(cliente) : null;
     const rodape=EnderecoEntregaV572.deNfe(xml.querySelector('infNFe'));
     const escolhaEntrega=await EnderecoEntregaV572.escolher(rodape,dadosEnderecoXml);
+    document.getElementById('etqCep').dataset.entregaNfeV572=escolhaEntrega?.dados||escolhaEntrega?.manual?chave.replace(/\D/g,'').slice(0,44):'';
     if(escolhaEntrega?.manual){preencherEnderecoEtiquetaComXml({endereco:'',numero:'',complemento:'',bairro:'',cep:'',cidade:'',uf:''});atualizarPreviewEtiqueta();evento.target.value='';return;}
     if(escolhaEntrega?.dados){preencherEnderecoEtiquetaComXml(escolhaEntrega.dados);}
     else if(cadastroEncontrado && cadastroPossuiEnderecoLogistico(cadastroEncontrado)){
@@ -7291,7 +7292,7 @@ function criarElementoEtiqueta(d,volumeAtual){
 function validarEtiqueta(){
   const d=dadosEtiquetaFormulario();
   if(!d.cliente){alert("Informe o nome do cliente.");return null}
-  if(!d.endereco||!/^\d{5}-?\d{3}$/.test(d.cep||"")){alert("Confira endereço e CEP de entrega antes de imprimir.");return null}
+  if(document.getElementById("etqCep")?.dataset.entregaNfeV572===d.chave_nfe&&d.chave_nfe&&(!d.endereco||!/^\d{5}-?\d{3}$/.test(d.cep||""))){alert("Confira endereço e CEP de entrega antes de imprimir.");return null}
   if(!d.cidade || !d.uf){alert("Informe a cidade e o estado.");return null}
   if(!d.numero_nf){alert("Informe o número da Nota Fiscal.");return null}
   if(d.chave_nfe.length!==44){alert("A chave da NF-e deve ter 44 dígitos.");return null}

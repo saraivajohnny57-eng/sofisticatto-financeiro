@@ -34,12 +34,12 @@ function lerV569(raw,file){
 function aplicarEnderecoRodapeV572(row,cepSugerido=''){
  const p=row.rodape;if(!p?.ok)return;const a=p.dados;Object.assign(row.data,{endereco:up(window.montarEnderecoEtiquetaSemDuplicarV465(a.endereco,a.numero,a.complemento)),bairro:up(a.bairro),cep:a.cep||cepSugerido||'',cidade:up(a.cidade),uf:up(a.uf)});row.origemEndereco='rodape';row.cepFonte=a.cep?'Rodapé':cepSugerido?'Endereço idêntico em XML do lote — confira':'CEP pendente';
 }
-function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.origemEndereco==='pendente'?['Confirmar endereço de entrega']:[])]}
 function problemasV569(d){
  const e=[];if(!String(d.cliente||'').trim())e.push('Cliente');if(!String(d.endereco||'').trim())e.push('Endereço');if(!String(d.cidade||'').trim()||!UFS.has(up(d.uf)))e.push('Cidade/UF');
  if(!/^\d{8}$/.test(String(d.cep||'').replace(/\D/g,'')))e.push('CEP');
  if(!Number.isInteger(d.quantidade_volumes)||d.quantidade_volumes<1||d.quantidade_volumes>999)e.push('Volumes');return e;
 }
+function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.origemEndereco==='pendente'?['Confirmar endereço de entrega']:[])]}
 function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>pendenciasLinhaV572(x).length).length}}
 function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
 function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
@@ -49,7 +49,8 @@ function status(row){const p=pendenciasLinhaV572(row);row.status.textContent=p.l
 function campo(label,key,row,wrap,type='text',max=180){
  const l=el('label',label),i=el('input');l.style.cssText='display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:#524487';i.type=type;i.value=row.data[key]??'';i.style.cssText='width:100%;box-sizing:border-box';i.maxLength=max;
  if(type==='number'){i.min=1;i.max=999;i.step=1;i.placeholder='Informe'}
- i.oninput=()=>{row.data[key]=type==='number'?(i.value===''?null:Number(i.value)):i.value;status(row);atualizar()};l.append(i);wrap.append(l);
+ if(key==='cep')row.cepInput=i;
+ i.oninput=()=>{const old=row.data[key];row.data[key]=type==='number'?(i.value===''?null:Number(i.value)):i.value;if(row.rodape&&['endereco','bairro','cidade','uf'].includes(key)&&old!==row.data[key]){row.data.cep='';row.cepFonte='Endereço editado — confirme o CEP';if(row.cepInput)row.cepInput.value='';}if(key==='cep'&&row.rodape)row.cepFonte='CEP informado manualmente';status(row);atualizar()};l.append(i);wrap.append(l);
 }
 function dadosLoteV571(row,modelo){
  const d=row.data;
@@ -83,7 +84,7 @@ async function previaV571(initial){
  const row=()=>items[idx];
  function go(i){if(i<0||i>=items.length)return;idx=i;volume=1;address.value=row().data.endereco;draw()}
  note.onchange=()=>go(Number(note.value));
- address.oninput=()=>{row().data.endereco=address.value;draw()};
+ address.oninput=()=>{const r=row();if(r.rodape&&r.data.endereco!==address.value){r.data.cep='';r.cepFonte='Endereço editado — confirme o CEP'}r.data.endereco=address.value;draw()};
  function setFont(n){
   if(n!==null&&(!Number.isInteger(n)||n<7||n>72)){alert.textContent='Informe um tamanho inteiro de 7 a 72 px.';return}
   if(scope.value==='transportadora'&&!up(row().data.transportadora)){alert.textContent='Informe a transportadora antes de aplicar por grupo.';return}
@@ -137,12 +138,19 @@ function render(){
   if(row.difal>0||row.fcp>0){const f=el('small','Conferir GNRE: DIFAL R$ '+row.difal.toFixed(2)+' | FCP R$ '+row.fcp.toFixed(2));f.style.color='#97530c';actions.append(f)}
   if(['PA','MG','SE'].includes(row.ufFiscal))actions.append(btn('Abrir GNRE',async()=>{if(busy)return;try{if(typeof window.gnreAbrirModalEtiquetaV546!=='function')throw Error('Emissor GNRE indisponível.');await window.gnreAbrirModalEtiquetaV546(row.file,d.chave_nfe)}catch(e){aviso(e.message)}}));
   actions.append(btn('Abrir coleta',async()=>{
+   if(row.rodape&&pendenciasLinhaV572(row).length){aviso('Confira o endereço e CEP antes de abrir a coleta.');return}
+   let escolhido=null;
+   if(row.rodape){
+    const base=row.origemEndereco==='rodape'?row.rodape.dados:row.origemEndereco==='destinatario'?row.original:row.origemEndereco==='estruturado'?{endereco:row.entrega.endereco,numero:'',complemento:'',bairro:row.entrega.bairro,cidade:row.entrega.cidade,uf:row.entrega.uf}:null;
+    if(base&&up(window.montarEnderecoEtiquetaSemDuplicarV465(base.endereco,base.numero,base.complemento))===up(d.endereco)){escolhido={...base,cep:d.cep,bairro:d.bairro,cidade:d.cidade,uf:d.uf}}
+    else {aviso('O endereço foi editado manualmente. Abra a coleta pela aba própria e confira logradouro e número separadamente.');return}
+   }
    if(busy||!confirm('Abrir novo agendamento para NF '+d.numero_nf+' a partir do XML original? Substitui o formulário atual. Nada será salvo ou enviado automaticamente. Confira os dados na próxima tela.'))return;
    busy=true;atualizar();
    try{if(typeof importarXmlAgendamentoColeta!=='function'||typeof limparFormularioColeta!=='function')throw Error('Módulo de coleta indisponível.');
     mostrarAbaEmail('coletas');await inicializarModuloColetas();mostrarPainelColeta('nova');limparFormularioColeta();
     for(const id of ['coletaTransportadoraId','coletaModeloId','coletaChaveNfeFiscal','coletaMedidas','coletaNatureza','coletaMercadoria','coletaEmbalagem'])if($(id))$(id).value='';
-    await importarXmlAgendamentoColeta(row.file, row.origemEndereco==='rodape'&&row.rodape?.ok?{...row.rodape.dados,cep:d.cep}:null);
+    await importarXmlAgendamentoColeta(row.file,escolhido);
     if($('coletaChaveNfeFiscal')?.value===d.chave_nfe&&$('coletaNumeroNf')?.value===d.numero_nf&&Number.isInteger(d.quantidade_volumes)&&$('coletaVolumes')){$('coletaVolumes').value=String(d.quantidade_volumes);atualizarPreviaColeta()}
    }catch(e){aviso(e.message)}finally{busy=false;atualizar()}
   }));
