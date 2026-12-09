@@ -1,0 +1,7 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {retomadaAptaV568}=require('../lib/integracoes/gnre-producao-se')._test;
+const id='gnre:producao:PA:d7c3840055ada06524150257e4b70ad7:100102';
+const g={id,uf:'PA',r:'100102',num:'51309',amount:'21.41'},row={chave_idempotencia:id,situacao:'resultado_incerto',numero_guia:null,valor_principal:21.41},a={chave_idempotencia:id,estado:'resultado_incerto',erro_codigo:'TRANSPORTE_INCERTO',recibo_retorno_mascarado:null};
+test('retomada exclusiva da NF 51309 com tentativa original incerta e sem recibo',()=>{assert.equal(retomadaAptaV568(g,[row],a,null,null),true);assert.equal(retomadaAptaV568({...g,id:'outra'},[row],a,null,null),false);assert.equal(retomadaAptaV568({...g,amount:'21.42'},[row],a,null,null),false);assert.equal(retomadaAptaV568(g,[row],{...a,recibo_retorno_mascarado:'****1234'},null,null),false);assert.equal(retomadaAptaV568(g,[{...row,numero_guia:'123'}],a,null,null),false)});
+test('reserva ou guia da retomada bloqueia novo envio; falta do original também',()=>{assert.equal(retomadaAptaV568(g,[row],a,{estado:'reservado'},null),false);assert.equal(retomadaAptaV568(g,[row],a,null,{situacao:'pendente'}),false);assert.equal(retomadaAptaV568(g,[row,row],a,null,null),false);assert.equal(retomadaAptaV568(g,[],null,null,null),false);assert.equal(retomadaAptaV568(g,[row],{...a,estado:'concluido'},null,null),false)});
