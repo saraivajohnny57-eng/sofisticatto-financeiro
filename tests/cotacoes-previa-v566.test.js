@@ -1,0 +1,7 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const s=fs.readFileSync(require('node:path').join(__dirname,'../cotacoes.js'),'utf8');
+const h=new Function(s.slice(s.indexOf('const FRETE_SERVICOS_CORREIOS_V566'),s.indexOf('function freteBaixarBlobV566'))+';return {freteNomeServicoV566,freteTotaisPdfV566}')();
+test('códigos postais conhecidos e desconhecidos, sem alterar outras transportadoras',()=>{assert.equal(h.freteNomeServicoV566({nome:'Correios',protocolo:'Correios 03298'}),'Correios — PAC');assert.equal(h.freteNomeServicoV566({nome:'Correios',protocolo:'Correios 04000'}),'Correios — PAC PC');assert.equal(h.freteNomeServicoV566({nome:'Correios',protocolo:'Correios 04090'}),'Correios — SEDEX PC');assert.equal(h.freteNomeServicoV566({nome:'Rodonaves',protocolo:'03298'}),'Rodonaves');assert.match(h.freteNomeServicoV566({nome:'Correios',protocolo:'99999'}),/não identificado/)});
+test('soma das quinze respostas de exemplo em centavos',()=>{const vals=[34.42,27.39,27.39,51.54,32.85,70.43,25.94,32.85,32.85,27.39,27.39,51.41,51.54,27.39,60.59];assert.equal(h.freteTotaisPdfV566(vals.map(valor=>({respostas:[{valor,tipo:'CIF'}]}))).total,58137)});
+test('soma separada por modalidade e alerta de alternativas',()=>assert.deepEqual(h.freteTotaisPdfV566([{respostas:[{valor:.1,tipo:'CIF'},{valor:.2,tipo:'FOB'},{valor:null,tipo:'CIF'}]}]),{total:30,cif:10,fob:20,outros:0,semValor:1,alternativas:true}));

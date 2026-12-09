@@ -761,6 +761,8 @@ function nomeServicoCorreios(op){
   const retornado=String(op?.servico||'').trim();
   const nomesPadrao={
     '03298':'PAC CONTRATO AG',
+    '04000':'PAC PC CONTRATO AG',
+    '04090':'SEDEX PC CONTRATO AG',
     '03220':'SEDEX CONTRATO AG',
     '03158':'SEDEX 10 CONTRATO AG',
     '03140':'SEDEX 12 CONTRATO AG',
@@ -1584,8 +1586,8 @@ function freteInicializarPeriodoV565(){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));fim.value=p.year+'-'+p.month+'-'+p.day;ini.value=p.year+'-'+p.month+'-01';
 }
-async function baixarHistoricoPeriodoV565(){
- const btn=document.getElementById('freteHistoricoPdfV565');if(btn?.disabled)return;if(btn)btn.disabled=true;
+async function baixarHistoricoPeriodoV565(previa=false){
+ const btn=document.getElementById('freteHistoricoPdfV565'),previewButton=document.getElementById('freteHistoricoVisualizarV566');if(btn?.disabled||previewButton?.disabled)return;if(btn)btn.disabled=true;if(previewButton)previewButton.disabled=true;
  try{
   const periodo=fretePeriodoV565(freteValor('freteHistoricoInicioV565'),freteValor('freteHistoricoFimV565'));
   const rows=[],size=250;let offset=0;
@@ -1596,8 +1598,8 @@ async function baixarHistoricoPeriodoV565(){
    rows.push(...q.data);if(q.data.length<size)break;offset+=size;if(offset>=20000)throw Error('Período muito extenso. Selecione um período menor para evitar um relatório parcial.');
   }
   const h=freteHistoricoDadosV565(rows);if(!h.data.length){alert('Nenhuma cotação autorizada no período selecionado.');return}
-  await gerarPdfCotacoesV565(h.data,{titulo:'FRETES AUTORIZADOS',subtitulo:'Período: '+periodo.label,arquivo:'SOFISTICATTO_FRETES_AUTORIZADOS_'+freteValor('freteHistoricoInicioV565')+'_'+freteValor('freteHistoricoFimV565'),historico:h,criterio:'Data de autorização • valores aprovados, não pagamentos'});
- }catch(e){alert('Não foi possível gerar o histórico: '+String(e.message||e))}finally{if(btn)btn.disabled=false}
+  await gerarPdfCotacoesV565(h.data,{titulo:'FRETES AUTORIZADOS',subtitulo:'Período: '+periodo.label,arquivo:'SOFISTICATTO_FRETES_AUTORIZADOS_'+freteValor('freteHistoricoInicioV565')+'_'+freteValor('freteHistoricoFimV565'),historico:h,previa,criterio:'Data de autorização • valores aprovados, não pagamentos'});
+ }catch(e){alert('Não foi possível gerar o histórico: '+String(e.message||e))}finally{if(btn)btn.disabled=false;if(previewButton)previewButton.disabled=false}
 }
 
 function filtrarCotacoesAndamentoV564(){
@@ -1630,7 +1632,7 @@ function freteResumoDadosV564(c){
 function freteResumoHtmlV564(c){
  const esc=v=>escaparHtmlEmail(String(v??'')),rs=freteResumoDadosV564(c);
  if(!rs.length)return '<p style="color:#777">Nenhuma transportadora registrada.</p>';
- return '<div style="display:grid;gap:6px;margin-top:12px">'+rs.map(r=>'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 10px;border:1px solid '+(r.menor?'#93c9aa':'#e1dcef')+';border-radius:9px;background:'+(r.menor?'#f2fbf5':'#fff')+'"><div style="flex:1;min-width:190px"><strong>'+esc(r.nome)+'</strong> <small>('+esc(r.tipo)+')</small>'+(r.menor?' <small style="color:#17643b;font-weight:700">MENOR FRETE '+esc(r.tipo)+'</small>':'')+'<div style="display:flex;flex-wrap:wrap;gap:5px 15px;font-size:12px;margin-top:4px"><span>Protocolo: <b>'+esc(r.protocolo||'Pendente')+'</b></span><span>Frete: <b>'+esc(r.valor===null?'Pendente':moedaFrete(r.valor))+'</b></span><span>Prazo: <b>'+esc(r.prazo||'Pendente')+'</b></span></div></div>'+(r.autorizada?'<b style="color:#17643b">Autorizada</b>':r.selecionavel?'<button type="button" class="btn verde" data-frete-liberar-v564="'+esc(c.id)+'" data-frete-resposta-v564="'+esc(r.id)+'" style="width:auto">Liberar / coletar</button>':'<small>Aguardando dados</small>')+'</div>').join('')+'</div>';
+ return '<div style="display:grid;gap:6px;margin-top:12px">'+rs.map(r=>'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 10px;border:1px solid '+(r.menor?'#93c9aa':'#e1dcef')+';border-radius:9px;background:'+(r.menor?'#f2fbf5':'#fff')+'"><div style="flex:1;min-width:190px"><strong>'+esc(freteNomeServicoV566(r))+'</strong> <small>('+esc(r.tipo)+')</small>'+(r.menor?' <small style="color:#17643b;font-weight:700">MENOR FRETE '+esc(r.tipo)+'</small>':'')+'<div style="display:flex;flex-wrap:wrap;gap:5px 15px;font-size:12px;margin-top:4px"><span>Protocolo: <b>'+esc(r.protocolo||'Pendente')+'</b></span><span>Frete: <b>'+esc(r.valor===null?'Pendente':moedaFrete(r.valor))+'</b></span><span>Prazo: <b>'+esc(r.prazo||'Pendente')+'</b></span></div></div>'+(r.autorizada?'<b style="color:#17643b">Autorizada</b>':r.selecionavel?'<button type="button" class="btn verde" data-frete-liberar-v564="'+esc(c.id)+'" data-frete-resposta-v564="'+esc(r.id)+'" style="width:auto">Liberar / coletar</button>':'<small>Aguardando dados</small>')+'</div>').join('')+'</div>';
 }
 let freteLiberacaoV564=false;
 async function liberarResumoFreteV564(cotacaoId,respostaId){
@@ -1683,10 +1685,54 @@ function freteWrapV564(ctx,text,width){
  }if(line||!lines.length)lines.push(line);return lines;
 }
 
-async function baixarRelatorioCotacoesV564(){
- const button=document.getElementById('freteBaixarRelatorioV564'),lista=filtrarCotacoesAndamentoV564();
+
+const FRETE_SERVICOS_CORREIOS_V566=Object.freeze({'03298':'PAC','04000':'PAC PC','03220':'SEDEX','04090':'SEDEX PC','03158':'SEDEX 10','03140':'SEDEX 12','03204':'SEDEX Hoje','03662':'SEDEX Hoje','04227':'Mini Envios','03301':'PAC Reverso','03247':'SEDEX Reverso','03310':'PAC — pagamento na entrega','03271':'SEDEX — pagamento na entrega','03328':'PAC — grandes formatos','03212':'SEDEX — grandes formatos','04286':'PAC Locker','04260':'SEDEX Locker'});
+function freteNomeServicoV566(r){
+ const nome=String(r?.nome||'Transportadora não identificada');
+ if(!/\b(?:correios|coreios)\b/i.test(nome))return nome;
+ const protocolo=String(r?.protocolo||'').trim(),match=protocolo.match(/^(?:(?:correios|coreios)\s*[-:]?\s*)?(\d{5})$/i);
+ if(match){const servico=FRETE_SERVICOS_CORREIOS_V566[match[1]];return servico?'Correios — '+servico:'Correios — Serviço '+match[1]+' (não identificado)'}
+ return nome;
+}
+function freteTotaisPdfV566(data){
+ let total=0,cif=0,fob=0,outros=0,semValor=0,alternativas=false;
+ for(const c of data){
+  const rs=c.respostas||[];if(rs.length>1)alternativas=true;
+  for(const r of rs){
+   if(r.valor===null||r.valor===undefined||String(r.valor).trim()===''){semValor++;continue}
+   const v=Math.round(Number(r.valor)*100);if(!Number.isSafeInteger(v)||v<0){semValor++;continue}
+   total+=v;if(r.tipo==='CIF')cif+=v;else if(r.tipo==='FOB')fob+=v;else outros+=v;
+  }
+ }
+ return {total,cif,fob,outros,semValor,alternativas};
+}
+function freteBaixarBlobV566(blob,nome){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+let freteModalPdfV566=null;
+function freteAbrirPdfV566(blob,nome){
+ if(freteModalPdfV566)freteModalPdfV566.close();
+ const url=URL.createObjectURL(blob),dialog=document.createElement('dialog'),panel=document.createElement('section'),bar=document.createElement('header'),title=document.createElement('strong'),frame=document.createElement('iframe');
+ dialog.style.cssText='border:0;padding:0;border-radius:14px;width:min(1120px,96vw);max-width:96vw;height:92vh;max-height:94vh;margin:auto;overflow:hidden;box-shadow:0 18px 60px #0006;background:white;color:#34235b';
+ dialog.setAttribute('aria-label','Visualização do relatório de cotações');
+ panel.style.cssText='width:100%;height:100%;display:flex;flex-direction:column;min-height:0';
+ bar.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px;background:#f6f3fc';
+ title.textContent=nome;title.style.cssText='flex:1;min-width:160px;overflow-wrap:anywhere;font:600 14px Arial';
+ frame.title='Prévia do relatório PDF';frame.style.cssText='border:0;flex:1;min-height:0;width:100%;background:#eee';
+ const btn=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='border:0;border-radius:8px;padding:10px 14px;background:#55489c;color:white;font:600 13px Arial;cursor:pointer';b.onclick=fn;return b};
+ const print=btn('Imprimir',()=>{try{if(!frame.contentWindow)throw Error('Visualizador indisponível');frame.contentWindow.focus();frame.contentWindow.print()}catch(e){alert('Use o botão de impressão do visualizador de PDF ou baixe o arquivo para imprimir.')}});print.disabled=true;
+ const download=btn('Baixar PDF',()=>freteBaixarBlobV566(blob,nome)),close=btn('Fechar',()=>dialog.close());
+ frame.onload=()=>{print.disabled=false};
+ dialog.addEventListener('close',()=>{frame.src='about:blank';dialog.remove();URL.revokeObjectURL(url);if(freteModalPdfV566===dialog)freteModalPdfV566=null},{once:true});
+ dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()});
+ bar.append(title,print,download,close);panel.append(bar,frame);dialog.append(panel);document.body.appendChild(dialog);
+ try{dialog.showModal();freteModalPdfV566=dialog;frame.src=url}catch(e){dialog.remove();URL.revokeObjectURL(url);throw e}
+}
+
+async function baixarRelatorioCotacoesV564(previa=false){
+ const button=document.getElementById('freteBaixarRelatorioV564'),previewButton=document.getElementById('freteVisualizarRelatorioV566'),lista=filtrarCotacoesAndamentoV564();
  if(!lista.length){alert('Nenhuma cotação corresponde aos filtros atuais.');return}
- if(button?.disabled)return;if(button)button.disabled=true;
+ if(button?.disabled||previewButton?.disabled)return;if(button)button.disabled=true;if(previewButton)previewButton.disabled=true;
  try{
   const mode=freteValor('freteRelatorioModoV565')||'todos',scope=freteValor('freteRelatorioEscopoV565')||'marcadas';
   const ids=scope==='todas'?new Set():freteTransFiltroV565;
@@ -1694,10 +1740,11 @@ async function baixarRelatorioCotacoesV564(){
   if(!data.length){alert('Nenhuma resposta atende aos critérios do relatório.');return}
   const names={todos:'Todas as respostas',menor:'Menor valor por cotação e modalidade (empates incluídos)',prazo:'Menor prazo por cotação, modalidade e unidade comparável (empates incluídos)',ordenar_valor:'Ordenado por valor',ordenar_prazo:'Ordenado por tipo de prazo e duração'};
   const criterio=(ids.size?'Somente transportadoras marcadas':'Todas as transportadoras das cotações filtradas')+' • '+(names[mode]||names.todos)+(mode==='prazo'?' • úteis, corridos, horas e não especificados separados; prazos ambíguos omitidos':'');
-  await gerarPdfCotacoesV565(data,{criterio});
- }catch(e){alert('Não foi possível gerar o relatório: '+String(e.message||e))}finally{if(button)button.disabled=false}
+  await gerarPdfCotacoesV565(data,{criterio,previa});
+ }catch(e){alert('Não foi possível gerar o relatório: '+String(e.message||e))}finally{if(button)button.disabled=false;if(previewButton)previewButton.disabled=false}
 }
 async function gerarPdfCotacoesV565(data,op={}){
+  const totais=freteTotaisPdfV566(data);
   const logo=await new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src='/assets/sofisticatto-logo.jpeg'});
   const W=1240,H=1754,M=65,MAX=H-100,inner=W-2*M,purple='#534599',ink='#23213c',muted='#655e76';
   let canvas,ctx,y,pages=[],page=0;const date=new Date().toLocaleString('pt-BR');
@@ -1707,10 +1754,11 @@ async function gerarPdfCotacoesV565(data,op={}){
   function next(){finish();page++;canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.fillStyle=purple;ctx.fillRect(M,48,inner,9);
    if(logo){const scale=Math.min(250/logo.naturalWidth,100/logo.naturalHeight);ctx.drawImage(logo,M,75,logo.naturalWidth*scale,logo.naturalHeight*scale)}else{font(30,true);txt('SOFISTICATTO',M,120,purple)}
    ctx.textAlign='right';font(38,true);txt(op.titulo||'RELATÓRIO DE COTAÇÕES',W-M,106,purple);font(22);txt(op.subtitulo||('Em andamento  |  '+date),W-M,145,muted);ctx.textAlign='left';ctx.fillStyle='#f3effb';ctx.fillRect(M,181,inner,52);font(23,true);txt(data.length+' cotação(ões)  •  '+data.reduce((n,c)=>n+c.respostas.length,0)+' resposta(s) / modalidade(s)',M+16,214,purple);y=257;
+   if(!op.historico){ctx.fillStyle='#f3effb';ctx.fillRect(M,y,inner,98);font(29,true);txt('TOTAL DOS FRETES EXIBIDOS: '+moedaFrete(totais.total/100),M+16,y+37,purple);font(21);txt('CIF: '+moedaFrete(totais.cif/100)+'   |   FOB: '+moedaFrete(totais.fob/100)+(totais.outros?'   |   Outros: '+moedaFrete(totais.outros/100):''),M+16,y+75,muted);y+=114;font(20);const nota=(totais.alternativas?'Soma das opções exibidas, inclusive alternativas do mesmo pedido; não é valor a pagar.':'Soma dos valores exibidos; não representa fretes pagos.')+(totais.semValor?' '+totais.semValor+' resposta(s) sem valor excluída(s).':'');const ls=freteWrapV564(ctx,nota,inner);ls.forEach((l,i)=>txt(l,M,y+21+i*25,muted));y+=ls.length*25+12;}
    if(op.criterio){font(20);const lines=freteWrapV564(ctx,op.criterio,inner);lines.forEach((l,i)=>txt(l,M,y+22+i*25,muted));y+=lines.length*25+16}
   }
   function header(c,cont=false){font(27,true);const lines=freteWrapV564(ctx,'Cotação '+String(c.numero??'—')+' — '+String(c.cliente||'Cliente não informado')+(cont?' (continuação)':''),inner-30);const height=lines.length*34+60;if(y+height+95>MAX)next();ctx.fillStyle='#f0edf8';ctx.fillRect(M,y,inner,height);ctx.fillStyle=purple;ctx.fillRect(M,y,7,height);font(27,true);lines.forEach((l,i)=>txt(l,M+18,y+32+i*34,purple));font(20);txt([c.destino,c.status].filter(Boolean).join('  •  '),M+18,y+height-16,muted);y+=height+8}
-  function row(c,r){font(25,true);const name=freteWrapV564(ctx,r.nome+' ('+r.tipo+')',inner-35);font(23);const vals=freteWrapV564(ctx,'PROTOCOLO: '+(r.protocolo||'Pendente')+'  |  VALOR FRETE: '+(r.valor===null?(op.historico?'Não confirmado':'Pendente'):moedaFrete(r.valor))+'  |  PRAZO: '+(r.prazo||'Pendente'),inner-35);const height=33+name.length*32+vals.length*30;
+  function row(c,r){font(25,true);const name=freteWrapV564(ctx,freteNomeServicoV566(r)+' ('+r.tipo+')',inner-35);font(23);const vals=freteWrapV564(ctx,(/\b(?:correios|coreios)\b/i.test(r.nome)&&/^(?:(?:correios|coreios)\s*[-:]?\s*)?\d{5}$/i.test(r.protocolo||'')?'CÓDIGO DO SERVIÇO: ':'PROTOCOLO: ')+(r.protocolo||'Pendente')+'  |  VALOR FRETE: '+(r.valor===null?(op.historico?'Não confirmado':'Pendente'):moedaFrete(r.valor))+'  |  PRAZO: '+(r.prazo||'Pendente'),inner-35);const height=33+name.length*32+vals.length*30;
    if(y+height>MAX){next();header(c,true)}
    ctx.fillStyle=r.menor?'#f2fbf5':'#fff';ctx.fillRect(M,y,inner,height);ctx.strokeStyle='#dcd8e7';ctx.lineWidth=1.5;ctx.strokeRect(M,y,inner,height);font(25,true);name.forEach((l,i)=>txt(l,M+16,y+32+i*32,r.menor?'#17643b':ink));font(23);vals.forEach((l,i)=>txt(l,M+16,y+32+name.length*32+i*30,ink));y+=height+7;
   }
@@ -1725,7 +1773,7 @@ async function gerarPdfCotacoesV565(data,op={}){
    if(y+120>MAX)next();font(28,true);txt('DETALHAMENTO DAS COTAÇÕES LIBERADAS',M,y+30,purple);y+=53;
   }
   next();if(op.historico)resumoHistorico(op.historico);for(const c of data){header(c);if(c.respostas.length)for(const r of c.respostas)row(c,r);else{font(23);txt('Nenhuma resposta registrada.',M+15,y+29,muted);y+=52}y+=22}finish();
-  const blob=new Blob(fretePdfBytesV564(pages),{type:'application/pdf'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(op.arquivo||('SOFISTICATTO_RELATORIO_COTACOES_'+new Date().toISOString().slice(0,10)))+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  const blob=new Blob(fretePdfBytesV564(pages),{type:'application/pdf'}),nome=(op.arquivo||('SOFISTICATTO_RELATORIO_COTACOES_'+new Date().toISOString().slice(0,10)))+'.pdf';if(op.previa)freteAbrirPdfV566(blob,nome);else freteBaixarBlobV566(blob,nome);
 }
 
 function montarCotacoesAndamento(){

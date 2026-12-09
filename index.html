@@ -1287,7 +1287,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <h2>Cotações em andamento</h2>
               <p>Continue trabalhando em outras cotações enquanto aguarda o retorno das transportadoras.</p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="freteBaixarRelatorioV564" class="btn roxo" type="button" onclick="baixarRelatorioCotacoesV564()">Baixar relatório de cotações</button><button class="buscar" onclick="carregarCotacoesAndamento()">Atualizar</button></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="freteVisualizarRelatorioV566" class="btn roxo" type="button" onclick="baixarRelatorioCotacoesV564(true)">Visualizar relatório</button><button id="freteBaixarRelatorioV564" class="btn roxo" type="button" onclick="baixarRelatorioCotacoesV564()">Baixar relatório de cotações</button><button class="buscar" onclick="carregarCotacoesAndamento()">Atualizar</button></div>
           </div>
 
           <div class="frete-filtros-andamento">
@@ -1337,7 +1337,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
               <label>Data inicial<input id="freteHistoricoInicioV565" type="date"></label>
               <label>Data final<input id="freteHistoricoFimV565" type="date"></label>
-              <button id="freteHistoricoPdfV565" type="button" class="btn roxo" onclick="baixarHistoricoPeriodoV565()">Baixar relatório por período</button>
+              <button id="freteHistoricoVisualizarV566" class="btn roxo" type="button" onclick="baixarHistoricoPeriodoV565(true)">Visualizar relatório por período</button><button id="freteHistoricoPdfV565" type="button" class="btn roxo" onclick="baixarHistoricoPeriodoV565()">Baixar relatório por período</button>
             </div>
           </section>
           <div class="busca-clientes-box">
@@ -3552,7 +3552,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="clientes.js?v=13.5-endereco"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="transportadoras.js?v=245-cobertura-unica-cache"></script>
-<script src="cotacoes.js?v=565-filtros-historico"></script>
+<script src="cotacoes.js?v=566-previa-totais-servicos"></script>
 <script src="whatsapp.js?v=11"></script>
 <script src="dashboard.js?v=11"></script>
 <script src="notificacoes.js?v=11"></script>
