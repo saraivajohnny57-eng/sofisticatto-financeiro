@@ -5757,7 +5757,7 @@ function atualizarValoresAjustesEtiqueta(){
   }
 }
 
-function aplicarAjustesTamanhoEtiqueta(etiqueta){
+function aplicarAjustesTamanhoEtiqueta(etiqueta,ajustes=etqAjustesTamanho){
   if(!etiqueta) return;
 
   const campos=[
@@ -5778,14 +5778,14 @@ function aplicarAjustesTamanhoEtiqueta(etiqueta){
     // Usa sempre o tamanho padrão fixo como base.
     // Isso impede que o ajuste seja somado novamente toda vez que
     // qualquer outro botão atualizar a prévia.
-    const ajuste=Number(etqAjustesTamanho[campo] || 0);
+    const ajuste=Number(ajustes[campo] || 0);
     elemento.style.fontSize=`${Math.max(7,tamanhoPadrao+ajuste)}px`;
   });
 
   const logo=etiqueta.querySelector(".etiqueta-logo");
   if(logo){
     const base=264;
-    const largura=Math.max(120,base+Number(etqAjustesTamanho.logo || 0));
+    const largura=Math.max(120,base+Number(ajustes.logo || 0));
     logo.style.width=`${largura}px`;
     logo.style.maxWidth=`${largura}px`;
     logo.style.height="117px";
@@ -5795,7 +5795,7 @@ function aplicarAjustesTamanhoEtiqueta(etiqueta){
 
   const qr=etiqueta.querySelector(".etiqueta-qr");
   if(qr){
-    const tamanho=Math.max(45,83+Number(etqAjustesTamanho.qr || 0));
+    const tamanho=Math.max(45,83+Number(ajustes.qr || 0));
     qr.style.width=`${tamanho}px`;
     qr.style.height=`${tamanho}px`;
     const imagem=qr.querySelector("canvas,img");
@@ -5808,8 +5808,8 @@ function aplicarAjustesTamanhoEtiqueta(etiqueta){
   const barcode=etiqueta.querySelector(".etiqueta-barcode");
   if(barcode){
     const larguraBase=454;
-    const largura=Math.max(250,Math.min(490,larguraBase+Number(etqAjustesTamanho.barcodeLargura || 0)));
-    const altura=Math.max(16,34+Number(etqAjustesTamanho.barcodeAltura || 0));
+    const largura=Math.max(250,Math.min(490,larguraBase+Number(ajustes.barcodeLargura || 0)));
+    const altura=Math.max(16,34+Number(ajustes.barcodeAltura || 0));
 
     barcode.style.width=`${largura}px`;
     barcode.style.height=`${altura}px`;
@@ -5957,12 +5957,12 @@ function tamanhoFonteTransportadora(texto,duasLinhas){
   return "2.5mm";
 }
 
-function fonteTransportadoraEscolhida(texto,duasLinhas){
+function fonteTransportadoraEscolhida(texto,duasLinhas,fonte){
   const seletor=document.getElementById("etqTransportadoraFonte");
-  const valor=seletor?.value || "auto";
+  const valor=fonte??seletor?.value??"auto";
 
   if(valor!=="auto"){
-    return valor.endsWith("px") ? valor : `${valor}px`;
+    const n=parseFloat(valor);if(Number.isFinite(n))return `${Math.max(12,Math.min(72,n))}px`;
   }
 
   return tamanhoFonteTransportadora(texto,duasLinhas);
@@ -6411,29 +6411,39 @@ async function confirmarEscolhaEnderecoEtiqueta(substituirCadastro){
 // V465 — remove duplicação de número já incorporado ao xLgr na NF-e.
 // Conserva outros números existentes (ex.: N701 = edifício) e não altera a NF.
 function normalizarNumeroEtiquetaV465(valor){
-  const bruto=String(valor??'').trim();
-  if(!bruto)return '';
-  const uniforme=bruto.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .toUpperCase().replace(/\s+/g,' ').trim();
-  if(/^(?:S\s*\/\s*N|SN|SEM\s+NUMERO|NAO\s+INFORMADO)$/.test(uniforme))return 'S/N';
-  return bruto.replace(/^(?:NRO?\.?|N[º°]\.?|N\.?|NO\.?|NUMERO\.?|NÚMERO\.?)\s*[:#.-]?\s*(?=\d)/i,'').trim();
+ let s=String(valor??'').trim().replace(/\s+/g,' ');
+ const prefix=/^(?:NRO|NR|NÚMERO|NUMERO|N[º°]|NO|N)\.?\s*[:#.-]?\s*(?=\d|(?:S\s*\/?\s*N|SEM\s+NUMERO)\b|(?:NR|NRO)\b)/i;
+ for(let i=0;i<8&&prefix.test(s);i++)s=s.replace(prefix,'').trim();
+ if(/^(?:S\s*\/?\s*N|SEM\s+N[ÚU]MERO|N[AÃ]O\s+INFORMADO)$/i.test(s))return 'S/N';
+ return s;
 }
 function montarEnderecoEtiquetaSemDuplicarV465(logradouro,numero,complemento){
-  let rua=String(logradouro??'').trim().replace(/\s+/g,' ');
-  const nr=normalizarNumeroEtiquetaV465(numero);
-  // Apenas números explicitamente indicados como número de imóvel no fim do
-  // logradouro; "RUA 04" é nome da via, e não implica imóvel número 04.
-  const declarado=rua.match(/(?:^|[\s,])(?:N\s*[º°.]?|NR\.?|NRO\.?|NUMERO|NÚMERO)\s*[:#.-]?\s*(\d+[A-Z]?)\s*$/i)
-    ||rua.match(/,\s*(\d+[A-Z]?)\s*$/i);
-  if(nr && nr!=='S/N' && !declarado)rua+=', Nr. '+nr;
-  if(nr==='S/N'&&!/(?:^|\W)S\s*\/\s*N(?:\W|$)/i.test(rua))rua+=', S/N';
-  const comp=String(complemento??'').trim().replace(/\s+/g,' ');
-  if(comp){
-    const norm=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-      .toUpperCase().replace(/\s+/g,' ').trim();
-    if(!norm(rua).includes(norm(comp)))rua+=' - '+comp;
-  }
-  return rua;
+ let rua=String(logradouro??'').trim().replace(/\s+/g,' '),nr=normalizarNumeroEtiquetaV465(numero),comp=String(complemento??'').trim().replace(/\s+/g,' ');
+ if(!rua)return '';
+ // Only explicit house-number markers or comma-delimited numbers. Do not
+ // treat street names such as RUA 04 or RUA 14 DE JULHO as house numbers.
+ const marker='(?:NRO|NR|NÚMERO|NUMERO|N[º°]|NO|N)\\.?\\s*[:#.-]?\\s*';
+ const sn='(?:S\\s*\\/?\\s*N|SEM\\s+N[ÚU]MERO)';
+ const tailSn=new RegExp('(?:[,;\\s-]+)(?:'+marker+')*'+sn+'\\s*$','i');
+ const explicit=new RegExp('(?:^|[\\s,;])(?:'+marker+')+(\\d+(?:\\.\\d{3})*(?:[-/]\\d+)?[A-Z]?)\\s*$','i');
+ const bare=/,\s*(\d+(?:\.\d{3})*(?:[-/]\d+)?[A-Z]?)\s*$/i;
+ const numeric=v=>/^\d+(?:\.\d{3})*(?:[-/]\d+)?[A-Z]?$/i.test(v||'');
+ let hadSn=false;
+ // Strip only redundant no-number suffixes; retain one if no actual number exists.
+ for(let i=0;i<12&&tailSn.test(rua);i++){hadSn=true;rua=rua.replace(tailSn,'').trim().replace(/[,;]+$/,'').trim()}
+ const declared=rua.match(explicit)||rua.match(bare);
+ if(declared){
+  // Preserve the actual number written in the address, including thousands separator.
+  // If the XML explicitly gives a different number, keep both visible for review.
+  const same=(x,y)=>x.replace(/\./g,'').toUpperCase()===y.replace(/\./g,'').toUpperCase();
+  if(nr&&nr!=='S/N'&&!same(nr,declared[1]))rua+=', Nr. '+nr;
+ }else if(nr&&nr!=='S/N')rua+=', Nr. '+nr;
+ else if(nr==='S/N'||hadSn)rua+=', S/N';
+ const cn=normalizarNumeroEtiquetaV465(comp);
+ const norm=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[.,;]+/g,' ').replace(/\s+/g,' ').trim();
+ // Compare a whole complement, not a substring (e.g. AP 1 vs AP 10).
+ if(comp&&cn!=='S/N'&&!(numeric(cn)&&[nr,declared?.[1]].some(v=>v&&norm(v)===norm(cn)))&&!(' '+norm(rua)+' ').includes(' '+norm(comp)+' '))rua+=' - '+comp;
+ return rua;
 }
 window.montarEnderecoEtiquetaSemDuplicarV465=montarEnderecoEtiquetaSemDuplicarV465;
 
@@ -7192,6 +7202,20 @@ async function lerXmlEtiqueta(evento){
   }
 }
 
+// Fontes absolutas em px, específicas da nota. O mesmo renderer é usado no PDF.
+function aplicarFontesEtiquetaV571(etiqueta,fontes){
+ if(!fontes||typeof fontes!=='object')return;
+ for(const campo of ['destino','endereco','bairro','cep','cidade','nf','volume','transportadora']){
+  const n=Number(fontes[campo]);if(!Number.isFinite(n)||n<7||n>72)continue;
+  const el=etiqueta.querySelector('.etiqueta-'+campo);if(!el)continue;
+  el.style.fontSize=n+'px';
+  if(campo==='transportadora'){
+   // The vertical canvas needs enough cross-axis space for a 72px font.
+   const largura=Math.max(el.classList.contains('duas-linhas')?84:68,n*(el.classList.contains('duas-linhas')?2:1)+6);
+   el.style.width=largura+'px';
+  }
+ }
+}
 function criarElementoEtiqueta(d,volumeAtual){
   const etiqueta=document.createElement("div");
   etiqueta.className="etiqueta-papel";
@@ -7236,7 +7260,7 @@ function criarElementoEtiqueta(d,volumeAtual){
   cidade.style.fontSize=(cidadeUf.length>24 ? "5.8mm" : cidadeUf.length>18 ? "6.2mm" : "6.8mm");
 
   const transportadora=etiqueta.querySelector(".etiqueta-transportadora");
-  transportadora.style.fontSize=fonteTransportadoraEscolhida(d.transportadora,d.transportadora_duas_linhas);
+  transportadora.style.fontSize=fonteTransportadoraEscolhida(d.transportadora,d.transportadora_duas_linhas,d.transportadora_fonte);
 
   if(d.transportadora_duas_linhas && d.transportadora){
     const linhas=quebrarTransportadoraEmDuasLinhas(d.transportadora);
@@ -7251,12 +7275,13 @@ function criarElementoEtiqueta(d,volumeAtual){
 
   montarQrEtiqueta(etiqueta.querySelector(".etiqueta-qr"));
   montarBarcodeEtiqueta(etiqueta.querySelector(".etiqueta-barcode"),d.chave_nfe);
-  aplicarAjustesTamanhoEtiqueta(etiqueta);
+  aplicarAjustesTamanhoEtiqueta(etiqueta,d.ajustes_tamanho||etqAjustesTamanho);
   ajustarLinhasVisiveisEtiqueta(etiqueta,d);
   // V464: mesmos deslocamentos/giro usados na prévia e na impressão/PDF.
   window.sofAjustarLayoutEtiqueta?.(etiqueta);
   // Arte gráfica compartilhada pela prévia, impressão térmica e PDF.
   window.sofAplicarArteEtiquetaV465?.(etiqueta);
+  aplicarFontesEtiquetaV571(etiqueta,d.fontes_lote_v571);
   return etiqueta;
 }
 
