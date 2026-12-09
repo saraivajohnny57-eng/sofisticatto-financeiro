@@ -1,0 +1,7 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const s=fs.readFileSync(require('node:path').join(__dirname,'../etiquetas-lote-v569.js'),'utf8');
+const h=new Function("const up=x=>String(x||'').trim().toUpperCase();"+s.slice(s.indexOf('const UFS='),s.indexOf('function enderecoV569('))+s.slice(s.indexOf('function problemasV569('),s.indexOf('function el('))+';return {somaVolumesV569,somaPesoV569,chaveValidaV569,planoV569}')();
+test('volumes somam blocos e rejeitam ausência, zero e excesso',()=>{assert.equal(h.somaVolumesV569(['3','2','5']),10);for(const x of [[],['3',''],['0'],['1000']])assert.equal(h.somaVolumesV569(x),null);assert.equal(h.somaPesoV569(['1.234','2.345']),3.579)});
+test('valida dígito verificador da NF-e',()=>{assert.equal(h.chaveValidaV569('52261205451985000195550010000513091000136865'),true);assert.equal(h.chaveValidaV569('52261205451985000195550010000513091000136866'),false)});
+test('seis notas geram dezenove páginas, sem contar desmarcadas',()=>{const b={cliente:'A',endereco:'Rua A',cep:'74550-470',cidade:'GOIANIA',uf:'GO'};assert.deepEqual(h.planoV569([3,2,5,4,2,3].map(n=>({selected:true,data:{...b,quantidade_volumes:n}}))),{notas:6,total:19,pendentes:0});assert.deepEqual(h.planoV569([{selected:true,data:{...b,quantidade_volumes:null}},{selected:false,data:{...b,quantidade_volumes:20}}]),{notas:1,total:0,pendentes:1})});

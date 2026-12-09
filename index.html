@@ -611,6 +611,21 @@ SOFISTICATTO COSMÉTICOS</textarea>
         <div>
           <div class="card">
             <h2>Etiquetas de Entrega</h2>
+            <details id="etqLoteV569" style="margin:12px 0;border:1px solid #d9cfea;border-radius:12px;background:#faf8ff;padding:14px">
+              <summary style="cursor:pointer;font-weight:700;color:#55489c;font-size:16px">Etiquetas em lote — importar várias XMLs</summary>
+              <p style="font-size:13px;margin:8px 0">Até 50 NF-e por lote. Os dados vêm do XML e não alteram o cadastro. Confira endereço e volumes antes de imprimir. Modelo térmico 150 × 100 mm; não emite postagem dos Correios.</p>
+              <div id="etqLoteDropV569" style="border:2px dashed #c4b6e8;border-radius:10px;padding:12px"><label>Selecionar ou arrastar arquivos XML<input id="etqLoteArquivosV569" type="file" multiple accept=".xml,text/xml,application/xml"></label></div>
+              <p id="etqLoteAvisoV569" role="status" style="font-size:12px;overflow-wrap:anywhere"></p>
+              <strong id="etqLoteTotaisV569" style="display:block;color:#55489c;margin:8px 0"></strong>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+                <label style="display:flex;gap:6px;align-items:center"><input id="etqLoteTodasV569" type="checkbox" style="width:auto"> Selecionar todas</label>
+                <label>Ordenar <select id="etqLoteOrdemV569"><option value="importacao">Ordem de importação</option><option value="transportadora">Transportadora / NF</option></select></label>
+                <button type="button" class="btn vermelho" id="etqLoteLimparV569">Limpar lote</button>
+              </div>
+              <div id="etqLoteListaV569" style="display:grid;gap:10px;max-height:55vh;overflow:auto"></div>
+              <button type="button" class="btn azul" id="etqLoteGerarV569" style="margin-top:10px;width:100%">Visualizar / imprimir etiquetas selecionadas</button>
+              <small style="display:block;margin-top:8px;color:#655e76">Até 500 etiquetas por PDF. O lote fica na memória até limpar ou atualizar a página. GNRE e coletas são abertas individualmente, sem transmissão automática.</small>
+            </details>
             <p style="margin:6px 0 18px;color:#7d73bd;">Modelo 150 × 100 mm para impressora térmica. A logo e o QR Code do Instagram são fixos.</p>
 
             <div class="etiqueta-form-grid">
@@ -4096,7 +4111,8 @@ document.getElementById("toggleMenuSof")?.setAttribute("aria-expanded",String(!d
 <script src="gnre-etiqueta-v418.js?v=547-pa-mg-se"></script>
 <script src="gnre-piloto-v490.js?v=532-pagamento-bb-mg-config-completa"></script>
 <script src="gnre-ufs-operacional.js?v=568-retomada-51309"></script>
-<script src="etiquetas-visualizador-pdf.js?v=volume-1linha-20261110"></script>
+<script src="etiquetas-visualizador-pdf.js?v=569-lote"></script>
+<script src="etiquetas-lote-v569.js?v=569"></script>
 <script src="etiquetas-clientes-endereco-fix.js?v=465-sem-numero-duplicado"></script>
 <script src="correios-preview-interno.js?v=3-restaurado"></script>
 <script>

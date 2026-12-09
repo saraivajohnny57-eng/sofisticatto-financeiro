@@ -6,20 +6,26 @@ function close(){
   if(currentModal){currentModal.remove();currentModal=null;}
   if(currentUrl){URL.revokeObjectURL(currentUrl);currentUrl=null;}
 }
-async function pdfEtiquetas(progress){
-  const d=validarEtiqueta();
-  if(!d)return null;
+async function pdfEtiquetas(progress,lote=null,ativo=()=>true){
+  const dados=lote||[validarEtiqueta()];
+  if(!dados[0])return null;
+  if(lote&&(!Array.isArray(lote)||!lote.length||lote.some(d=>!d.cliente||!d.cidade||!d.uf||!/^\d{44}$/.test(d.chave_nfe)||!Number.isInteger(d.quantidade_volumes)||d.quantidade_volumes<1||d.quantidade_volumes>999)))throw Error("Lote inválido.");
+  const total=dados.reduce((s,d)=>s+d.quantidade_volumes,0);
+  if(lote&&total>500)throw Error("Selecione até 500 etiquetas por PDF.");
+  let pagina=0;
   await carregarBibliotecasEtiqueta();
   const container=document.getElementById("etiquetasImpressao");
   if(!container)throw Error("Área de impressão não encontrada");
   container.innerHTML="";
   container.style.display="block";
   const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:[150,100],compress:true});
-  const cache=new Map();
   try{
+    for(const d of dados){
+    const cache=new Map();
     // Somente as faixas de pedido distintas exigem uma imagem base.
     // O número do volume é desenhado como texto vetorial em cada página.
     for(let i=1;i<=d.quantidade_volumes;i++){
+      if(!ativo())return null;
       const pedido=typeof pedidoParaVolumeEtiqueta==="function" ? pedidoParaVolumeEtiqueta(i,d.pedidos_faixas) : null;
       const chave=JSON.stringify([pedido?.nome||"",pedido?.fonte||""]);
       let base=cache.get(chave);
@@ -44,7 +50,7 @@ async function pdfEtiquetas(progress){
         cache.set(chave,base);
         el.remove();
       }
-      if(i>1)pdf.addPage([150,100],"landscape");
+      if(pagina>0)pdf.addPage([150,100],"landscape");
       pdf.addImage(base.image,"JPEG",0,0,150,100,undefined,"FAST");
       pdf.setTextColor(0,0,0);
       pdf.setFont("helvetica",base.bold?"bold":"normal");
@@ -62,17 +68,20 @@ async function pdfEtiquetas(progress){
       pdf.setFontSize(fonteAjustada);
       const alturaTexto=fonteAjustada*0.3528;
       pdf.text(label,tx,base.y+Math.min(base.h*0.79,alturaTexto*1.12),{align:alinhamento});
-      if(progress)progress(i,d.quantidade_volumes);
-      if(i%20===0)await new Promise(resolve=>setTimeout(resolve,0));
+      pagina++;
+      if(progress)progress(pagina,total);
+      if(pagina%20===0)await new Promise(resolve=>setTimeout(resolve,0));
     }
-    const nome="ETIQUETAS_"+String(d.cliente||"CLIENTE").replace(/[^a-z0-9]+/gi,"_")+"_NF_"+String(d.numero_nf||"").replace(/[^0-9A-Za-z-]/g,"")+".pdf";
+    }
+    const d=dados[0];
+    const nome=lote?"ETIQUETAS_LOTE_"+dados.length+"_NFs_"+total+"_VOLUMES.pdf":"ETIQUETAS_"+String(d.cliente||"CLIENTE").replace(/[^a-z0-9]+/gi,"_")+"_NF_"+String(d.numero_nf||"").replace(/[^0-9A-Za-z-]/g,"")+".pdf";
     return {blob:pdf.output("blob"),nome};
   }finally{
     container.innerHTML="";
     container.style.display="none";
   }
 }
-window.imprimirEtiquetas=async function(){
+async function abrirVisualizador(lote=null){
   if(busy)return;
   if(currentModal)close();
   busy=true;
@@ -111,7 +120,7 @@ window.imprimirEtiquetas=async function(){
   header.append(title,print,download,fechar);
   panel.append(header,iframe);modal.appendChild(panel);document.body.appendChild(modal);
   try{
-    const result=await pdfEtiquetas((i,total)=>{if(modal.isConnected)title.textContent="Preparando etiquetas "+i+"/"+total+"...";});
+    const result=await pdfEtiquetas((i,total)=>{if(modal.isConnected)title.textContent="Preparando etiquetas "+i+"/"+total+"...";},lote,()=>modal.isConnected);
     if(!result){close();return;}
     if(!modal.isConnected)return;
     nome=result.nome;
@@ -123,5 +132,7 @@ window.imprimirEtiquetas=async function(){
     console.error("Erro na prévia das etiquetas",err);
     if(modal.isConnected)title.textContent="Erro ao gerar etiquetas: "+(err.message||err);
   }finally{busy=false;}
-};
+}
+window.imprimirEtiquetas=()=>abrirVisualizador();
+window.visualizarLoteEtiquetasV569=dados=>abrirVisualizador(dados);
 })();

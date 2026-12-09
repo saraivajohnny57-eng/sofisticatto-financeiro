@@ -1,0 +1,103 @@
+/* V569 — Etiquetas de entrega em lote; dados somente na memória. */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id),MAX_NOTAS=50,MAX_PAGINAS=500;
+const rows=new Map();let busy=false;
+const child=(n,t)=>Array.from(n?.children||[]).find(x=>x.localName===t);
+const text=(n,t)=>child(n,t)?.textContent?.trim()||'';
+const all=(n,t)=>Array.from(n?.getElementsByTagName('*')||[]).filter(x=>x.localName===t);
+const up=x=>String(x||'').trim().toUpperCase();
+const UFS=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+function somaVolumesV569(values){
+ if(!values.length||values.some(x=>!/^\d+$/.test(String(x))||!Number.isSafeInteger(Number(x))||Number(x)<1))return null;
+ const v=values.reduce((a,b)=>a+Number(b),0);return v<=999?v:null;
+}
+function somaPesoV569(values){if(!values.length||values.some(x=>!/^\d+(?:\.\d+)?$/.test(x)||!Number.isFinite(Number(x))))return null;return Math.round(values.reduce((a,b)=>a+Number(b),0)*1000)/1000}
+function chaveValidaV569(k){if(!/^\d{44}$/.test(k))return false;let s=0,w=2;for(let i=42;i>=0;i--){s+=Number(k[i])*w;w=w===9?2:w+1}const r=11-s%11;return Number(k[43])===(r>=10?0:r)}
+function enderecoV569(n){return {endereco:up([enderecoSemNumeroDuplicadoEtiqueta(text(n,'xLgr'),text(n,'nro')),text(n,'xCpl')].filter(Boolean).join(' - ')),bairro:up(text(n,'xBairro')),cep:text(n,'CEP').replace(/\D/g,''),cidade:up(text(n,'xMun')),uf:up(text(n,'UF'))}}
+function lerV569(raw,file){
+ if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('XML com declaração insegura.');
+ const xml=new DOMParser().parseFromString(raw,'application/xml'),inf=all(xml,'infNFe'),prot=all(xml,'infProt');
+ if(all(xml,'parsererror').length||inf.length!==1||prot.length!==1)throw Error('Use XML de uma NF-e autorizada, com protocolo.');
+ const n=inf[0],p=prot[0],ide=child(n,'ide'),dest=child(n,'dest'),transp=child(n,'transp'),key=String(n.getAttribute('Id')||'').replace(/^NFe/,'');
+ const numero=text(ide,'nNF');
+ if(!chaveValidaV569(key)||text(p,'chNFe')!==key||!['100','150'].includes(text(p,'cStat'))||text(ide,'tpAmb')!=='1'||text(p,'tpAmb')!=='1'||text(ide,'mod')!=='55'||!/^\d{1,9}$/.test(numero)||key.slice(25,34)!==numero.padStart(9,'0'))throw Error('Chave, número, modelo ou protocolo de produção divergentes.');
+ const vol=Array.from(transp?.children||[]).filter(x=>x.localName==='vol'),end=enderecoV569(child(dest,'enderDest')),entrega=child(n,'entrega'),tr=text(child(transp,'transporta'),'xNome'),total=child(child(n,'total'),'ICMSTot');
+ return {file,selected:true,data:{cliente:up(text(dest,'xNome')),...end,numero_nf:numero,chave_nfe:key,transportadora:up(tr.split(/\s+/)[0]),quantidade_volumes:somaVolumesV569(vol.map(x=>text(x,'qVol'))),pedidos_faixas:[]},peso:somaPesoV569(vol.map(x=>text(x,'pesoB'))),tr,entrega:entrega?enderecoV569(entrega):null,ufFiscal:end.uf,difal:Number(text(total,'vICMSUFDest')||0),fcp:Number(text(total,'vFCPUFDest')||0)};
+}
+function problemasV569(d){
+ const e=[];if(!String(d.cliente||'').trim())e.push('Cliente');if(!String(d.endereco||'').trim())e.push('Endereço');if(!String(d.cidade||'').trim()||!UFS.has(up(d.uf)))e.push('Cidade/UF');
+ if(!/^\d{8}$/.test(String(d.cep||'').replace(/\D/g,'')))e.push('CEP');
+ if(!Number.isInteger(d.quantidade_volumes)||d.quantidade_volumes<1||d.quantidade_volumes>999)e.push('Volumes');return e;
+}
+function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>problemasV569(x.data).length).length}}
+function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
+function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
+function aviso(t){$('etqLoteAvisoV569').textContent=t}
+function atualizar(){const p=planoV569([...rows.values()]);$('etqLoteTotaisV569').textContent=rows.size+' NF-e importada(s) | '+p.notas+' selecionada(s) | '+p.total+' etiquetas | '+p.pendentes+' pendente(s)';$('etqLoteGerarV569').disabled=busy||!p.notas||!!p.pendentes||p.total>MAX_PAGINAS;$('etqLoteTodasV569').checked=rows.size>0&&p.notas===rows.size;$('etqLoteTodasV569').indeterminate=p.notas>0&&p.notas<rows.size}
+function status(row){const p=problemasV569(row.data);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
+function campo(label,key,row,wrap,type='text',max=180){
+ const l=el('label',label),i=el('input');l.style.cssText='display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:#524487';i.type=type;i.value=row.data[key]??'';i.style.cssText='width:100%;box-sizing:border-box';i.maxLength=max;
+ if(type==='number'){i.min=1;i.max=999;i.step=1;i.placeholder='Informe'}
+ i.oninput=()=>{row.data[key]=type==='number'?(i.value===''?null:Number(i.value)):i.value;status(row);atualizar()};l.append(i);wrap.append(l);
+}
+function ordem(items){return $('etqLoteOrdemV569').value==='transportadora'?[...items].sort((a,b)=>a.data.transportadora.localeCompare(b.data.transportadora,'pt-BR')||Number(a.data.numero_nf)-Number(b.data.numero_nf)):items}
+function render(){
+ const host=$('etqLoteListaV569');host.replaceChildren();
+ for(const row of ordem([...rows.values()])){
+  const d=row.data,card=el('article');card.style.cssText='border:1px solid #ddd5ee;border-radius:10px;padding:12px;background:#fff;display:grid;gap:8px';
+  const head=el('div');head.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+  const ck=el('input');ck.type='checkbox';ck.checked=row.selected;ck.style.width='auto';ck.onchange=()=>{row.selected=ck.checked;atualizar()};
+  const label=el('label');label.style.cssText='display:flex;align-items:center;gap:8px;flex:1;min-width:170px;font-weight:700';label.append(ck,document.createTextNode('NF '+d.numero_nf+' — '+d.cliente));row.status=el('small');status(row);head.append(label,row.status,btn('Remover',()=>{if(!busy){rows.delete(d.chave_nfe);render()}}));
+  const cols=el('div');cols.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px';
+  campo('Transportadora','transportadora',row,cols);campo('Volumes','quantidade_volumes',row,cols,'number');
+  const info=el('small','Destino: '+d.cidade+'/'+d.uf+' | Peso bruto XML: '+(row.peso===null?'não informado':row.peso.toLocaleString('pt-BR')+' kg')+(row.tr?' | '+row.tr:''));info.style.color='#655e76';
+  const addr=el('small','Endereço: '+d.endereco+' — '+d.bairro+' — '+d.cep);addr.style.overflowWrap='anywhere';
+  const details=el('details'),summary=el('summary','Editar cliente e endereço');summary.style.cssText='cursor:pointer;color:#55489c;font-weight:600';details.append(summary);
+  const fields=el('div');fields.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px';
+  for(const [l,k,m] of [['Cliente','cliente',160],['Endereço','endereco',180],['Bairro','bairro',80],['CEP','cep',9],['Cidade','cidade',80],['UF','uf',2]])campo(l,k,row,fields,'text',m);details.append(fields);
+  if(row.entrega){details.open=true;details.append(el('p','A NF-e contém endereço de entrega separado. Confira qual utilizar.'),btn('Usar endereço de entrega do XML',()=>{if(!busy){Object.assign(d,row.entrega);render()}}))}
+  const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center';
+  if(row.difal>0||row.fcp>0){const f=el('small','Conferir GNRE: DIFAL R$ '+row.difal.toFixed(2)+' | FCP R$ '+row.fcp.toFixed(2));f.style.color='#97530c';actions.append(f)}
+  if(['PA','MG','SE'].includes(row.ufFiscal))actions.append(btn('Abrir GNRE',async()=>{if(busy)return;try{if(typeof window.gnreAbrirModalEtiquetaV546!=='function')throw Error('Emissor GNRE indisponível.');await window.gnreAbrirModalEtiquetaV546(row.file,d.chave_nfe)}catch(e){aviso(e.message)}}));
+  actions.append(btn('Abrir coleta',async()=>{
+   if(busy||!confirm('Abrir novo agendamento para NF '+d.numero_nf+' a partir do XML original? Substitui o formulário atual. Nada será salvo ou enviado automaticamente. Confira os dados na próxima tela.'))return;
+   busy=true;atualizar();
+   try{if(typeof importarXmlAgendamentoColeta!=='function'||typeof limparFormularioColeta!=='function')throw Error('Módulo de coleta indisponível.');
+    mostrarAbaEmail('coletas');await inicializarModuloColetas();mostrarPainelColeta('nova');limparFormularioColeta();
+    for(const id of ['coletaTransportadoraId','coletaModeloId','coletaChaveNfeFiscal','coletaMedidas','coletaNatureza','coletaMercadoria','coletaEmbalagem'])if($(id))$(id).value='';
+    await importarXmlAgendamentoColeta(row.file);
+    if($('coletaChaveNfeFiscal')?.value===d.chave_nfe&&$('coletaNumeroNf')?.value===d.numero_nf&&Number.isInteger(d.quantidade_volumes)&&$('coletaVolumes')){$('coletaVolumes').value=String(d.quantidade_volumes);atualizarPreviaColeta()}
+   }catch(e){aviso(e.message)}finally{busy=false;atualizar()}
+  }));
+  card.append(head,cols,info,addr,details,actions);host.append(card);
+ }
+ atualizar();
+}
+async function importar(files){
+ if(busy)return;busy=true;atualizar();const errors=[];let count=0,dup=0;
+ try{for(const file of Array.from(files||[])){
+  if(rows.size>=MAX_NOTAS){errors.push('Limite de 50 NF-e atingido.');break}
+  try{if(!/\.xml$/i.test(file.name)||file.size>2*1024*1024||!file.size)throw Error('Selecione XML de até 2 MB.');const r=lerV569(await file.text(),file);if(rows.has(r.data.chave_nfe)){dup++;continue}rows.set(r.data.chave_nfe,r);count++}catch(e){errors.push(file.name+': '+e.message)}
+ }}finally{busy=false;render();aviso(count+' adicionada(s), '+dup+' duplicada(s) ignorada(s). '+errors.join(' | '))}
+}
+async function gerar(){
+ if(busy)return;
+ const items=ordem([...rows.values()].filter(x=>x.selected)),p=planoV569(items);
+ if(!p.notas||p.pendentes||p.total>MAX_PAGINAS)return aviso('Confira pendências e selecione até 500 etiquetas.');
+ if(typeof window.visualizarLoteEtiquetasV569!=='function')return aviso('Atualize a página para carregar o visualizador.');
+ if(!confirm('Gerar '+p.total+' etiquetas de entrega para '+p.notas+' NF-e? Confira os endereços e volumes de todas as notas selecionadas. Não cria postagem, coleta nem GNRE.'))return;
+ const modelo=dadosEtiquetaFormulario(),data=items.map(r=>({...modelo,...r.data,cliente:up(r.data.cliente),endereco:up(r.data.endereco),bairro:up(r.data.bairro),cidade:up(r.data.cidade),uf:up(r.data.uf),transportadora:up(r.data.transportadora),cep:formatarCepEtiqueta(r.data.cep),pedidos_faixas:[],ajustes_tamanho:{...modelo.ajustes_tamanho}}));
+ busy=true;atualizar();try{await window.visualizarLoteEtiquetasV569(data)}catch(e){aviso(e.message)}finally{busy=false;atualizar()}
+}
+function init(){
+ if(!$('etqLoteV569'))return;
+ $('etqLoteArquivosV569').onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value='';importar(files)};
+ for(const t of ['dragenter','dragover','dragleave','drop'])$('etqLoteDropV569').addEventListener(t,e=>{e.preventDefault();if(t==='drop')importar(e.dataTransfer?.files)});
+ $('etqLoteTodasV569').onchange=e=>{for(const r of rows.values())r.selected=e.target.checked;render()};
+ $('etqLoteOrdemV569').onchange=render;
+ $('etqLoteLimparV569').onclick=()=>{if(!busy&&(!rows.size||confirm('Limpar o lote atual? Nenhum histórico será excluído.'))){rows.clear();render();aviso('Lote limpo.')}};
+ $('etqLoteGerarV569').onclick=gerar;render();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
