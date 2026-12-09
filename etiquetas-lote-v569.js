@@ -8,6 +8,45 @@ const text=(n,t)=>child(n,t)?.textContent?.trim()||'';
 const all=(n,t)=>Array.from(n?.getElementsByTagName('*')||[]).filter(x=>x.localName===t);
 const up=x=>String(x||'').replace(/&amp;/gi,'&').trim().toUpperCase();
 const UFS=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+
+// V573: final do CNPJ do destinatário, não do emitente nem do CPF.
+function finalCnpjV573(cnpj){const d=String(cnpj||'').replace(/[.\-\/\s]/g,'');return /^\d{14}$/.test(d)?d.slice(-2):''}
+function faixaValidaV573(faixas,nome,inicio,fim,total,fonte){
+ if(!nome.trim()||nome.length>50)return 'Informe um nome de até 50 caracteres.';
+ if(!Number.isInteger(inicio)||!Number.isInteger(fim)||!Number.isInteger(total)||inicio<1||fim<inicio||fim>total)return 'Informe uma faixa dentro dos volumes da nota.';
+ if(fonte!=='auto'&&(!Number.isInteger(Number(fonte))||Number(fonte)<12||Number(fonte)>72))return 'Fonte de 12 a 72 px, ou automática.';
+ if(faixas.some(f=>inicio<=f.fim&&fim>=f.inicio))return 'Essa faixa coincide com outra identificação. Remova a faixa anterior para alterar.';
+ return '';
+}
+function faixasImpressaoV573(faixas,total,final,mostrar){
+ const f=mostrar&&/^\d{2}$/.test(final)?'FINAL:'+final:'';
+ const result=[];
+ for(let i=1;i<=total;i++){
+  const item=faixas.find(x=>i>=x.inicio&&i<=x.fim),nome=[f,item?.nome].filter(Boolean).join('\n');
+  if(!nome)continue;
+  const fonte=f&&item?'auto':item?.fonte||'auto',prev=result[result.length-1];
+  if(prev&&prev.fim===i-1&&prev.nome===nome&&prev.fonte===fonte)prev.fim=i;
+  else result.push({nome,fonte,inicio:i,fim:i});
+ }
+ return result;
+}
+function aplicarRodapesLoteV573(items){
+ const originais=items.map(r=>r.original).filter(Boolean);let aplicados=0,ambiguos=0,semCep=0,ignorados=0;
+ for(const r of items){
+  if(!r.rodape){ignorados++;continue}
+  if(!r.rodape.ok){r.origemEndereco='pendente';ambiguos++;continue}
+  const a=r.rodape.dados,c=EnderecoEntregaV572.cepCorrespondente(a,originais);
+  // Preserve a confirmed CEP only if the current complete address matches the footer.
+  const same=r.origemEndereco==='rodape'&&up(r.data.endereco)===up(window.montarEnderecoEtiquetaSemDuplicarV465(a.endereco,a.numero,a.complemento))&&up(r.data.bairro)===up(a.bairro)&&up(r.data.cidade)===up(a.cidade)&&up(r.data.uf)===up(a.uf);
+  const prev= same&&/^\d{8}$/.test(String(r.data.cep||'').replace(/\D/g,''))?r.data.cep:'';
+  const fonte=r.cepFonte;
+  aplicarEnderecoRodapeV572(r,c||prev);
+  if(!a.cep&&!c&&prev)r.cepFonte=fonte||'CEP conferido anteriormente';
+  aplicados++;if(!r.data.cep)semCep++;
+ }
+ return {aplicados,ambiguos,semCep,ignorados};
+}
+
 function somaVolumesV569(values){
  if(!values.length||values.some(x=>!/^\d+$/.test(String(x))||!Number.isSafeInteger(Number(x))||Number(x)<1))return null;
  const v=values.reduce((a,b)=>a+Number(b),0);return v<=999?v:null;
@@ -29,7 +68,7 @@ function lerV569(raw,file){
  if(!chaveValidaV569(key)||text(p,'chNFe')!==key||!['100','150'].includes(text(p,'cStat'))||text(ide,'tpAmb')!=='1'||text(p,'tpAmb')!=='1'||text(ide,'mod')!=='55'||!/^\d{1,9}$/.test(numero)||key.slice(25,34)!==numero.padStart(9,'0'))throw Error('Chave, número, modelo ou protocolo de produção divergentes.');
  const vol=Array.from(transp?.children||[]).filter(x=>x.localName==='vol'),end=enderecoV569(child(dest,'enderDest')),entrega=child(n,'entrega'),tr=text(child(transp,'transporta'),'xNome'),total=child(child(n,'total'),'ICMSTot');
  const original=EnderecoEntregaV572.original(child(dest,'enderDest')),rodape=EnderecoEntregaV572.deNfe(n);
- return {file,selected:true,original,originalLabel:end,rodape,origemEndereco:rodape?'pendente':'destinatario',data:{cliente:up(text(dest,'xNome')),...end,numero_nf:numero,chave_nfe:key,transportadora:up(tr.split(/\s+/)[0]),quantidade_volumes:somaVolumesV569(vol.map(x=>text(x,'qVol'))),pedidos_faixas:[]},peso:somaPesoV569(vol.map(x=>text(x,'pesoB'))),tr,entrega:entrega?enderecoV569(entrega):null,ufFiscal:end.uf,difal:Number(text(total,'vICMSUFDest')||0),fcp:Number(text(total,'vFCPUFDest')||0)};
+ return {file,selected:true,finalCnpj:finalCnpjV573(text(dest,'CNPJ')),original,originalLabel:end,rodape,origemEndereco:rodape?'pendente':'destinatario',data:{cliente:up(text(dest,'xNome')),...end,numero_nf:numero,chave_nfe:key,transportadora:up(tr.split(/\s+/)[0]),quantidade_volumes:somaVolumesV569(vol.map(x=>text(x,'qVol'))),pedidos_faixas:[]},peso:somaPesoV569(vol.map(x=>text(x,'pesoB'))),tr,entrega:entrega?enderecoV569(entrega):null,ufFiscal:end.uf,difal:Number(text(total,'vICMSUFDest')||0),fcp:Number(text(total,'vFCPUFDest')||0)};
 }
 function aplicarEnderecoRodapeV572(row,cepSugerido=''){
  const p=row.rodape;if(!p?.ok)return;const a=p.dados;Object.assign(row.data,{endereco:up(window.montarEnderecoEtiquetaSemDuplicarV465(a.endereco,a.numero,a.complemento)),bairro:up(a.bairro),cep:a.cep||cepSugerido||'',cidade:up(a.cidade),uf:up(a.uf)});row.origemEndereco='rodape';row.cepFonte=a.cep?'Rodapé':cepSugerido?'Endereço idêntico em XML do lote — confira':'CEP pendente';
@@ -39,7 +78,7 @@ function problemasV569(d){
  if(!/^\d{8}$/.test(String(d.cep||'').replace(/\D/g,'')))e.push('CEP');
  if(!Number.isInteger(d.quantidade_volumes)||d.quantidade_volumes<1||d.quantidade_volumes>999)e.push('Volumes');return e;
 }
-function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.origemEndereco==='pendente'?['Confirmar endereço de entrega']:[])]}
+function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.origemEndereco==='pendente'?['Confirmar endereço de entrega']:[]),...((row.data.pedidos_faixas||[]).some(f=>f.fim>row.data.quantidade_volumes)?['Revisar faixa de volumes']:[])]}
 function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>pendenciasLinhaV572(x).length).length}}
 function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
 function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
@@ -54,7 +93,7 @@ function campo(label,key,row,wrap,type='text',max=180){
 }
 function dadosLoteV571(row,modelo){
  const d=row.data;
- return {...modelo,...d,cliente:up(d.cliente),endereco:up(d.endereco),bairro:up(d.bairro),cidade:up(d.cidade),uf:up(d.uf),transportadora:up(d.transportadora),cep:formatarCepEtiqueta(d.cep),pedidos_faixas:[],ajustes_tamanho:{...modelo.ajustes_tamanho},fontes_lote_v571:{...row.fontes}};
+ return {...modelo,...d,cliente:up(d.cliente),endereco:up(d.endereco),bairro:up(d.bairro),cidade:up(d.cidade),uf:up(d.uf),transportadora:up(d.transportadora),cep:formatarCepEtiqueta(d.cep),pedidos_faixas:faixasImpressaoV573(d.pedidos_faixas||[],Number.isInteger(d.quantidade_volumes)?d.quantidade_volumes:1,row.finalCnpj,$('etqLoteFinalV573').checked),ajustes_tamanho:{...modelo.ajustes_tamanho},fontes_lote_v571:{...row.fontes}};
 }
 function destinosFonteV571(rows,row,scope){return scope==='lote'?rows:scope==='transportadora'?rows.filter(r=>up(r.data.transportadora)===up(row.data.transportadora)): [row]}
 const CAMPOS_FONTES_V571=[['transportadora','Transportadora'],['destino','Destinatário'],['endereco','Endereço'],['bairro','Bairro'],['cep','CEP'],['cidade','Cidade / UF'],['nf','Nota fiscal'],['volume','Volume']];
@@ -117,6 +156,24 @@ async function previaV571(initial){
  try{await carregarBibliotecasEtiqueta();modelo=dadosEtiquetaFormulario();document.body.append(modal);modal.showModal();address.value=row().data.endereco;draw()}catch(e){previaAberta=false;modal.remove();aviso('Não foi possível abrir a prévia: '+e.message)}
 }
 function ordem(items){return $('etqLoteOrdemV569').value==='transportadora'?[...items].sort((a,b)=>a.data.transportadora.localeCompare(b.data.transportadora,'pt-BR')||Number(a.data.numero_nf)-Number(b.data.numero_nf)):items}
+
+function editorFaixasV573(row){
+ const d=row.data,details=el('details'),summary=el('summary','Identificar volumes'+(d.pedidos_faixas.length?' ('+d.pedidos_faixas.length+')':''));
+ summary.style.cssText='cursor:pointer;color:#55489c;font-weight:600';details.append(summary);
+ const wrap=el('div');wrap.style.cssText='display:grid;gap:6px;padding:8px 0';
+ const nome=el('input');nome.placeholder='Ex.: DENISE, IVO, PEDIDO 123';nome.maxLength=50;
+ const inicio=el('input'),fim=el('input'),fonte=el('input');
+ for(const [i,v] of [[inicio,1],[fim,d.quantidade_volumes||1]]){i.type='number';i.min='1';i.max=String(d.quantidade_volumes||1);i.step='1';i.value=String(v)}
+ fonte.type='number';fonte.min='12';fonte.max='72';fonte.step='1';fonte.placeholder='Auto';
+ const fields=el('div');fields.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px';
+ for(const [t,i] of [['Nome / pedido',nome],['Fonte (px, vazio = auto)',fonte],['Do volume',inicio],['Até o volume',fim]]){const l=el('label',t);l.style.cssText='font-size:12px;display:grid;gap:2px;min-width:0';i.style.cssText='width:100%;box-sizing:border-box';l.append(i);fields.append(l)}
+ const status=el('small');status.style.color='#97530c';status.setAttribute('role','status');
+ const list=el('div');list.style.cssText='display:grid;gap:4px';
+ function refresh(){list.replaceChildren();for(const f of d.pedidos_faixas){const line=el('div');line.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap';line.append(el('small',f.nome+' | VOL '+f.inicio+'–'+f.fim+' | '+(f.fonte==='auto'?'Auto':f.fonte+'px')),btn('Excluir',()=>{if(busy)return;d.pedidos_faixas=d.pedidos_faixas.filter(x=>x!==f);refresh();atualizar()}));list.append(line)}summary.textContent='Identificar volumes'+(d.pedidos_faixas.length?' ('+d.pedidos_faixas.length+')':'');const p=pendenciasLinhaV572(row);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
+ wrap.append(fields,btn('Adicionar identificação',()=>{if(busy)return;const n=up(nome.value),a=Number(inicio.value),b=Number(fim.value),f=fonte.value||'auto';const erro=faixaValidaV573(d.pedidos_faixas,n,a,b,d.quantidade_volumes,f);if(erro){status.textContent=erro;return}d.pedidos_faixas.push({nome:n,inicio:a,fim:b,fonte:f});nome.value='';status.textContent='Identificação adicionada. Confira a prévia.';refresh();atualizar()}),status,list);
+ details.append(wrap);refresh();return details;
+}
+
 function render(){
  const host=$('etqLoteListaV569');host.replaceChildren();
  for(const row of ordem([...rows.values()])){
@@ -154,7 +211,8 @@ function render(){
     if($('coletaChaveNfeFiscal')?.value===d.chave_nfe&&$('coletaNumeroNf')?.value===d.numero_nf&&Number.isInteger(d.quantidade_volumes)&&$('coletaVolumes')){$('coletaVolumes').value=String(d.quantidade_volumes);atualizarPreviaColeta()}
    }catch(e){aviso(e.message)}finally{busy=false;atualizar()}
   }));
-  card.append(head,cols,info,addr,details,actions);host.append(card);
+  const finalInfo=el('small',row.finalCnpj?'CNPJ do destinatário — FINAL:'+row.finalCnpj:'Sem CNPJ do destinatário — final não será impresso');finalInfo.style.color='#55489c';
+  card.append(head,cols,info,addr,finalInfo,details,editorFaixasV573(row),actions);host.append(card);
  }
  atualizar();
 }
@@ -162,7 +220,7 @@ async function importar(files){
  if(busy)return;busy=true;atualizar();const errors=[];let count=0,dup=0;
  try{for(const file of Array.from(files||[])){
   if(rows.size>=MAX_NOTAS){errors.push('Limite de 50 NF-e atingido.');break}
-  try{if(!/\.xml$/i.test(file.name)||file.size>2*1024*1024||!file.size)throw Error('Selecione XML de até 2 MB.');const r=lerV569(await file.text(),file);if(rows.has(r.data.chave_nfe)){dup++;continue}rows.set(r.data.chave_nfe,r);if(r.rodape?.ok&&!r.entrega){aplicarEnderecoRodapeV572(r,EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original)))}count++}catch(e){errors.push(file.name+': '+e.message)}
+  try{if(!/\.xml$/i.test(file.name)||file.size>2*1024*1024||!file.size)throw Error('Selecione XML de até 2 MB.');const r=lerV569(await file.text(),file);if(rows.has(r.data.chave_nfe)){dup++;continue}rows.set(r.data.chave_nfe,r);if($('etqLoteAutoRodapeV573').checked&&r.rodape?.ok&&!r.entrega){aplicarEnderecoRodapeV572(r,EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original)))}count++}catch(e){errors.push(file.name+': '+e.message)}
  }}finally{for(const r of rows.values())if(r.origemEndereco==='rodape'&&!r.data.cep&&r.rodape?.ok){const c=EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original));if(c){r.data.cep=c;r.cepFonte='Endereço idêntico em XML do lote — confira'}}busy=false;render();aviso(count+' adicionada(s), '+dup+' duplicada(s) ignorada(s). '+errors.join(' | '))}
 }
 async function gerar(){
@@ -184,6 +242,8 @@ function init(){
  $('etqLoteTodasV569').onchange=e=>{for(const r of rows.values())r.selected=e.target.checked;render()};
  $('etqLoteOrdemV569').onchange=render;
  $('etqLoteLimparV569').onclick=()=>{if(!busy&&(!rows.size||confirm('Limpar o lote atual? Nenhum histórico será excluído.'))){rows.clear();render();aviso('Lote limpo.')}};
+ $('etqLoteRodapesV573').onclick=()=>{if(busy||!rows.size)return;if(!confirm('Aplicar o endereço do rodapé a TODAS as notas importadas que tenham essa observação? Endereços revisados anteriormente poderão ser substituídos. Notas sem rodapé permanecem intactas; casos ambíguos ficam pendentes.'))return;const p=aplicarRodapesLoteV573([...rows.values()]);render();aviso(p.aplicados+' endereço(s) aplicado(s) | '+p.semCep+' sem CEP | '+p.ambiguos+' ambíguo(s) | '+p.ignorados+' sem rodapé. Confira as pendências antes de imprimir.')};
+ $('etqLoteFinalV573').onchange=()=>{atualizar();aviso($('etqLoteFinalV573').checked?'Final do CNPJ habilitado para todas as etiquetas do lote. Notas sem CNPJ não recebem final.':'Final do CNPJ desabilitado.')};
  $('etqLoteGerarV569').onclick=gerar;render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

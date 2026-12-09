@@ -7252,6 +7252,11 @@ function criarElementoEtiqueta(d,volumeAtual){
   const pedidoTag=etiqueta.querySelector(".etiqueta-pedido-tag");
   const pedidoNomeTag=pedidoTag?.querySelector(".pedido-nome");
   ajustarFontePedidoEtiqueta(pedidoNomeTag,pedidoVolume?.nome || "",pedidoVolume?.fonte || "auto");
+  // V573: duas informações no mesmo quadro, sem ampliar a área nem cobrir a logo.
+  if(pedidoNomeTag&&/^FINAL:\d{2}\n/.test(pedidoVolume?.nome||"")){
+    pedidoNomeTag.style.whiteSpace="pre-line";pedidoNomeTag.style.overflowWrap="anywhere";
+    pedidoNomeTag.style.lineHeight="1.05";pedidoNomeTag.style.fontSize=(pedidoVolume.nome.split("\n")[1].length>16?10:pedidoVolume.nome.split("\n")[1].length>10?12:14)+"px";
+  }
 
   const destino=etiqueta.querySelector(".etiqueta-destino");
   const endereco=etiqueta.querySelector(".etiqueta-endereco");

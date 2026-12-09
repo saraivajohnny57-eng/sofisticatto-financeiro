@@ -615,6 +615,12 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <summary style="cursor:pointer;font-weight:700;color:#55489c;font-size:16px">Etiquetas em lote — importar várias XMLs</summary>
               <p style="font-size:13px;margin:8px 0">Até 50 NF-e por lote. Os dados vêm do XML e não alteram o cadastro. Confira endereço e volumes antes de imprimir. Modelo térmico 150 × 100 mm; não emite postagem dos Correios.</p>
               <div id="etqLoteDropV569" style="border:2px dashed #c4b6e8;border-radius:10px;padding:12px"><label>Selecionar ou arrastar arquivos XML<input id="etqLoteArquivosV569" type="file" multiple accept=".xml,text/xml,application/xml"></label></div>
+              <div style="display:grid;gap:7px;margin:10px 0;padding:9px;border:1px solid #d9cfea;border-radius:8px">
+                <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteAutoRodapeV573" type="checkbox" checked style="width:auto"> Usar rodapé automaticamente nas novas XMLs (conflitos ficam pendentes)</label>
+                <button type="button" id="etqLoteRodapesV573" class="btn roxo">Usar endereço do rodapé em todas as notas</button>
+                <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteFinalV573" type="checkbox" style="width:auto"> Mostrar os 2 últimos dígitos do CNPJ (FINAL:XX)</label>
+                <small>Identificação de nomes/pedidos por faixa de volumes disponível em cada nota. O final vem do CNPJ do destinatário; CPF não é utilizado.</small>
+              </div>
               <p id="etqLoteAvisoV569" role="status" style="font-size:12px;overflow-wrap:anywhere"></p>
               <strong id="etqLoteTotaisV569" style="display:block;color:#55489c;margin:8px 0"></strong>
               <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
@@ -3543,7 +3549,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
 <script src="endereco-entrega-v572.js?v=572"></script>
-<script src="financeiro.js?v=572.1-endereco-entrega"></script>
+<script src="financeiro.js?v=573-identificacoes"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>
@@ -4113,7 +4119,7 @@ document.getElementById("toggleMenuSof")?.setAttribute("aria-expanded",String(!d
 <script src="gnre-piloto-v490.js?v=532-pagamento-bb-mg-config-completa"></script>
 <script src="gnre-ufs-operacional.js?v=568-retomada-51309"></script>
 <script src="etiquetas-visualizador-pdf.js?v=569-lote"></script>
-<script src="etiquetas-lote-v569.js?v=572.1-endereco-entrega"></script>
+<script src="etiquetas-lote-v569.js?v=573-rodapes-identificacoes"></script>
 <script src="etiquetas-clientes-endereco-fix.js?v=465-sem-numero-duplicado"></script>
 <script src="correios-preview-interno.js?v=3-restaurado"></script>
 <script>
