@@ -170,8 +170,10 @@ async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
       usarXml=confirm("O endereço da NF-e é diferente do cadastro de "+(nome||"cliente")+".\n\nEndereço do XML:\n"+descricao+"\n\nDeseja usar o endereço do XML SOMENTE nesta coleta?\n\nCancelar mantém o endereço cadastrado. Os demais dados da NF serão importados normalmente.");
     }
     if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if((val||escolha?.dados)&&ce(id))ce(id).value=val||'';
+    if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575=escolha?.dados?'1':'';
+    if(escolha?.dados&&!enderecoXml.coletaNumeroDestino)alert('NF '+nf+' importada. Endereço de entrega reconhecido. Informe o número do imóvel no campo Número destino antes de salvar ou solicitar a coleta.');
     if(typeof atualizarPreviaColeta==="function")atualizarPreviaColeta();
-    const info=ce("coletaXmlStatus");if(info)info.textContent="NF "+nf+" importada. "+(cliente&&divergentes.length?(usarXml?"Endereço do XML aplicado somente nesta coleta.":"Endereço cadastrado preservado."):"")+" Confira os dados antes de salvar.";
+    const info=ce("coletaXmlStatus");if(info)info.textContent="NF "+nf+" importada. "+(cliente&&divergentes.length?(usarXml?"Endereço do XML aplicado somente nesta coleta.":"Endereço cadastrado preservado."):"")+" Confira os dados antes de salvar."+(escolha?.dados&&!enderecoXml.coletaNumeroDestino?' PENDÊNCIA: número do imóvel de entrega.':'');
   }catch(e){alert("Não foi possível importar XML: "+e.message)}
 }
 function configurarArrastarXmlColeta(){
@@ -239,12 +241,23 @@ function selecionarClienteColeta(id){
     );
   }
 }
+function conferirEnderecoRodapeColetaV575(){
+ if(ce('coletaNumeroDestino')?.dataset.entregaRodapeV575!=='1')return true;
+ const faltam=[];
+ if(!EnderecoEntregaV572.numeroConfirmado(cv('coletaNumeroDestino')))faltam.push('número do imóvel (ou S/N confirmado)');
+ if(!/^\d{5}-?\d{3}$/.test(cv('coletaCepDestino')))faltam.push('CEP');
+ if(!cv('coletaEnderecoDestino'))faltam.push('logradouro');
+ if(!cv('coletaBairroDestino'))faltam.push('bairro');
+ if(!cv('coletaCidadeDestino'))faltam.push('cidade/UF');
+ if(faltam.length){alert('Confira o endereço de entrega do rodapé: '+faltam.join(', ')+'.');return false}
+ return true;
+}
 function dadosColeta(){return{solicitante:cv("coletaSolicitante"),telefone_origem:cv("coletaTelefoneOrigem"),tipo_frete:cv("coletaTipoFrete")==="FOB"?"DESTINO (FOB)":"REMETENTE (CIF)",cnpj_origem:cv("coletaCnpjOrigem"),razao_origem:cv("coletaRazaoOrigem"),cep_origem:cv("coletaCepOrigem"),endereco_origem:cv("coletaEnderecoOrigem"),cnpj_destino:cv("coletaCnpjDestino"),razao_destino:cv("coletaRazaoDestino"),cep_destino:cv("coletaCepDestino"),cidade_destino:cv("coletaCidadeDestino"),endereco_destino:cv("coletaEnderecoDestino"),numero_destino:cv("coletaNumeroDestino"),complemento_destino:cv("coletaComplementoDestino"),bairro_destino:cv("coletaBairroDestino"),volumes:cv("coletaVolumes"),peso:cv("coletaPeso"),valor_nf:coletaMoeda(cv("coletaValorNf")),numero_nf:cv("coletaNumeroNf"),chave_nfe:cv("coletaChaveNfeFiscal").replace(/\D/g,""),medidas:cv("coletaMedidas"),natureza:cv("coletaNatureza"),mercadoria:cv("coletaMercadoria"),embalagem:cv("coletaEmbalagem"),horario_limite:cv("coletaHorarioLimite"),pausa:cv("coletaPausa"),referencia:cv("coletaReferencia"),localizacao:cv("coletaLocalizacao")}}
 function modeloAtualColeta(){return coletaModelos.find(m=>String(m.id)===cv("coletaModeloId"))||coletaModelos[0]}
 function renderizarModeloColeta(texto,d){return String(texto||"").replace(/\{\{([a-z0-9_]+)\}\}/gi,(_,k)=>d[k]||"-").replace(/\n{3,}/g,"\n\n").trim()}
 function atualizarPreviaColeta(){sincronizarHorarioLimiteApiColeta();const m=modeloAtualColeta();ce("coletaPreviaMensagem").value=m?renderizarModeloColeta(m.texto,dadosColeta()):""}
 function aplicarModeloDaTransportadoraColeta(){const tid=cv("coletaTransportadoraId");const m=coletaModelos.find(x=>String(x.transportadora_id||"")===tid);if(m)ce("coletaModeloId").value=m.id;atualizarPreviaColeta()}
-async function copiarMensagemColeta(){atualizarPreviaColeta();const t=cv("coletaPreviaMensagem");if(!t)return alert("Preencha os dados da coleta.");try{await navigator.clipboard.writeText(t);alert("Mensagem copiada para o WhatsApp.")}catch{ce("coletaPreviaMensagem").select();document.execCommand("copy")}}
+async function copiarMensagemColeta(){if(!conferirEnderecoRodapeColetaV575())return;atualizarPreviaColeta();const t=cv("coletaPreviaMensagem");if(!t)return alert("Preencha os dados da coleta.");try{await navigator.clipboard.writeText(t);alert("Mensagem copiada para o WhatsApp.")}catch{ce("coletaPreviaMensagem").select();document.execCommand("copy")}}
 function whatsappTransportadoraColeta(){const t=coletaTransportadoras.find(x=>String(x.id)===cv("coletaTransportadoraId"));return String(t?.whatsapp||t?.telefone||"").replace(/\D/g,"")}
 async function registrarSolicitacaoCanalExternoColeta(canal){
   if(coletaRegistroExternoEmAndamento)return null;
@@ -343,7 +356,7 @@ async function registrarSolicitacaoCanalExternoColeta(canal){
   }finally{coletaRegistroExternoEmAndamento=false;}
 }
 
-async function abrirWhatsAppColeta(){
+async function abrirWhatsAppColeta(){if(!conferirEnderecoRodapeColetaV575())return;
   try{
     const registro=await registrarSolicitacaoCanalExternoColeta("whatsapp");
     if(!registro)return;
@@ -377,7 +390,7 @@ async function registrarColetaViaTelefone(){
     await carregarPainelRodonaves();
   }catch(erro){alert("Não foi possível registrar: "+erro.message)}
 }
-async function salvarAgendamentoColeta(){
+async function salvarAgendamentoColeta(){if(!conferirEnderecoRodapeColetaV575())return;
   const d=dadosColeta();
   if(!d.razao_destino)return alert("Informe o cliente/destino.");
   if(!cv("coletaModeloId"))return alert("Selecione um modelo.");
@@ -416,7 +429,7 @@ async function salvarAgendamentoColeta(){
   await carregarAgendamentosColeta();
   mostrarPainelColeta("historico");
 }
-function limparFormularioColeta(){["coletaAgendamentoId","coletaCotacaoId","coletaRespostaId","coletaClienteId","coletaClienteBusca","coletaCnpjDestino","coletaRazaoDestino","coletaCepDestino","coletaCidadeDestino","coletaVolumes","coletaPeso","coletaValorNf","coletaNumeroNf","coletaLocalizacao","coletaObservacao","coletaProtocoloCotacao","coletaComentarioApi","coletaEnderecoDestino","coletaNumeroDestino","coletaComplementoDestino","coletaBairroDestino"].forEach(id=>{if(ce(id))ce(id).value=""});atualizarPreviaColeta();atualizarVendedoraClienteColeta()}
+function limparFormularioColeta(){if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575='';["coletaAgendamentoId","coletaCotacaoId","coletaRespostaId","coletaClienteId","coletaClienteBusca","coletaCnpjDestino","coletaRazaoDestino","coletaCepDestino","coletaCidadeDestino","coletaVolumes","coletaPeso","coletaValorNf","coletaNumeroNf","coletaLocalizacao","coletaObservacao","coletaProtocoloCotacao","coletaComentarioApi","coletaEnderecoDestino","coletaNumeroDestino","coletaComplementoDestino","coletaBairroDestino"].forEach(id=>{if(ce(id))ce(id).value=""});atualizarPreviaColeta();atualizarVendedoraClienteColeta()}
 function montarHistoricoColetas(){
   const tb=ce("coletaTabelaHistorico");if(!tb)return;
   const q=normalizarNomeEmail(cv("coletaBuscaHistorico")),s=cv("coletaFiltroStatus");
@@ -448,7 +461,7 @@ async function abrirRastreioDaColeta(id){
     alert("Não foi possível vincular o rastreio: "+String(e.message||e));
   }
 }
-function editarAgendamentoColeta(id){const a=coletaAgendamentos.find(x=>String(x.id)===String(id));if(!a)return;const d=a.dados||{};ce("coletaAgendamentoId").value=a.id;ce("coletaCotacaoId").value=a.cotacao_id||"";ce("coletaRespostaId").value=a.resposta_cotacao_id||"";ce("coletaClienteId").value=a.cliente_id||"";ce("coletaClienteBusca").value=a.cliente_nome||"";ce("coletaTransportadoraId").value=a.transportadora_id||"";if(a.modelo_id)ce("coletaModeloId").value=a.modelo_id;ce("coletaTipoFrete").value=a.tipo_frete||"CIF";const map={solicitante:"coletaSolicitante",telefone_origem:"coletaTelefoneOrigem",cnpj_origem:"coletaCnpjOrigem",razao_origem:"coletaRazaoOrigem",cep_origem:"coletaCepOrigem",endereco_origem:"coletaEnderecoOrigem",cnpj_destino:"coletaCnpjDestino",razao_destino:"coletaRazaoDestino",cep_destino:"coletaCepDestino",cidade_destino:"coletaCidadeDestino",volumes:"coletaVolumes",peso:"coletaPeso",numero_nf:"coletaNumeroNf",medidas:"coletaMedidas",natureza:"coletaNatureza",mercadoria:"coletaMercadoria",embalagem:"coletaEmbalagem",horario_limite:"coletaHorarioLimite",pausa:"coletaPausa",referencia:"coletaReferencia",localizacao:"coletaLocalizacao",endereco_destino:"coletaEnderecoDestino",numero_destino:"coletaNumeroDestino",complemento_destino:"coletaComplementoDestino",bairro_destino:"coletaBairroDestino"};Object.entries(map).forEach(([k,id])=>{if(ce(id))ce(id).value=d[k]||""});ce("coletaObservacao").value=a.observacao||"";atualizarPreviaColeta();mostrarPainelColeta("nova")
+function editarAgendamentoColeta(id){if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575='';const a=coletaAgendamentos.find(x=>String(x.id)===String(id));if(!a)return;const d=a.dados||{};ce("coletaAgendamentoId").value=a.id;ce("coletaCotacaoId").value=a.cotacao_id||"";ce("coletaRespostaId").value=a.resposta_cotacao_id||"";ce("coletaClienteId").value=a.cliente_id||"";ce("coletaClienteBusca").value=a.cliente_nome||"";ce("coletaTransportadoraId").value=a.transportadora_id||"";if(a.modelo_id)ce("coletaModeloId").value=a.modelo_id;ce("coletaTipoFrete").value=a.tipo_frete||"CIF";const map={solicitante:"coletaSolicitante",telefone_origem:"coletaTelefoneOrigem",cnpj_origem:"coletaCnpjOrigem",razao_origem:"coletaRazaoOrigem",cep_origem:"coletaCepOrigem",endereco_origem:"coletaEnderecoOrigem",cnpj_destino:"coletaCnpjDestino",razao_destino:"coletaRazaoDestino",cep_destino:"coletaCepDestino",cidade_destino:"coletaCidadeDestino",volumes:"coletaVolumes",peso:"coletaPeso",numero_nf:"coletaNumeroNf",medidas:"coletaMedidas",natureza:"coletaNatureza",mercadoria:"coletaMercadoria",embalagem:"coletaEmbalagem",horario_limite:"coletaHorarioLimite",pausa:"coletaPausa",referencia:"coletaReferencia",localizacao:"coletaLocalizacao",endereco_destino:"coletaEnderecoDestino",numero_destino:"coletaNumeroDestino",complemento_destino:"coletaComplementoDestino",bairro_destino:"coletaBairroDestino"};Object.entries(map).forEach(([k,id])=>{if(ce(id))ce(id).value=d[k]||""});ce("coletaObservacao").value=a.observacao||"";atualizarPreviaColeta();mostrarPainelColeta("nova")
 if(ce("coletaNumeroNfRastreio"))ce("coletaNumeroNfRastreio").value=a.numero_nf||a?.dados?.numero_nf||a?.dados?.numero_nfe||"";
 if(ce("coletaChaveNfeFiscal"))ce("coletaChaveNfeFiscal").value=a.chave_nfe||a?.dados?.chave_nfe||a?.dados?.chave_nf||"";
 if(ce("coletaChaveNfeRastreio"))ce("coletaChaveNfeRastreio").value=a.chave_nfe||a?.dados?.chave_nfe||a?.dados?.chave_nf||"";
@@ -850,7 +863,7 @@ async function validarOuTrocarChaveColeta(){
     alert("Não foi possível validar a chave: "+erro.message);
   }
 }
-async function agendarColetaRodonavesPorProtocolo(){
+async function agendarColetaRodonavesPorProtocolo(){if(!conferirEnderecoRodapeColetaV575())return;
   const protocolo=protocoloAtualParaColeta().replace(/\D/g,"");
   const dataHora=formatarDataHoraApiColeta();
   const agendamentoId=cv("coletaAgendamentoId");
@@ -942,7 +955,7 @@ async function agendarColetaRodonavesPorProtocolo(){
     btn.textContent="Agendar no Portal Rodonaves";
   }
 }
-async function salvarAgendamentoColetaSemAviso(){
+async function salvarAgendamentoColetaSemAviso(){if(!conferirEnderecoRodapeColetaV575())return;
   const d=dadosColeta();
   atualizarPreviaColeta();
   const payload={
@@ -1115,7 +1128,7 @@ function numeroColetaApi(valor){
   return Number.isFinite(n)?n:0;
 }
 
-async function agendarColetaRodonavesComEndereco(){
+async function agendarColetaRodonavesComEndereco(){if(!conferirEnderecoRodapeColetaV575())return;
   const protocolo=protocoloAtualParaColeta().replace(/\D/g,"");
   const dataHora=formatarDataHoraApiColeta();
   const local=localColetaTela();
@@ -4269,7 +4282,7 @@ function abrirBalaoHorarioColetaSSW(){
   });
 }
 
-async function agendarColetaAccertSSW(){
+async function agendarColetaAccertSSW(){if(!conferirEnderecoRodapeColetaV575())return;
   if(!coletaEhSSW())return alert("Selecione uma transportadora com integração SSW ativa.");
   let dataHora=formatarDataHoraApiColeta();
   if(!dataHora||new Date(dataHora).getTime()<=Date.now()+60000){

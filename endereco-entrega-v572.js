@@ -21,9 +21,25 @@ function parse(raw){
  if(ceps.length){postal=cep(ceps[0][1]);body=body.replace(ceps[0][0],'').replace(/[,; -]+$/,'').trim()}
  const reg=new RegExp('^(.+?),\\s*((?:(?:NRO|NR|N[º°]|NÚMERO|NUMERO|N)\\.?\\s*)?(?:\\d[\\d.]*[A-Z]?|S\\s*/?\\s*N))\\s*,\\s*([^,]+?)\\s*[-–]\\s*([^,/]+?)\\s*/\\s*('+ufs+')$','i');
  const m=body.match(reg);
- if(!m)return {ok:false,raw:rawAddress,motivo:'Formato não reconhecido; confira os campos manualmente'};
- const d={endereco:trim(m[1]),numero:numero(m[2]),complemento:'',bairro:trim(m[3]),cidade:trim(m[4]),uf:m[5].toUpperCase(),cep:postal};
- return {ok:true,raw:rawAddress,code,dados:d};
+ if(m){
+  const d={endereco:trim(m[1]),numero:numero(m[2]),complemento:'',bairro:trim(m[3]),cidade:trim(m[4]),uf:m[5].toUpperCase(),cep:postal};
+  return {ok:true,raw:rawAddress,code,dados:d,numero_pendente:false};
+ }
+ const semNumero=new RegExp('^([^,]+?),\\s*([^,]+?)\\s*[-–]\\s*([^,/]+?)\\s*/\\s*('+ufs+')$','i');
+ const p=body.match(semNumero);
+ if(!p||/^\d[\d.]*[A-Z]?$/i.test(trim(p[2])))return {ok:false,raw:rawAddress,motivo:'Formato não reconhecido; confira os campos manualmente'};
+ const d={endereco:trim(p[1]),numero:'',complemento:'',bairro:trim(p[2]),cidade:trim(p[3]),uf:p[4].toUpperCase(),cep:postal};
+ return {ok:true,raw:rawAddress,code,dados:d,numero_pendente:true};
+}
+function numeroConfirmado(v){
+ const n=trim(v).replace(/^(?:NRO|NR|N[º°]|NÚMERO|NUMERO|N)\.?\s*(?=\d)/i,'');
+ if(/^(?:S\s*\/?\s*N|SEM\s+N[ÚU]MERO)$/i.test(n))return 'S/N';
+ return /^\d+(?:\.\d{3})*(?:[-/]\d+)?[A-Z]?$/i.test(n)?n.toUpperCase():'';
+}
+function pedirNumero(d){
+ const v=prompt('O endereço de entrega não informa o número do imóvel.\n'+d.endereco+' — '+d.bairro+' — '+d.cidade+'/'+d.uf+'\nInforme o número confirmado, ou S/N somente se o imóvel realmente não tiver número. Cancelar deixa pendente.','');
+ if(v===null||!trim(v))return '';
+ const n=numeroConfirmado(v);if(!n)alert('Número inválido. Informe um número de imóvel válido ou S/N confirmado.');return n;
 }
 function original(n){const get=t=>Array.from(n?.children||[]).find(x=>x.localName===t)?.textContent?.trim()||'';return {endereco:get('xLgr'),numero:get('nro'),complemento:get('xCpl'),bairro:get('xBairro'),cidade:get('xMun'),uf:get('UF'),cep:cep(get('CEP'))}}
 function cepCorrespondente(d,originais){if(!d.endereco||!d.numero||!d.bairro||!d.cidade||!d.uf)return '';const values=[...new Set(originais.filter(x=>x&&chave(x)===chave(d)).map(x=>cep(x.cep)).filter(Boolean))];return values.length===1?values[0]:''}
@@ -43,7 +59,8 @@ async function escolher(p,orig){
  const d={...p.dados};d.cep=d.cep||cepCorrespondente(d,[orig]);
  if(!d.cep&&confirm('O rodapé não informa CEP. Consultar pelo logradouro no ViaCEP?')){try{const c=await buscar(d);if(confirm('CEP encontrado: '+c+'. Confira se atende ao número do imóvel. Aplicar?'))d.cep=c}catch(e){alert(e.message)}}
  if(!d.cep)alert('CEP de entrega pendente. Preencha e confira antes de imprimir ou enviar.');
- return {dados:d};
+ if(p.numero_pendente) d.numero=pedirNumero(d);
+ return {dados:d,numero_pendente:!!p.numero_pendente&&!d.numero};
 }
-root.EnderecoEntregaV572={parse,original,deNfe,cepCorrespondente,buscar,escolher};
+root.EnderecoEntregaV572={parse,original,deNfe,cepCorrespondente,buscar,escolher,numeroConfirmado,pedirNumero};
 })(typeof window==='undefined'?globalThis:window);

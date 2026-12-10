@@ -7122,6 +7122,7 @@ async function lerXmlEtiqueta(evento){
     const cadastroEncontrado=cliente ? clienteEtiquetaJaCadastrado(cliente) : null;
     const rodape=EnderecoEntregaV572.deNfe(xml.querySelector('infNFe'));
     const escolhaEntrega=await EnderecoEntregaV572.escolher(rodape,dadosEnderecoXml);
+    atualizarPendenciaNumeroEtiquetaV575(chave.replace(/\D/g,'').slice(0,44),!!escolhaEntrega?.numero_pendente);
     document.getElementById('etqCep').dataset.entregaNfeV572=escolhaEntrega?.dados||escolhaEntrega?.manual?chave.replace(/\D/g,'').slice(0,44):'';
     if(escolhaEntrega?.manual){preencherEnderecoEtiquetaComXml({endereco:'',numero:'',complemento:'',bairro:'',cep:'',cidade:'',uf:''});atualizarPreviewEtiqueta();evento.target.value='';return;}
     if(escolhaEntrega?.dados){preencherEnderecoEtiquetaComXml(escolhaEntrega.dados);}
@@ -7306,7 +7307,22 @@ function criarElementoEtiqueta(d,volumeAtual){
   return etiqueta;
 }
 
+function atualizarPendenciaNumeroEtiquetaV575(chave,pendente){
+ const c=document.getElementById('etqEndereco'),b=document.getElementById('etqNumeroEntregaV575');
+ if(c)c.dataset.numeroPendenteV575=pendente?chave:'';
+ if(b)b.hidden=!pendente;
+}
+function completarNumeroEtiquetaV575(){
+ const e=document.getElementById('etqEndereco'),chave=document.getElementById('etqChave')?.value.replace(/\D/g,'');
+ if(!e||!chave||e.dataset.numeroPendenteV575!==chave)return true;
+ if(!e.value.trim()){alert('Informe o logradouro de entrega primeiro.');return false}
+ const numero=EnderecoEntregaV572.pedirNumero({endereco:e.value,bairro:document.getElementById('etqBairro').value,cidade:document.getElementById('etqCidade').value,uf:document.getElementById('etqUf').value});
+ if(!numero)return false;
+ e.value=montarEnderecoEtiquetaSemDuplicarV465(e.value,numero,'');
+ atualizarPendenciaNumeroEtiquetaV575(chave,false);atualizarPreviewEtiqueta();return true;
+}
 function validarEtiqueta(){
+  if(!completarNumeroEtiquetaV575())return null;
   const d=dadosEtiquetaFormulario();
   if(!d.cliente){alert("Informe o nome do cliente.");return null}
   if(document.getElementById("etqCep")?.dataset.entregaNfeV572===d.chave_nfe&&d.chave_nfe&&(!d.endereco||!/^\d{5}-?\d{3}$/.test(d.cep||""))){alert("Confira endereço e CEP de entrega antes de imprimir.");return null}
@@ -7849,6 +7865,7 @@ async function excluirEtiqueta(id){
 }
 
 function limparFormularioEtiqueta(){
+  atualizarPendenciaNumeroEtiquetaV575('',false);
   ["etqCliente","etqEndereco","etqBairro","etqCep","etqCidade","etqUf","etqNf","etqTransportadora","etqChave"].forEach(id=>{
     const campo=document.getElementById(id);
     if(campo) campo.value="";
