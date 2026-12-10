@@ -12665,9 +12665,10 @@ async function imprimirCanhotosPorFiltroV381(){
     const chave=String(r.id||`${banco}|${r.nosso_numero||r.linha_digitavel}|${r.numero_nf||''}|${r.parcela_numero||1}`);
     if(!unicos.has(chave))unicos.set(chave,{...r,_bancoCanhoto:banco});
   }
-  const lista=[...unicos.values()].sort((a,b)=>String(a.vencimento||'9999-12-31').localeCompare(String(b.vencimento||'9999-12-31'))||String(a.cliente_nome||'').localeCompare(String(b.cliente_nome||''),'pt-BR')||Number(a.parcela_numero||1)-Number(b.parcela_numero||1));
+  // Agrupa BB primeiro, Bradesco depois; vencimento crescente dentro de cada banco.
+  const lista=[...unicos.values()].sort((a,b)=>(a._bancoCanhoto==='bb'?0:1)-(b._bancoCanhoto==='bb'?0:1)||String(a.vencimento||'9999-12-31').localeCompare(String(b.vencimento||'9999-12-31'))||String(a.cliente_nome||'').localeCompare(String(b.cliente_nome||''),'pt-BR')||Number(a.parcela_numero||1)-Number(b.parcela_numero||1));
   if(!lista.length)return alert('Nenhum boleto emitido encontrado nos filtros atuais. Títulos cancelados e pendentes não entram.');
-  if(!confirm(`Imprimir ${lista.length} canhoto(s) no modelo dos boletos completos, por vencimento?\n\nBB: ${lista.filter(x=>x._bancoCanhoto==='bb').length} | Bradesco: ${lista.filter(x=>x._bancoCanhoto==='bradesco').length}\n\nSem nova emissão ou alteração bancária.`))return;
+  if(!confirm(`Imprimir ${lista.length} canhoto(s) no modelo dos boletos completos, em um único PDF?\n\nOrdem: Banco do Brasil primeiro, depois Bradesco. Vencimento crescente em cada banco.\n\nBB: ${lista.filter(x=>x._bancoCanhoto==='bb').length} | Bradesco: ${lista.filter(x=>x._bancoCanhoto==='bradesco').length}\n\nSem nova emissão ou alteração bancária.`))return;
   try{
     if(botao){botao.disabled=true;botao.textContent='Montando canhotos originais...';}
     await carregarScriptUmaVez('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js','PDFLib');
@@ -12752,7 +12753,7 @@ async function imprimirCanhotosPorFiltroV381(){
       if(i%POR!==POR-1&&i!==lista.length-1){line(pg,left+42,y-9,left+CW,y-9,.45);text(pg,'Corte aqui',left,y-11,40,5,normal);}
     }
     const bytes=await pdf.save(),blob=new Blob([bytes],{type:'application/pdf'});
-    visualizarPdfLeveSofisticatto(blob,'Canhotos originais por vencimento.pdf');
+    visualizarPdfLeveSofisticatto(blob,'Canhotos originais por banco e vencimento.pdf');
   }catch(e){console.error('Canhotos V382',e);alert('Nao foi possivel gerar os canhotos: '+(e?.message||e));}
   finally{if(botao){botao.disabled=false;botao.textContent=texto;}}
 }
