@@ -1,7 +1,15 @@
-/* Correios: prévia interna dos documentos oficiais (v1) */
+/* Correios V579: prévia interna, recuperação do PDF oficial com conferência aérea. */
 (function(){
 "use strict";
 let busy=false,active=null;
+const avisoAereo="A API dos Correios não informou a lista de adicionais. Confira o PDF oficial e a classificação real do conteúdo antes de postar. A ausência do símbolo não comprova liberação aérea.";
+function solicitarDocumento(tipo,id){
+  const qs=new URLSearchParams({action:"documentos-correios",modo:tipo,idPrePostagem:id});
+  if(tipo==="rotulo"||tipo==="rotulo-l42"){qs.set("tipoRotulo","P");qs.set("conferirPdf","1");}
+  const chave=typeof chaveIntegracoesCotacao==="function"?chaveIntegracoesCotacao():"";
+  return fetch("/api/integracoes?"+qs.toString(),{credentials:"same-origin",cache:"no-store",headers:chave?{"x-integrations-admin-key":chave}:{}});
+}
+function precisaConferencia(resp){return resp.headers.get("X-Correios-Aereo-Status")==="SEM_095_INFORMADO";}
 function preview(blob,name,opcoes={}){
   if(active)active.close();
   const url=URL.createObjectURL(blob),modal=document.createElement("div");
@@ -27,10 +35,12 @@ function preview(blob,name,opcoes={}){
     const alta=btn("Imprimir 100×150 (nítido)",async()=>{
       try{
         alta.disabled=true;alta.textContent="Preparando PDF...";
-        const qs=new URLSearchParams({action:"documentos-correios",modo:"rotulo-l42",idPrePostagem:opcoes.id,tipoRotulo:"P"});
-        const chave=typeof chaveIntegracoesCotacao==="function"?chaveIntegracoesCotacao():"";
-        const resp=await fetch("/api/integracoes?"+qs,{headers:chave?{"x-integrations-admin-key":chave}:{}});
+        const resp=await solicitarDocumento("rotulo-l42",opcoes.id);
         if(!resp.ok)throw Error((await resp.json().catch(()=>({}))).erro||"Erro HTTP "+resp.status);
+        if(precisaConferencia(resp)&&!opcoes.revisaoAerea){
+          if(!confirm(avisoAereo+"\n\nAbrir PDF oficial para conferência?"))return;
+          opcoes.revisaoAerea=true;aviso.hidden=false;
+        }
         const arquivo=await resp.blob();
         if(!arquivo.type.includes("pdf"))throw Error("Resposta não é PDF.");
         const u=URL.createObjectURL(arquivo);
@@ -54,6 +64,11 @@ function preview(blob,name,opcoes={}){
     dica.style.cssText="display:block;width:100%;font:12px Arial;color:#444";
     bar.append(dica);
   }
+  const aviso=document.createElement("small");
+  aviso.style.cssText="width:100%;font:13px Arial;color:#795500;background:#fff3cd;padding:8px;border-radius:6px;box-sizing:border-box";
+  aviso.textContent=avisoAereo;
+  aviso.hidden=!opcoes.revisaoAerea;
+  if(opcoes.rotulo)bar.append(aviso);
   bar.append(title,print,download,btn("Fechar",close));panel.append(bar,frame);modal.appendChild(panel);document.body.appendChild(modal);
   active={modal,close};
 }
@@ -78,16 +93,17 @@ window.abrirDocumentoCorreiosOficial=async function(tipo){
     const rotulo=tipo==="rotulo"||tipo==="rotulo-l42";
     const dace=tipo==="dace";
     statusCorreiosOficial("Gerando documento oficial dos Correios...",true);
-    const qs=new URLSearchParams({action:"documentos-correios",modo:tipo,idPrePostagem:id});
-    if(rotulo)qs.set("tipoRotulo","P");
-    const chave=typeof chaveIntegracoesCotacao==="function"?chaveIntegracoesCotacao():"";
-    const resp=await fetch("/api/integracoes?"+qs.toString(),{headers:chave?{"x-integrations-admin-key":chave}:{}});
+    const resp=await solicitarDocumento(tipo,id);
     if(!resp.ok){
       const ct=resp.headers.get("content-type")||"";
       let detalhe="";
       if(ct.includes("json")){const j=await resp.json().catch(()=>({}));detalhe=j.erro||j.message||j.mensagem||JSON.stringify(j);}
       else detalhe=await resp.text().catch(()=>"");
       throw Error(detalhe||"Correios HTTP "+resp.status);
+    }
+    const revisaoAerea=rotulo&&precisaConferencia(resp);
+    if(revisaoAerea&&!confirm(avisoAereo+"\n\nAbrir PDF oficial para conferência?")){
+      statusCorreiosOficial("Abertura do PDF cancelada.",false);return;
     }
     const bytes=await resp.arrayBuffer();
     if(!bytes.byteLength)throw Error("Os Correios retornaram um documento vazio.");
@@ -107,8 +123,8 @@ window.abrirDocumentoCorreiosOficial=async function(tipo){
     if(!pdf&&!html)throw Error("Os Correios retornaram um formato inesperado ("+(ct||"sem tipo")+").");
     const blob=new Blob([bytes],{type:pdf?"application/pdf":"text/html;charset=utf-8"});
     const nome=rotulo?"Rotulo-oficial-Correios-100x150.pdf":dace?"DACE-Correios.pdf":pdf?"Declaracao-Correios.pdf":"Declaracao-Correios.html";
-    preview(blob,nome,{rotulo,id});
-    statusCorreiosOficial("✅ Documento oficial aberto para impressão dentro do sistema.",true);
+    preview(blob,nome,{rotulo,id,revisaoAerea});
+    statusCorreiosOficial(revisaoAerea?"PDF oficial aberto para conferência. Classificação aérea não informada pela API.":"✅ Documento oficial aberto para impressão dentro do sistema.",true);
   }catch(e){
     console.error("Correios documento oficial:",e);
     statusCorreiosOficial("⚠️ "+(e.message||e),false);
