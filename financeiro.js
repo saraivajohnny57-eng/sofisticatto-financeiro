@@ -8076,7 +8076,7 @@ async function abrirDocumentoCorreiosOficial(tipo){
     const dace=tipo==='dace';
 
     statusCorreiosOficial(
-      tipo==='rotulo-l42'?'Preparando rótulo L42-DT 100×150...':
+      tipo==='rotulo-l42'?'Conferindo risco aéreo e preparando rótulo L42-DT 100×150...':
       dace?'Gerando DACE completa oficial dos Correios...':
       (rotulo?'Gerando rótulo oficial...':'Gerando declaração oficial...'),
       true

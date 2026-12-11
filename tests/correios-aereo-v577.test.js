@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const h=require('../lib/integracoes/correios-aereo-v577');
+test('095 e 95 representam o mesmo adicional',()=>{assert.equal(h.codigo095([{codigoServicoAdicional:'095'}]),true);assert.equal(h.codigo095([{codigoServicoAdicional:95}]),true);assert.equal(h.codigo095([{codigo:'095'}]),true)});
+test('ausência de campo não significa ausência de risco',()=>{assert.equal(h.codigo095(undefined),null);assert.equal(h.codigo095([]),false);assert.equal(h.avaliar(false,{}).estado,'PENDENTE')});
+test('rejeita divergência nas duas direções',()=>{assert.equal(h.avaliar(false,{listaServicoAdicional:[{codigoServicoAdicional:'095'}]}).estado,'DIVERGENTE');assert.equal(h.avaliar(true,{listaServicoAdicional:[]}).estado,'DIVERGENTE')});
+test('preserva restrição legítima',()=>assert.equal(h.avaliar(true,{listaServicoAdicional:[{codigoServicoAdicional:'095'}]}).estado,'CONFIRMADA'));
+test('aceita ausência de 095 somente quando confirmada',()=>assert.equal(h.avaliar(false,{listaServicoAdicional:[]}).estado,'CONFIRMADA'));
+test('localiza cada volume pelo ID exato e não por nome',()=>{const pre={idPrePostagem:'a',restricaoAereaConfirmada:false,prepostagens:[{idPrePostagem:'a'},{idPrePostagem:'b',diagnosticoAereo:{codigo095Enviado:false,divergenciaRegistro:true}}]};assert.equal(h.expectativa(pre,'b').divergenciaAnterior,true);assert.equal(h.expectativa(pre,'c'),null)});
+test('remessa parcial e declaração inconsistente',()=>{assert.equal(h.expectativa({idPrePostagem:'a',quantidadeVolumes:3,prepostagens:[{idPrePostagem:'a'}]},'a').incompleto,true);assert.equal(h.expectativa({idPrePostagem:'a',restricaoAereaConfirmada:false,diagnosticoAereo:{codigo095Enviado:true}},'a').inconsistente,true)});
+test('bloqueio de impressão precede geração do PDF',()=>{const s=fs.readFileSync('lib/integracoes/documentos-correios.js','utf8');assert.ok(s.indexOf("if(impedimentos.length)return res.status(409)")<s.lastIndexOf('await emitirRotulo(ids,p.tipoRotulo)'));assert.match(s,/const conferencias=await conferirAereoV577\(ids\)/)});
+test('ID salvo antes do retorno de pendência e sem emissão silenciosa',()=>{const s=fs.readFileSync('coletas.js','utf8');const start=s.indexOf('const geradas=[];let pendenciaEmissaoV577');assert.ok(s.indexOf("update(patch).eq('id',id)",start)<s.indexOf('return {ok:false,pendenteAereo:true',start));assert.match(s,/A declaração de risco aéreo exige confirmação explícita/)});

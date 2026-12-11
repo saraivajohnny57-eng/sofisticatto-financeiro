@@ -27,6 +27,10 @@ const checks=[
     "--test",
     "tests/sefaz-coordenacao-v576.test.js"
   ],
+  ["--check","coletas.js"],
+  ["--check","lib/integracoes/criar-prepostagem-correios.js"],
+  ["--check","lib/integracoes/documentos-correios.js"],
+  ["--test","tests/correios-aereo-v577.test.js"],
   [
     "--check",
     "lib/integracoes/sefaz-pontual-v550.js"
