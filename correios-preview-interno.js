@@ -1,15 +1,30 @@
-/* Correios V581: prévia interna e diagnóstico separado para divergência 095. */
+/* Correios V584: PDF oficial intacto com aviso de restrição terrestre confirmada. */
 (function(){
 "use strict";
 let busy=false,active=null;
 const avisoAereo="A API dos Correios não informou a lista de adicionais. Confira o PDF oficial e a classificação real do conteúdo antes de postar. A ausência do símbolo não comprova liberação aérea.";
-function solicitarDocumento(tipo,id){
+function solicitarDocumento(tipo,id,aceitarTerrestre=false){
   const qs=new URLSearchParams({action:"documentos-correios",modo:tipo,idPrePostagem:id});
   if(tipo==="rotulo"||tipo==="rotulo-l42"){qs.set("tipoRotulo","P");qs.set("conferirPdf","1");}
+  if(aceitarTerrestre)qs.set("aceitarRestricaoTerrestre","1");
   const chave=typeof chaveIntegracoesCotacao==="function"?chaveIntegracoesCotacao():"";
   return fetch("/api/integracoes?"+qs.toString(),{credentials:"same-origin",cache:"no-store",headers:chave?{"x-integrations-admin-key":chave}:{}});
 }
 function precisaConferencia(resp){return resp.headers.get("X-Correios-Aereo-Status")==="SEM_095_INFORMADO";}
+const avisoTerrestreV584="Os Correios registraram o adicional 095, embora você tenha declarado ausência de risco. O rótulo oficial conserva a restrição aérea. Utilize somente nas condições de transporte terrestre aceitas pelos Correios; não envie artigos proibidos. Se houver dúvida sobre a admissibilidade ou a rota, consulte os Correios antes de postar.";
+async function abrirTerrestreV584(id,j){
+  if(j?.codigo!=="CORREIOS_AEREO_V577"||j.terrestreDisponivelV584!==true)return false;
+  if(!confirm(avisoTerrestreV584+"\n\nConfirma que vai respeitar a restrição oficial e deseja abrir o PDF original?")){if(typeof statusCorreiosOficial==="function")statusCorreiosOficial("Abertura cancelada.",false);return true;}
+  const r=await solicitarDocumento("rotulo",id,true);
+  if(!r.ok){const err=await r.json().catch(()=>({}));throw Error(err.erro||"Rótulo indisponível (HTTP "+r.status+").");}
+  if(r.headers.get("X-Correios-Aereo-Status")!=="RESTRICAO_TERRESTRE_OFICIAL")throw Error("O registro oficial mudou. Confira novamente a pré-postagem.");
+  const bytes=await r.arrayBuffer();
+  if(!new TextDecoder().decode(bytes.slice(0,4)).startsWith("%PDF"))throw Error("PDF oficial inválido.");
+  preview(new Blob([bytes],{type:"application/pdf"}),"Rotulo-oficial-Correios-restricao-terrestre.pdf",{rotulo:true,id,terrestreV584:true});
+  if(typeof statusCorreiosOficial==="function")statusCorreiosOficial("PDF oficial aberto com restrição terrestre preservada.",true);
+  return true;
+}
+window.abrirRotuloTerrestreV584=abrirTerrestreV584;
 async function abrirDiagnosticoV581(id,j){
   if(j?.codigo!=="CORREIOS_AEREO_V577"||j.diagnosticoDisponivel!==true)return false;
   const msg="Os Correios registraram uma divergência na classificação aérea (095). A etiqueta para postagem continua bloqueada. Abrir somente uma cópia de diagnóstico, marcada NÃO POSTAR, para conferir o documento?";
@@ -44,7 +59,7 @@ function preview(blob,name,opcoes={}){
   const download=btn("Baixar arquivo",()=>{const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();});
   // PDF original preservado: não converter em imagem, JPEG ou canvas,
   // pois isso suaviza os códigos de barras e as letras pequenas.
-  if(opcoes.rotulo){
+  if(opcoes.rotulo&&!opcoes.terrestreV584){
     const alta=btn("Imprimir 100×150 (nítido)",async()=>{
       try{
         alta.disabled=true;alta.textContent="Preparando PDF...";
@@ -53,6 +68,7 @@ function preview(blob,name,opcoes={}){
           const j=await resp.json().catch(()=>({}));
           if(resp.status===409&&j.codigo==="CORREIOS_AEREO_V577"){
             close();
+            if(await abrirTerrestreV584(opcoes.id,j))return;
             if(await abrirDiagnosticoV581(opcoes.id,j))return;
           }
           throw Error(j.erro||"Erro HTTP "+resp.status);
@@ -88,6 +104,9 @@ function preview(blob,name,opcoes={}){
   aviso.style.cssText="width:100%;font:13px Arial;color:#795500;background:#fff3cd;padding:8px;border-radius:6px;box-sizing:border-box";
   aviso.textContent=avisoAereo;
   aviso.hidden=!opcoes.revisaoAerea;
+  if(opcoes.terrestreV584){
+    aviso.hidden=false;aviso.textContent="RESTRIÇÃO AÉREA OFICIAL (095) — respeite o transporte terrestre. PDF original sem alterações. "+avisoTerrestreV584;
+  }
   if(opcoes.rotulo)bar.append(aviso);
   if(opcoes.diagnostico){
     aviso.hidden=false;aviso.style.background="#fce8e6";aviso.style.color="#a31515";
@@ -126,6 +145,7 @@ window.abrirDocumentoCorreiosOficial=async function(tipo){
         const j=await resp.json().catch(()=>({}));
         if(rotulo&&resp.status===409&&j.codigo==="CORREIOS_AEREO_V577"){
           if(active)active.close();
+          if(await abrirTerrestreV584(id,j))return;
           if(await abrirDiagnosticoV581(id,j))return;
         }
         detalhe=j.erro||j.message||j.mensagem||JSON.stringify(j);

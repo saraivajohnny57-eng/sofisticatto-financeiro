@@ -1616,7 +1616,11 @@ async function abrirDocumentoPrepostagemColeta(id,modo){
     qs.set('tipoRotulo','P');qs.set('conferirPdf','1');
     mostrarBalaoSistema('Correios','Conferindo a pré-postagem existente e recuperando o PDF oficial…');
     const r=await fetch('/api/integracoes?'+qs.toString(),{credentials:'same-origin',cache:'no-store'});
-    if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.erro||'HTTP '+r.status);}
+    if(!r.ok){
+      const j=await r.json().catch(()=>({}));
+      if(r.status===409&&typeof window.abrirRotuloTerrestreV584==='function'&&await window.abrirRotuloTerrestreV584(id,j))return;
+      throw Error(j.erro||'HTTP '+r.status);
+    }
     if(r.headers.get('X-Correios-Aereo-Status')==='SEM_095_INFORMADO'&&!confirm('A API dos Correios não informou a lista de adicionais. O PDF oficial será aberto sem alterações para conferência. A ausência do símbolo não comprova liberação aérea. Confira a classificação real dos produtos antes de postar. Abrir PDF?'))return;
     const blob=await r.blob();
     if(!/application\/pdf/i.test(blob.type))throw Error('Os Correios não retornaram um PDF válido.');
