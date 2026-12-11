@@ -1574,8 +1574,18 @@ function prepostagemCorreiosDaColeta(a){return a?.dados?.prepostagem_correios||n
 function parseCidadeUfColeta(v){const m=String(v||'').trim().match(/^(.*?)[\/-]\s*([A-Z]{2})\s*$/i);return m?{cidade:m[1].trim(),uf:m[2].toUpperCase()}:{cidade:String(v||'').trim(),uf:''};}
 async function abrirDocumentoPrepostagemColeta(id,modo){
   const qs=new URLSearchParams({action:'documentos-correios',modo,idPrePostagem:id});
-  if(modo==='rotulo' || modo==='rotulo-l42')qs.set('tipoRotulo','P');
-  window.open('/api/integracoes?'+qs.toString(),'_blank');
+  if(modo!=='rotulo'&&modo!=='rotulo-l42'){window.open('/api/integracoes?'+qs.toString(),'_blank');return;}
+  try{
+    qs.set('tipoRotulo','P');qs.set('conferirPdf','1');
+    mostrarBalaoSistema('Correios','Conferindo a pré-postagem existente e recuperando o PDF oficial…');
+    const r=await fetch('/api/integracoes?'+qs.toString(),{credentials:'same-origin',cache:'no-store'});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.erro||'HTTP '+r.status);}
+    if(r.headers.get('X-Correios-Aereo-Status')==='SEM_095_INFORMADO'&&!confirm('A API dos Correios não informou a lista de adicionais. O PDF oficial será aberto sem alterações para conferência. A ausência do símbolo não comprova liberação aérea. Confira a classificação real dos produtos antes de postar. Abrir PDF?'))return;
+    const blob=await r.blob();
+    if(!/application\/pdf/i.test(blob.type))throw Error('Os Correios não retornaram um PDF válido.');
+    if(typeof visualizarPdfLeveSofisticatto==='function')visualizarPdfLeveSofisticatto(blob,'Rotulo-oficial-Correios.pdf');
+    else{const url=URL.createObjectURL(blob);window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),120000);}
+  }catch(e){alert('Não foi possível abrir o rótulo oficial: '+e.message);}
 }
 
 function prepostagemModuloCorreiosPayload(a,pre){
@@ -1945,7 +1955,7 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
     }
     geradas.push({idPrePostagem:j.idPrePostagem,codigoObjeto:j.codigoObjeto||'',codigoServico:j.codigoServico,servico:j.servico||'',volumeNumero,pesoKg:pesoPorVolume,diagnosticoAereo:j.diagnosticoAereo||null,statusCorreios:j.diagnosticoAereo?.registroCorreios?.status||'NAO_CONFIRMADO'});
     const dg=j.diagnosticoAereo;
-    if(!dg||dg.impressaoLiberada!==true||dg.codigo095Enviado!==restricaoAerea){
+    if(!dg||(dg.impressaoLiberada!==true&&!(qtdVolumes===1&&dg.rotuloParaConferencia===true))||dg.codigo095Enviado!==restricaoAerea){
       pendenciaEmissaoV577='Pré-postagem criada, mas classificação aérea divergente ou não confirmada. ID preservado; confira o registro oficial antes de imprimir ou gerar novos volumes.';
       break;
     }
@@ -1986,8 +1996,13 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   if(naoConfirmadas.length){
     if(!silencioso)alert('Os Correios retornaram o ID '+String(j.idPrePostagem||'')+' e o rastreio '+String(j.codigoObjeto||'')+', porém o status '+String(j.statusCorreios||'DESCONHECIDO')+' NÃO comprova uma pré-postagem ativa. O registro foi salvo. Confira no portal oficial e não repita a criação.');
   }else{
+    if(j.diagnosticoAereo?.rotuloParaConferencia){
+      mostrarBalaoSistema('Pré-postagem registrada','A API não informou os adicionais. Abra o PDF oficial para conferência; ausência de símbolo não comprova que o conteúdo é permitido por via aérea.');
+      if(!silencioso)alert('Pré-postagem registrada nos Correios. Rastreio: '+j.codigoObjeto+'\nA classificação aérea não foi informada pela API. Confira o PDF oficial e a classificação real dos produtos antes de postar.');
+    }else{
     mostrarBalaoSistema('Pré-postagem confirmada',qtdVolumes>1?`${qtdVolumes} volumes confirmados • ${j.servico||codigo}`:`${j.servico||codigo}${j.codigoObjeto?' • '+j.codigoObjeto:''}`);
     if(!silencioso)alert(qtdVolumes>1?`Pré-postagens confirmadas nos Correios. Volumes: ${qtdVolumes}.`:`Pré-postagem confirmada nos Correios.\nID: ${j.idPrePostagem}\nRastreio: ${j.codigoObjeto||'-'}`);
+    }
   }
   try{localStorage.setItem('sofisticatto_prepostagem_correios_atual',JSON.stringify(prepostagemModuloCorreiosPayload(a,pre)));}catch{}
   // Atualiza o Painel imediatamente para trocar “Gerar pré-postagem” pelos

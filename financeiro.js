@@ -8083,7 +8083,7 @@ async function abrirDocumentoCorreiosOficial(tipo){
     );
 
     const qs=new URLSearchParams({action:'documentos-correios',modo:tipo,idPrePostagem:id});
-    if(rotulo)qs.set('tipoRotulo','P');
+    if(rotulo){qs.set('tipoRotulo','P');qs.set('conferirPdf','1');}
 
     const chave=typeof chaveIntegracoesCotacao==='function'?chaveIntegracoesCotacao():'';
     const resp=await fetch('/api/integracoes?'+qs.toString(),{
@@ -8102,6 +8102,8 @@ async function abrirDocumentoCorreiosOficial(tipo){
       throw new Error(detalhe||`HTTP ${resp.status}`);
     }
 
+    const revisaoAerea=rotulo&&resp.headers.get('X-Correios-Aereo-Status')==='SEM_095_INFORMADO';
+    if(revisaoAerea&&!confirm('A API dos Correios não informou a lista de adicionais. O PDF oficial será aberto sem alterações para conferência. A ausência do símbolo não comprova liberação aérea. Confira a classificação real dos produtos antes de postar. Abrir PDF?')){statusCorreiosOficial('Conferência do PDF cancelada.',false);return;}
     const ct=(resp.headers.get('content-type')||'').toLowerCase();
     const dados=await resp.arrayBuffer();
 
@@ -8121,7 +8123,7 @@ async function abrirDocumentoCorreiosOficial(tipo){
     }
 
     statusCorreiosOficial(
-      tipo==='rotulo-l42'?'✅ Rótulo 100×150 pronto para a Elgin L42-DT.':
+      revisaoAerea?'PDF oficial disponível para conferência; classificação aérea não informada pela API.':tipo==='rotulo-l42'?'✅ Rótulo 100×150 pronto para a Elgin L42-DT.':
       dace?'✅ DACE completa oficial gerada pelos Correios.':
       (rotulo?'✅ Rótulo oficial gerado pelos Correios.':'✅ Declaração oficial aberta corretamente.'),
       true
