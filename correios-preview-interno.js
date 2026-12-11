@@ -1,4 +1,4 @@
-/* Correios V579: prévia interna, recuperação do PDF oficial com conferência aérea. */
+/* Correios V581: prévia interna e diagnóstico separado para divergência 095. */
 (function(){
 "use strict";
 let busy=false,active=null;
@@ -10,6 +10,19 @@ function solicitarDocumento(tipo,id){
   return fetch("/api/integracoes?"+qs.toString(),{credentials:"same-origin",cache:"no-store",headers:chave?{"x-integrations-admin-key":chave}:{}});
 }
 function precisaConferencia(resp){return resp.headers.get("X-Correios-Aereo-Status")==="SEM_095_INFORMADO";}
+async function abrirDiagnosticoV581(id,j){
+  if(j?.codigo!=="CORREIOS_AEREO_V577"||j.diagnosticoDisponivel!==true)return false;
+  const msg="Os Correios registraram uma divergência na classificação aérea (095). A etiqueta para postagem continua bloqueada. Abrir somente uma cópia de diagnóstico, marcada NÃO POSTAR, para conferir o documento?";
+  if(!confirm(msg)){statusCorreiosOficial("Divergência aérea — impressão bloqueada.",false);return true;}
+  const r=await solicitarDocumento("rotulo-diagnostico",id);
+  if(!r.ok){const err=await r.json().catch(()=>({}));throw Error(err.erro||"Diagnóstico indisponível (HTTP "+r.status+").");}
+  if(r.headers.get("X-Correios-Aereo-Status")!=="DIVERGENTE_DIAGNOSTICO")throw Error("Resposta inesperada: diagnóstico não confirmado.");
+  const bytes=await r.arrayBuffer();
+  if(!new TextDecoder().decode(bytes.slice(0,4)).startsWith("%PDF"))throw Error("Cópia de diagnóstico inválida.");
+  preview(new Blob([bytes],{type:"application/pdf"}),"DIAGNÓSTICO — NÃO POSTAR",{diagnostico:true});
+  statusCorreiosOficial("Divergência aérea — cópia de diagnóstico aberta. Impressão da etiqueta bloqueada.",false);
+  return true;
+}
 function preview(blob,name,opcoes={}){
   if(active)active.close();
   const url=URL.createObjectURL(blob),modal=document.createElement("div");
@@ -21,7 +34,7 @@ function preview(blob,name,opcoes={}){
   bar.style.cssText="padding:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:600 14px Arial";
   const title=document.createElement("span");title.textContent=name;title.style.flex="1";
   const frame=document.createElement("iframe");frame.title="Prévia de impressão Correios";frame.style.cssText="flex:1;width:100%;border:0;background:#eee";
-  frame.src=url;
+  frame.src=opcoes.diagnostico?url+"#toolbar=0&navpanes=0":url;
   const btn=(t,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.style.cssText="background:#6446a5;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer";b.onclick=fn;return b;};
   let closed=false;
   const close=()=>{if(closed)return;closed=true;modal.remove();document.removeEventListener("keydown",esc);setTimeout(()=>{URL.revokeObjectURL(url);urlsExtras.forEach(u=>URL.revokeObjectURL(u));},3000);if(active?.modal===modal)active=null;};
@@ -36,7 +49,14 @@ function preview(blob,name,opcoes={}){
       try{
         alta.disabled=true;alta.textContent="Preparando PDF...";
         const resp=await solicitarDocumento("rotulo-l42",opcoes.id);
-        if(!resp.ok)throw Error((await resp.json().catch(()=>({}))).erro||"Erro HTTP "+resp.status);
+        if(!resp.ok){
+          const j=await resp.json().catch(()=>({}));
+          if(resp.status===409&&j.codigo==="CORREIOS_AEREO_V577"){
+            close();
+            if(await abrirDiagnosticoV581(opcoes.id,j))return;
+          }
+          throw Error(j.erro||"Erro HTTP "+resp.status);
+        }
         if(precisaConferencia(resp)&&!opcoes.revisaoAerea){
           if(!confirm(avisoAereo+"\n\nAbrir PDF oficial para conferência?"))return;
           opcoes.revisaoAerea=true;aviso.hidden=false;
@@ -69,7 +89,12 @@ function preview(blob,name,opcoes={}){
   aviso.textContent=avisoAereo;
   aviso.hidden=!opcoes.revisaoAerea;
   if(opcoes.rotulo)bar.append(aviso);
-  bar.append(title,print,download,btn("Fechar",close));panel.append(bar,frame);modal.appendChild(panel);document.body.appendChild(modal);
+  if(opcoes.diagnostico){
+    aviso.hidden=false;aviso.style.background="#fce8e6";aviso.style.color="#a31515";
+    aviso.textContent="DIVERGÊNCIA AÉREA (095) — SOMENTE CONFERÊNCIA. NÃO POSTAR. Confira os produtos e regularize a classificação com os Correios. Esta cópia não é uma etiqueta de transporte.";
+    bar.append(aviso,title,btn("Fechar",close));
+  }else bar.append(title,print,download,btn("Fechar",close));
+  panel.append(bar,frame);modal.appendChild(panel);document.body.appendChild(modal);
   active={modal,close};
 }
 window.abrirDocumentoCorreiosOficial=async function(tipo){
@@ -97,7 +122,14 @@ window.abrirDocumentoCorreiosOficial=async function(tipo){
     if(!resp.ok){
       const ct=resp.headers.get("content-type")||"";
       let detalhe="";
-      if(ct.includes("json")){const j=await resp.json().catch(()=>({}));detalhe=j.erro||j.message||j.mensagem||JSON.stringify(j);}
+      if(ct.includes("json")){
+        const j=await resp.json().catch(()=>({}));
+        if(rotulo&&resp.status===409&&j.codigo==="CORREIOS_AEREO_V577"){
+          if(active)active.close();
+          if(await abrirDiagnosticoV581(id,j))return;
+        }
+        detalhe=j.erro||j.message||j.mensagem||JSON.stringify(j);
+      }
       else detalhe=await resp.text().catch(()=>"");
       throw Error(detalhe||"Correios HTTP "+resp.status);
     }

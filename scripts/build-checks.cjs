@@ -34,6 +34,7 @@ const checks=[
   ["--test","tests/correios-aereo-v578.test.js"],
   ["--check","correios-preview-interno.js"],
   ["--test","tests/correios-preview-v579.test.js"],
+  ["--test","tests/correios-diagnostico-v581.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",

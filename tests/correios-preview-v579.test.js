@@ -22,4 +22,4 @@ async function executarTestes(src,assert){
  ];
  const resultados=[];for(const [nome,fn] of casos){await fn();resultados.push(nome)}return resultados;
 }
-test('V579 — funções efetivamente carregadas pelo visualizador',async()=>{const src=fs.readFileSync('correios-preview-interno.js','utf8');const results=await executarTestes(src,assert.ok);assert.equal(results.length,6);assert.match(fs.readFileSync('index.html','utf8'),/correios-preview-interno\.js\?v=579-conferencia-pdf/)});
+test('V579 — funções efetivamente carregadas pelo visualizador',async()=>{const src=fs.readFileSync('correios-preview-interno.js','utf8');const results=await executarTestes(src,assert.ok);assert.equal(results.length,6);assert.match(fs.readFileSync('index.html','utf8'),/correios-preview-interno\.js\?v=581-diagnostico/)});
