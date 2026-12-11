@@ -1743,14 +1743,15 @@ async function editarEnderecoCepColetaCorreios(id){
   await carregarPainelRodonaves();
 }
 
-function perguntarRestricaoAereaCorreios(){
+function perguntarRestricaoAereaCorreios(resumoV583=''){
   return new Promise(resolve=>{
     const antigo=document.getElementById('modalRestricaoAereaCorreios'); if(antigo)antigo.remove();
     const wrap=document.createElement('div'); wrap.id='modalRestricaoAereaCorreios';
     wrap.style.cssText='position:fixed;inset:0;background:rgba(25,20,55,.48);z-index:100000;display:flex;align-items:center;justify-content:center;padding:18px';
     wrap.innerHTML=`<div style="background:#fff;max-width:650px;width:100%;border-radius:18px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:inherit">
       <div style="font-size:21px;font-weight:800;color:#332d69;margin-bottom:8px">✈️ Declaração de risco — Correios</div>
-      <div style="color:#555;line-height:1.45;margin-bottom:16px">O item que você deseja enviar possui alguma característica de risco que impeça ou restrinja o transporte aéreo?</div>
+      <div style="color:#555;line-height:1.45;margin-bottom:10px">Algum dos itens conferidos possui característica de risco que impeça ou restrinja o transporte aéreo?</div>
+      <div id="corAereoResumoV583" style="white-space:pre-wrap;max-height:110px;overflow:auto;font-size:12px;background:#f5f3fb;border-radius:8px;padding:9px;margin-bottom:8px"></div>
       <label style="display:block;border:2px solid #f1d1d1;border-radius:12px;padding:13px;margin:9px 0;cursor:pointer"><input type="radio" name="correiosAereo" value="sim" style="margin-right:9px"> <b>SIM</b><br><span style="margin-left:25px;color:#666;font-size:13px">Declara que o item possui característica de risco. O sistema envia o adicional 095 e o objeto poderá seguir por via terrestre.</span></label>
       <label style="display:block;border:2px solid #cfe0fb;background:#f8fbff;border-radius:12px;padding:13px;margin:9px 0;cursor:pointer"><input type="radio" name="correiosAereo" value="nao" style="margin-right:9px"> <b>NÃO</b><br><span style="margin-left:25px;color:#4f5d75;font-size:13px">Declara que não está enviando objeto que põe em risco o transporte aéreo. Não envia o adicional 095.</span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;border:1px solid #ddd8f5;background:#faf9ff;border-radius:12px;padding:12px;margin-top:14px;cursor:pointer"><input type="checkbox" id="corAereoCiente" style="margin-top:3px"> <span><b>Eu declaro não enviar objeto proibido no fluxo postal.</b><br><small style="color:#666">Confirmação exigida para concluir a pré-postagem.</small></span></label>
@@ -1758,6 +1759,7 @@ function perguntarRestricaoAereaCorreios(){
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px"><button type="button" id="corAereoCancelar" class="btn">Cancelar</button><button type="button" id="corAereoContinuar" class="btn azul">Continuar pré-postagem</button></div>
     </div>`;
     document.body.appendChild(wrap);
+    const resumo=wrap.querySelector('#corAereoResumoV583');resumo.textContent=resumoV583;resumo.hidden=!resumoV583;
     const fechar=v=>{wrap.remove();resolve(v)};
     wrap.querySelector('#corAereoCancelar').onclick=()=>fechar(null);
     wrap.querySelector('#corAereoContinuar').onclick=()=>{
@@ -1910,20 +1912,7 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   };
   const faltam=[]; if(!destino.cep)faltam.push('CEP');if(!destino.logradouro)faltam.push('logradouro');if(!destino.numero)faltam.push('número');if(!destino.bairro)faltam.push('bairro');if(!destino.cidade)faltam.push('cidade');if(!destino.uf)faltam.push('UF');
   if(faltam.length)throw new Error('Complete o cadastro/endereço do cliente antes de gerar a pré-postagem: '+faltam.join(', ')+'.');
-  let restricaoAerea=false;
-  let cienteObjetoNaoProibido=true;
-  if(!silencioso){
-    const escolha=await perguntarRestricaoAereaCorreios();
-    if(escolha===null)return {ok:false,cancelado:true};
-    // Espelha a pergunta oficial dos Correios:
-    // SIM = possui característica de risco => 095 / terrestre
-    // NÃO = não põe em risco o transporte aéreo => sem 095
-    restricaoAerea=escolha.risco==='sim';
-    cienteObjetoNaoProibido=escolha.cienteObjetoNaoProibido===true;
-  }else{
-    // Não presumir ausência de risco para mercadorias não conferidas.
-    return {ok:false,ignorado:true,erro:'A declaração de risco aéreo exige confirmação explícita do operador.'};
-  }
+  if(silencioso)return {ok:false,ignorado:true,erro:'A declaração de risco aéreo exige confirmação explícita do operador.'};
   const qtdVolumes=Math.max(1,parseInt(a.volumes||d.volumes||1,10)||1);
   const totalKg=numeroColetaApi(a.peso||d.peso)||0;
   const pesoPorVolume=qtdVolumes>1&&totalKg>0?(totalKg/qtdVolumes):totalKg;
@@ -1995,9 +1984,13 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
     itensPorVolumeV580.push(itens);
   }
   const itensDeclaracao=itensPorVolumeV580[0];
+  const resumoV583='NF-e '+numeroFiscal+' — '+qtdVolumes+' volume(s)\n'+itensPorVolumeV580.map((itens,i)=>'Volume '+(i+1)+': '+itens.map(x=>x.quantidade+' × '+x.descricao).join('; ')).join('\n');
+  const escolha=await perguntarRestricaoAereaCorreios(resumoV583);
+  if(escolha===null)return {ok:false,cancelado:true};
+  const restricaoAerea=escolha.risco==='sim',cienteObjetoNaoProibido=escolha.cienteObjetoNaoProibido===true;
   const basePayload={codigoServico:codigo,pesoKg:pesoPorVolume,medidas:d.medidas,numeroNf:numeroFiscal,chaveNFe:chaveFiscal,valorNf:valorPorVolume||d.valor_nf,mercadoria:d.mercadoria||'Cosméticos',itensDeclaracaoConteudo:itensDeclaracao,destino,restricaoAereaConfirmada:restricaoAerea,cienteObjetoNaoProibido,totalVolumes:qtdVolumes,pesoTotalKg:totalKg,valorTotalNf};
   if(restricaoAerea)basePayload.listaServicoAdicional=[{codigoServicoAdicional:'095'}];
-  if(!silencioso)mostrarBalaoSistema('Correios',qtdVolumes>1?`Gerando ${qtdVolumes} pré-postagens • ${pesoPorVolume.toFixed(3).replace('.',',')} kg por volume...`:(restricaoAerea?'Gerando pré-postagem com restrição aérea (095)...':'Gerando pré-postagem liberada para transporte aéreo...'));
+  if(!silencioso)mostrarBalaoSistema('Correios',qtdVolumes>1?`Gerando ${qtdVolumes} pré-postagens • ${pesoPorVolume.toFixed(3).replace('.',',')} kg por volume...`:(restricaoAerea?'Gerando pré-postagem com restrição aérea (095)...':'Enviando declaração SEM restrição aérea aos Correios...'));
 
   const geradas=[];let pendenciaEmissaoV577='';
   for(let volumeNumero=1;volumeNumero<=qtdVolumes;volumeNumero++){
@@ -2013,7 +2006,7 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
     geradas.push({idPrePostagem:j.idPrePostagem,codigoObjeto:j.codigoObjeto||'',codigoServico:j.codigoServico,servico:j.servico||'',volumeNumero,pesoKg:pesoPorVolume,diagnosticoAereo:j.diagnosticoAereo||null,statusCorreios:j.diagnosticoAereo?.registroCorreios?.status||'NAO_CONFIRMADO'});
     const dg=j.diagnosticoAereo;
     if(!dg||(dg.impressaoLiberada!==true&&!(qtdVolumes===1&&dg.rotuloParaConferencia===true))||dg.codigo095Enviado!==restricaoAerea){
-      pendenciaEmissaoV577='Pré-postagem criada, mas classificação aérea divergente ou não confirmada. ID preservado; confira o registro oficial antes de imprimir ou gerar novos volumes.';
+      pendenciaEmissaoV577=dg?.divergenciaRegistro===true&&dg.codigo095Enviado===restricaoAerea?'Os Correios gravaram classificação diferente da declaração enviada (095 enviado: '+(restricaoAerea?'SIM':'NÃO')+'; gravado: '+(dg.registroCorreios?.codigo095Gravado==null?'não informado':dg.registroCorreios.codigo095Gravado?'SIM':'NÃO')+'). O portal respeitou a escolha. ID preservado. Solicite regularização oficial antes de postar.':'Pré-postagem criada, mas classificação aérea não confirmada. ID preservado; confira o registro oficial antes de imprimir ou gerar novos volumes.';
       break;
     }
     }catch(e){
