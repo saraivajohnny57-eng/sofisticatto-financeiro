@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('financeiro.js','utf8');
+const start=src.indexOf('function estadoFiscalV576('),end=src.indexOf('function janelaFiscalConfirmadaV576(',start);
+assert.ok(start>=0&&end>start);
+const estado=vm.runInNewContext(src.slice(start,end)+'\nestadoFiscalV576');
+const now=Date.parse('2026-12-11T11:00:00Z'),past='2026-12-11T10:00:00Z',future='2026-12-11T11:01:05Z',c={ultimo_nsu:'000000000107502'},p={...c,sincronizacao_nsu:{nsu:'000000000107522'}};
+test('sem configuração nunca libera consulta',()=>assert.equal(estado(null,past,now,'producao',true,false).podeConsultar,false));
+test('modo compartilhado impede coleta direta; não altera sincronização local',()=>{assert.equal(estado(c,past,now,'producao',false,false).podeConsultar,false);assert.equal(estado(p,past,now,'producao',false,false).podeSincronizar,true)});
+test('proteção ativa bloqueia consulta e sincronização',()=>{assert.equal(estado(p,future,now,'producao',true,false).restante,65);assert.equal(estado(p,future,now,'producao',true,false).podeSincronizar,false);assert.equal(estado(c,future,now,'producao',true,false).podeConsultar,false)});
+test('liberação visual exige ausência de pendência e janela confirmada',()=>{assert.equal(estado(c,past,now,'producao',true,false).podeConsultar,true);assert.equal(estado(p,past,now,'producao',true,false).podeConsultar,false)});
+test('relógio não libera durante operação',()=>{assert.equal(estado(c,past,now,'producao',true,true).podeConsultar,false);assert.equal(estado(p,past,now,'producao',true,true).podeSincronizar,false)});
+test('homologação mantém fluxo separado',()=>assert.equal(estado(c,past,now,'homologacao',false,false).podeConsultar,true));
+test('timer exclusivamente visual',()=>{const a=src.indexOf('function iniciarRelogioFiscalV576('),z=src.indexOf('function atualizarEstadoConsultaFiscalV479(',a);assert.doesNotMatch(src.slice(a,z),/fetch\(|requisicaoDfeFiscalV477\(|pedirSoap/);assert.match(src.slice(a,z),/atualizarEstadoConsultaFiscalV479\(\)/)});
+test('rejeição revoga janela e invalida cursor, e sucesso atualiza cursor',()=>{assert.match(src,/operacao==="consultar"&&\(!resposta.ok\|\|!dados.ok\)\)\{sefazCursorV545\[ambiente\]=null;revogarJanelaFiscalV576/);assert.match(src,/ultimo_nsu:dados.ultimo_nsu,max_nsu:dados.max_nsu/);assert.match(src,/if\(!janelaFiscalConfirmadaV576\(\)\)throw Error/);});

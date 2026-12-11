@@ -24,6 +24,10 @@ const checks=[
     "tests/sefaz-consumo-v560.test.js"
   ],
   [
+    "--test",
+    "tests/sefaz-coordenacao-v576.test.js"
+  ],
+  [
     "--check",
     "lib/integracoes/sefaz-pontual-v550.js"
   ],

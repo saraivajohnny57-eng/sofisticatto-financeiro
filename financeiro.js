@@ -496,7 +496,12 @@ function abrirPainelFiscalV476(id){
      b.onclick=()=>requisicaoDfeFiscalV477(id);botoes.appendChild(b);
    }
    const resultado=document.createElement("div");resultado.id="sefazResultadoV477";resultado.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:15px;font-size:13px";
-   box.append(tituloConsulta,aviso,label,botoes,resultado);conteudo.appendChild(box);
+   const coordenacao=document.createElement("div");
+   coordenacao.style.cssText="margin:12px 0;padding:12px;border:1px solid #dfd6f1;border-radius:10px;background:#fff";
+   coordenacao.innerHTML='<strong>Coordenação DF-e — C&S / Prestacon / Sofisticatto</strong><p style="margin:6px 0">Use um único coletor incremental por CNPJ. Se o C&S ou a contabilidade estiverem coletando, importe os XMLs já recebidos na seção abaixo, sem nova consulta oficial. Para consultar diretamente, combine uma janela exclusiva e confirme que os demais coletores DF-e estão pausados, inclusive os automáticos.</p><label style="display:flex;gap:8px;align-items:flex-start"><input id="sefazCoordenadoV576" type="checkbox" style="width:auto;margin-top:4px"> Confirmo a janela exclusiva de distribuição DF-e para o Sofisticatto (C&S e Prestacon não consultarão durante a janela e a proteção foi respeitada).</label><div id="sefazEstadoV576" style="white-space:pre-wrap;margin-top:8px;font-size:13px;line-height:1.5"></div><div id="sefazUltimaOperacaoV576" style="white-space:pre-wrap;margin-top:6px;font-size:12px"></div><p style="margin:8px 0 0;font-size:12px"><a href="https://help.cessistemas.com.br/artigo/FormEntradaMercadorias" target="_blank" rel="noopener noreferrer">Manual C&S — Manifestação do destinatário</a> · <a href="https://grupoprestacon.com.br/" target="_blank" rel="noopener noreferrer">Prestacon</a> · <a href="https://www.nfe.fazenda.gov.br/portal/exibirArquivo.aspx?conteudo=P0U3lU1Fe40%3D" target="_blank" rel="noopener noreferrer">NT 2014.002</a></p>';
+   coordenacao.querySelector("#sefazCoordenadoV576").onchange=atualizarEstadoConsultaFiscalV479;
+   box.append(tituloConsulta,aviso,label,coordenacao,botoes,resultado);conteudo.appendChild(box);
+   iniciarRelogioFiscalV576();
    sel.onchange=()=>{resultado.textContent="Ambiente alterado. Use Verificar configuração antes da consulta real.";atualizarEstadoConsultaFiscalV479();};
    atualizarEstadoConsultaFiscalV479();
    montarArquivoFiscalV550(conteudo);
@@ -506,14 +511,15 @@ function abrirPainelFiscalV476(id){
 
 function montarArquivoFiscalV550(host){
  const box=document.createElement('section');box.style.cssText='margin-top:16px;padding:16px;border:1px solid #e0d9f2;border-radius:13px;background:#fbfaff';
- box.innerHTML='<h3>Consulta pontual e arquivo XML</h3><p>Produção. Consultas individuais compartilham a proteção DF-e e não alteram o último NSU incremental. Importação e histórico não consultam a SEFAZ.</p><div class="sefaz-acoes-v476"><select data-p="mode" style="width:auto"><option value="consChNFe">Chave de acesso NF-e</option><option value="consNSU">NSU específico</option></select><input data-p="value" placeholder="Chave de 44 dígitos" style="max-width:100%;width:400px" inputmode="numeric"><button type="button" data-p="consult">Consultar individualmente</button><button type="button" data-p="batch">Recuperar NSUs pendentes (até 10)</button><button type="button" data-p="stop" disabled>Interromper sequência</button></div><p>Recuperação somente sob comando: até 10 tentativas por 65 minutos, sem repetição automática, com interrupção em qualquer rejeição ou resultado incerto.</p><div class="sefaz-acoes-v476"><label>Importar XMLs de fornecedores <input data-p="files" type="file" accept=".xml,text/xml,application/xml" multiple></label><button type="button" data-p="import">Arquivar XMLs selecionados</button><button type="button" data-p="list">Listar arquivo pontual</button></div><progress data-p="progress" hidden style="width:100%"></progress><p data-p="out" role="status" style="white-space:pre-wrap"></p><div data-p="docs"></div>';
+ box.innerHTML='<h3>Consulta pontual e arquivo XML compartilhado</h3><p>Produção. Consultas individuais compartilham a proteção DF-e e não alteram o último NSU incremental. Importação e histórico não consultam a SEFAZ.</p><div class="sefaz-acoes-v476"><select data-p="mode" style="width:auto"><option value="consChNFe">Chave de acesso NF-e</option><option value="consNSU">NSU específico</option></select><input data-p="value" placeholder="Chave de 44 dígitos" style="max-width:100%;width:400px" inputmode="numeric"><button type="button" data-p="consult">Consultar individualmente</button><button type="button" data-p="batch">Recuperar NSUs pendentes (até 10)</button><button type="button" data-p="stop" disabled>Interromper sequência</button></div><p>Recuperação somente sob comando: até 10 tentativas por 65 minutos, sem repetição automática, com interrupção em qualquer rejeição ou resultado incerto.</p><div class="sefaz-acoes-v476"><label>Importar XMLs já baixados (C&S, Prestacon ou fornecedores) <input data-p="files" type="file" accept=".xml,text/xml,application/xml" multiple></label><button type="button" data-p="import">Arquivar XMLs selecionados</button><button type="button" data-p="list">Listar arquivo pontual</button></div><progress data-p="progress" hidden style="width:100%"></progress><p data-p="out" role="status" style="white-space:pre-wrap"></p><div data-p="docs"></div>';
  host.appendChild(box);const $=n=>box.querySelector('[data-p="'+n+'"]'),out=t=>$('out').textContent=t;let busy=false,stop=false;
  $('mode').onchange=()=>{$('value').value='';$('value').placeholder=$('mode').value==='consNSU'?'NSU de até 15 dígitos':'Chave de 44 dígitos'};
- async function call(op,body,extra=''){const key=await chaveAdminColeta();if(!key)throw Error('Autorização administrativa necessária.');const r=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=pontual-'+op+extra,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(op==='xml'&&r.ok)return r.blob();const j=await r.json();if(j.proxima_consulta_em){sefazProximaConsultaV479.producao=j.proxima_consulta_em;atualizarEstadoConsultaFiscalV479()}if(!r.ok||!j.ok)throw Error([j.erro,j.codigo_sefaz?'SEFAZ '+j.codigo_sefaz:null,j.motivo,j.proxima_consulta_em?'Nova consulta após '+new Date(j.proxima_consulta_em).toLocaleString('pt-BR'):null].filter(Boolean).join(' | ')||'HTTP '+r.status);return j}
- async function run(fn){if(busy)return;busy=true;stop=false;for(const b of box.querySelectorAll('button,input,select'))b.disabled=true;$('progress').hidden=false;try{await fn()}catch(e){out(e.message)}finally{busy=false;$('progress').hidden=true;$('progress').removeAttribute('value');for(const b of box.querySelectorAll('button,input,select'))b.disabled=false;$('stop').disabled=true}}
- $('consult').onclick=()=>run(async()=>{const mode=$('mode').value,raw=$('value').value.trim().replace(/\s/g,''),v=mode==='consNSU'&&/^\d{1,15}$/.test(raw)?raw.padStart(15,'0'):raw;if(mode==='consChNFe'?!/^\d{44}$/.test(v):!/^\d{15}$/.test(v))throw Error('Informe chave ou NSU válido.');if(!confirm('Uma consulta REAL à SEFAZ. Confirme que o intervalo DF-e foi respeitado e que outras aplicações não estão consultando simultaneamente. Não altera o cursor incremental. Continuar?'))return;out('Consultando uma única vez…');const j=await call('consultar',{modo:mode,valor:v,confirmar:true});out('SEFAZ '+j.codigo_sefaz+' — '+j.motivo+'\nDocumentos retornados: '+j.recebidos+' | Aptos ao arquivo: '+j.arquivados+'\n'+j.aviso+'\nPróxima consulta: '+new Date(j.proxima_consulta_em).toLocaleString('pt-BR'));});
+ async function call(op,body,extra=''){const key=await chaveAdminColeta();if(!key)throw Error('Autorização administrativa necessária.');const r=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=pontual-'+op+extra,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(op==='xml'&&r.ok)return r.blob();const j=await r.json();if(j.proxima_consulta_em){sefazProximaConsultaV479.producao=j.proxima_consulta_em;atualizarEstadoConsultaFiscalV479()}if(j.codigo_sefaz==='656'){revogarJanelaFiscalV576();registrarOperacaoFiscalV576('Consulta pontual: SEFAZ 656. '+(j.motivo||'')+' Confira a coordenação antes de retomar.')}else if(op==='consultar'&&j.codigo_sefaz){registrarOperacaoFiscalV576('Consulta pontual real: SEFAZ '+j.codigo_sefaz+' — '+(j.motivo||''))}if(!r.ok||!j.ok)throw Error([j.erro,j.codigo_sefaz?'SEFAZ '+j.codigo_sefaz:null,j.motivo,j.proxima_consulta_em?'Nova consulta após '+new Date(j.proxima_consulta_em).toLocaleString('pt-BR'):null].filter(Boolean).join(' | ')||'HTTP '+r.status);return j}
+ async function run(fn){if(busy||sefazOperacaoV576)return;busy=true;sefazPontualOcupadoV576=true;atualizarEstadoConsultaFiscalV479();stop=false;for(const b of box.querySelectorAll('button,input,select'))b.disabled=true;$('progress').hidden=false;try{await fn()}catch(e){out(e.message)}finally{busy=false;sefazPontualOcupadoV576=false;$('progress').hidden=true;$('progress').removeAttribute('value');for(const b of box.querySelectorAll('button,input,select'))b.disabled=false;$('stop').disabled=true;atualizarEstadoConsultaFiscalV479()}}
+ $('consult').onclick=()=>run(async()=>{if(!janelaFiscalConfirmadaV576())throw Error('Confirme primeiro a janela exclusiva no quadro Coordenação DF-e. A importação de XMLs permanece disponível.');const mode=$('mode').value,raw=$('value').value.trim().replace(/\s/g,''),v=mode==='consNSU'&&/^\d{1,15}$/.test(raw)?raw.padStart(15,'0'):raw;if(mode==='consChNFe'?!/^\d{44}$/.test(v):!/^\d{15}$/.test(v))throw Error('Informe chave ou NSU válido.');if(!confirm('Uma consulta REAL à SEFAZ. Confirme que o intervalo DF-e foi respeitado e que outras aplicações não estão consultando simultaneamente. Não altera o cursor incremental. Continuar?'))return;out('Consultando uma única vez…');const j=await call('consultar',{modo:mode,valor:v,confirmar:true});out('SEFAZ '+j.codigo_sefaz+' — '+j.motivo+'\nDocumentos retornados: '+j.recebidos+' | Aptos ao arquivo: '+j.arquivados+'\n'+j.aviso+'\nPróxima consulta: '+new Date(j.proxima_consulta_em).toLocaleString('pt-BR'));});
  $('stop').onclick=()=>{stop=true;$('stop').disabled=true;};
  $('batch').onclick=()=>run(async()=>{
+   if(!janelaFiscalConfirmadaV576())throw Error('Confirme primeiro a janela exclusiva no quadro Coordenação DF-e. A importação de XMLs permanece disponível.');
    if(!confirm('Recuperar até 10 NSUs faltantes reais, em sequência e sem transmitir manifestações? Confirme que o contador e outros sistemas não estão consultando este CNPJ. A sequência para ao primeiro erro, sem repetir.'))return;
    const key=await chaveAdminColeta();if(!key)throw Error('Autorização administrativa necessária.');
    const chosen=sefazLacunaSelecionadaV563;const response=await fetch('/api/integracoes?action=sefaz-dfe&ambiente=producao&operacao=auditar-lacuna'+(chosen?'&intervalo='+encodeURIComponent(chosen.id)+'&inicio='+encodeURIComponent(chosen.inicio):''),{credentials:'same-origin',cache:'no-store',headers:{'x-integrations-admin-key':key}});
@@ -593,33 +599,54 @@ async function executarAuditoriaFiscalV481(){
   ].join("\n\n");
  }catch(e){box.textContent="⚠ Não foi possível concluir o diagnóstico: "+String(e.message||e);}
 }
-// Somente estado visual: sem timers, sem consultas automáticas e sem gravar credenciais no navegador.
+// V576: relógio apenas local; nenhuma requisição automática, nem liberação de bloqueio no servidor.
 const sefazProximaConsultaV479={producao:null,homologacao:null};
 const sefazCursorV545={producao:null,homologacao:null};
-let sefazLacunaSelecionadaV563=null;
+let sefazLacunaSelecionadaV563=null,sefazRelogioV576=null,sefazOperacaoV576=false,sefazPontualOcupadoV576=false;
+function estadoFiscalV576(c,horario,agora,ambiente,coordenado,ocupado){
+ const ms=Date.parse(horario||"");
+ const restante=Number.isFinite(ms)?Math.max(0,Math.ceil((ms-agora)/1000)):0;
+ const pendente=ambiente==="producao"&&!!c?.sincronizacao_nsu;
+ const conhecido=!!c?.ultimo_nsu;
+ return {restante,pendente,conhecido,podeConsultar:conhecido&&!pendente&&!restante&&!ocupado&&(ambiente!=="producao"||coordenado),podeSincronizar:pendente&&!restante&&!ocupado};
+}
+function janelaFiscalConfirmadaV576(){return !!document.getElementById("sefazCoordenadoV576")?.checked}
+function revogarJanelaFiscalV576(){const el=document.getElementById("sefazCoordenadoV576");if(el)el.checked=false;atualizarEstadoConsultaFiscalV479()}
+function registrarOperacaoFiscalV576(texto){const el=document.getElementById("sefazUltimaOperacaoV576");if(el)el.textContent="Última operação nesta tela ("+new Date().toLocaleString("pt-BR")+"): "+texto}
+function iniciarRelogioFiscalV576(){
+ if(sefazRelogioV576!==null)clearInterval(sefazRelogioV576);
+ sefazRelogioV576=setInterval(()=>{if(!document.getElementById("sefazAmbienteV477")){clearInterval(sefazRelogioV576);sefazRelogioV576=null;return}atualizarEstadoConsultaFiscalV479()},1000);
+}
 function atualizarEstadoConsultaFiscalV479(){
  const sel=document.getElementById("sefazAmbienteV477"),btn=document.getElementById("sefazBtnConsultarV479");
  if(!sel||!btn)return;
- const horario=Date.parse(sefazProximaConsultaV479[sel.value]||"");
- const bloqueado=Number.isFinite(horario)&&horario>Date.now();
- const c=sefazCursorV545[sel.value],pendente=sel.value==="producao"&&!!c?.sincronizacao_nsu;
- const sync=document.getElementById("sefazBtnSincronizarV545");if(sync){sync.hidden=sel.value!=="producao";sync.disabled=!pendente;}
- btn.disabled=bloqueado||pendente||!c||!c.ultimo_nsu;
- btn.textContent=!c||!c.ultimo_nsu?"Verifique a configuração primeiro":pendente?"Sincronização NSU pendente":bloqueado?"Consulta bloqueada até "+new Date(horario).toLocaleString("pt-BR"):"Consultar novas NF-e (1 lote)";
- btn.title=bloqueado?"Use Verificar configuração para atualizar o horário de liberação. Nenhuma consulta será enviada à SEFAZ.":"Uma consulta real e manual de até 50 documentos";
+ const horario=sefazProximaConsultaV479[sel.value],c=sefazCursorV545[sel.value],coordenado=janelaFiscalConfirmadaV576();
+ const e=estadoFiscalV576(c,horario,Date.now(),sel.value,coordenado,sefazOperacaoV576||sefazPontualOcupadoV576);
+ const sync=document.getElementById("sefazBtnSincronizarV545");if(sync){sync.hidden=sel.value!=="producao";sync.disabled=!e.podeSincronizar;sync.title=e.restante?"Proteção DF-e ainda ativa":e.pendente?"Atualiza apenas o cursor local, sem consultar a SEFAZ":"Nenhuma referência NSU pendente";}
+ btn.disabled=!e.podeConsultar;
+ btn.textContent=!e.conhecido?"Verifique a configuração primeiro":e.restante?"Consulta bloqueada até "+new Date(horario).toLocaleString("pt-BR"):e.pendente?"Sincronização NSU pendente":sel.value==="producao"&&!coordenado?"Confirme a janela exclusiva":"Consultar novas NF-e (1 lote)";
+ btn.title="Somente consulta manual. A contagem não faz chamadas à SEFAZ nem comprova liberação externa.";
+ const el=document.getElementById("sefazEstadoV576");
+ if(el){
+  const t=e.restante,rel=[Math.floor(t/3600),Math.floor(t%3600/60),t%60].map(n=>String(n).padStart(2,"0")).join(":");
+  const hist=Array.isArray(c?.historico_sincronizacao_nsu)?c.historico_sincronizacao_nsu.at(-1):null;
+  el.textContent=["Cursor local: "+(c?.ultimo_nsu||"verifique a configuração"),"Referência pendente: "+(c?.sincronizacao_nsu?.nsu||"nenhuma conhecida"),e.restante?"Proteção local: "+rel+" (até "+new Date(horario).toLocaleString("pt-BR")+")":"Proteção local: "+(e.conhecido?"sem bloqueio conhecido; respeite a janela dos outros sistemas":"não verificada"),...(hist?["Última sincronização local: "+hist.anterior+" → "+hist.novo+" (nenhuma consulta oficial nessa operação)"]:[]),e.pendente?"Confira as lacunas antes de sincronizar. A sincronização não recupera XMLs.":"",sel.value==="producao"&&!coordenado?"Modo compartilhado: importe XMLs sem consultar a SEFAZ.":""].filter(Boolean).join("\n");
+ }
 }
 async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
  if(usuarioLogado?.tipo!=="financeiro"&&usuarioLogado?.tipo!=="admin")return;
  const result=document.getElementById("sefazResultadoV477"),sel=document.getElementById("sefazAmbienteV477");
- if(!result||!sel)return;
+ if(!result||!sel||sefazOperacaoV576||sefazPontualOcupadoV576)return;
  let payload=null;
  if(operacao==="sincronizar-nsu"){
    const c=sefazCursorV545[sel.value],p=c?.sincronizacao_nsu;
-   if(sel.value!=="producao"||!p)return;
+   if(sel.value!=="producao"||!p){result.textContent="Verifique a configuração; nenhuma referência NSU pendente foi carregada.";return;}
+   if(Date.parse(sefazProximaConsultaV479[sel.value]||"")>Date.now()){result.textContent="Proteção DF-e ativa. A sincronização local respeitará o horário.";return;}
    if(!confirm("NSU atual: "+c.ultimo_nsu+"\nNSU informado pela SEFAZ: "+p.nsu+"\nIntervalo a preservar no histórico: "+(BigInt(c.ultimo_nsu)+1n).toString().padStart(15,"0")+" até "+p.nsu+"\n\nA retomada não recupera automaticamente documentos anteriores. O intervalo ficará disponível para recuperação separada, sem afirmar que os XMLs já foram recebidos. O bloqueio atual será respeitado. Confirmar sincronização?"))return;
    payload={confirmar:true,nsu:p.nsu,anterior:c.ultimo_nsu,referencia:p.registrado_em};
  }
  if(operacao==="consultar"){
+   if(sel.value==="producao"&&!janelaFiscalConfirmadaV576()){result.textContent="Confirme a janela exclusiva. Se outro coletor estiver ativo, importe os XMLs em vez de consultar a SEFAZ.";return;}
    if(!sefazCursorV545[sel.value]?.ultimo_nsu){result.textContent="Verifique a configuração primeiro.";return}
    if(sefazCursorV545[sel.value]?.sincronizacao_nsu){result.textContent="Sincronize o NSU pendente antes de consultar.";return}
    const ate=Date.parse(sefazProximaConsultaV479[sel.value]||"");
@@ -627,8 +654,9 @@ async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
      result.textContent="Consulta suspensa até "+new Date(ate).toLocaleString("pt-BR")+". Use Verificar configuração para conferir sem consumir quota da SEFAZ.";
      atualizarEstadoConsultaFiscalV479();return;
    }
-   if(!confirm("Atenção: isto fará UMA consulta REAL ao Ambiente Nacional da NF-e para o CNPJ da indústria.\n\nNSU de partida: "+sefazCursorV545[sel.value].ultimo_nsu+". Serão processados no máximo 50 documentos, sem transmitir manifestações. Confirme que nenhuma outra aplicação está consultando simultaneamente, se possível. Continuar?"))return;
+   if(!confirm("Atenção: isto fará UMA consulta REAL ao Ambiente Nacional da NF-e para o CNPJ da indústria.\n\nNSU de partida: "+sefazCursorV545[sel.value].ultimo_nsu+". Serão processados no máximo 50 documentos, sem transmitir manifestações. Prossiga somente com a janela exclusiva combinada e após respeitar a proteção DF-e de todos os coletores. Continuar?"))return;
  }
+ sefazOperacaoV576=true;
  result.textContent="Verificando autorização e processando a operação solicitada…";
  const buttons=[...document.querySelectorAll("#sefazConteudoV476 button")];buttons.forEach(x=>x.disabled=true);
  try{
@@ -643,11 +671,12 @@ async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
    });
    const dados=await resposta.json();
    if(dados.proxima_consulta_em)sefazProximaConsultaV479[ambiente]=dados.proxima_consulta_em;
-   if(!resposta.ok||!dados.ok)throw Error((dados.erro||dados.motivo||"Consulta indisponível")+(dados.codigo_sefaz?" (SEFAZ "+dados.codigo_sefaz+")":"")+
+   if(operacao==="consultar"&&(!resposta.ok||!dados.ok)){sefazCursorV545[ambiente]=null;revogarJanelaFiscalV576();registrarOperacaoFiscalV576("Consulta não concluída"+(dados.codigo_sefaz?" — SEFAZ "+dados.codigo_sefaz:"")+"; verifique a configuração sem reenviar. "+(dados.motivo||""));}
+   if(!resposta.ok||!dados.ok)throw Error((dados.erro||dados.motivo||"Consulta indisponível")+(dados.codigo_sefaz?" (SEFAZ "+dados.codigo_sefaz+")":"")+(dados.motivo&&dados.erro?"\nMotivo oficial: "+dados.motivo:"")+
      (dados.nsu_reportado_sefaz?"\nÚltimo NSU informado pela SEFAZ: "+dados.nsu_reportado_sefaz+" (não altera o cursor local automaticamente)":"")+
      (dados.proxima_consulta_em?"\nNova consulta permitida após: "+new Date(dados.proxima_consulta_em).toLocaleString("pt-BR"):""));
    if(operacao==="sincronizar-nsu"){
-     sefazCursorV545[ambiente]=dados.cursor;sefazLacunaSelecionadaV563=null;result.textContent="NSU sincronizado: "+dados.cursor.ultimo_nsu+"\nNenhuma consulta à SEFAZ. Bloqueio preservado até: "+(dados.cursor.proxima_consulta_em?new Date(dados.cursor.proxima_consulta_em).toLocaleString("pt-BR"):"sem bloqueio registrado")+"\nIntervalo anterior preservado no histórico. Clique em Conferir lacunas e histórico NSU para recuperar separadamente. Nenhum documento anterior foi declarado recebido.";
+     sefazCursorV545[ambiente]=dados.cursor;sefazProximaConsultaV479[ambiente]=dados.cursor.proxima_consulta_em||null;sefazLacunaSelecionadaV563=null;registrarOperacaoFiscalV576("Sincronização local — 0 consultas à SEFAZ.");result.textContent="NSU sincronizado: "+dados.cursor.ultimo_nsu+"\nNenhuma consulta à SEFAZ. Bloqueio preservado até: "+(dados.cursor.proxima_consulta_em?new Date(dados.cursor.proxima_consulta_em).toLocaleString("pt-BR"):"sem bloqueio registrado")+"\nIntervalo anterior preservado no histórico. Clique em Conferir lacunas e histórico NSU para recuperar separadamente. Nenhum documento anterior foi declarado recebido.";
    }else if(operacao==="status"){
      const c=dados.cursor||{};sefazCursorV545[ambiente]=c;
      sefazProximaConsultaV479[ambiente]=c.proxima_consulta_em||null;
@@ -693,6 +722,8 @@ async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
        result.appendChild(linha);
      }
    }else{
+     sefazCursorV545[ambiente]={...sefazCursorV545[ambiente],ultimo_nsu:dados.ultimo_nsu,max_nsu:dados.max_nsu,proxima_consulta_em:dados.proxima_consulta_em,sincronizacao_nsu:null};
+     registrarOperacaoFiscalV576("Consulta real — SEFAZ "+dados.codigo_sefaz+"; "+dados.documentos_recebidos+" documento(s).");
      result.textContent=[
        "Consulta oficial concluída: "+dados.codigo_sefaz+" — "+dados.motivo,
        "Documentos retornados: "+dados.documentos_recebidos,
@@ -703,8 +734,8 @@ async function requisicaoDfeFiscalV477(operacao,intervalo="",inicio=""){
        "Manifestação: não transmitida. Use 'Listar documentos gravados' para conferir."
      ].join("\n");
    }
- }catch(e){result.textContent="⚠ "+String(e.message||e)+(operacao==="consultar"?"\nUse Verificar configuração para carregar eventual referência NSU pendente.":"")}
- finally{buttons.forEach(x=>x.disabled=false);atualizarEstadoConsultaFiscalV479()}
+ }catch(e){if(operacao==="consultar"){sefazCursorV545[sel.value]=null;revogarJanelaFiscalV576()}result.textContent="⚠ "+String(e.message||e)+(operacao==="consultar"?"\nUse Verificar configuração para carregar eventual referência NSU pendente. Não repita uma consulta de resultado incerto.":"")}
+ finally{sefazOperacaoV576=false;buttons.forEach(x=>x.disabled=false);atualizarEstadoConsultaFiscalV479()}
 }
 
 async function baixarXmlFiscalV477(nsu,ambiente){
