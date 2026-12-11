@@ -1,4 +1,4 @@
-/* Correios V584: PDF oficial intacto com aviso de restrição terrestre confirmada. */
+/* Correios V585: impressão térmica 100×150 também com restrição oficial. */
 (function(){
 "use strict";
 let busy=false,active=null;
@@ -15,12 +15,13 @@ const avisoTerrestreV584="Os Correios registraram o adicional 095, embora você 
 async function abrirTerrestreV584(id,j){
   if(j?.codigo!=="CORREIOS_AEREO_V577"||j.terrestreDisponivelV584!==true)return false;
   if(!confirm(avisoTerrestreV584+"\n\nConfirma que vai respeitar a restrição oficial e deseja abrir o PDF original?")){if(typeof statusCorreiosOficial==="function")statusCorreiosOficial("Abertura cancelada.",false);return true;}
-  const r=await solicitarDocumento("rotulo",id,true);
+  const r=await solicitarDocumento("rotulo-l42",id,true);
   if(!r.ok){const err=await r.json().catch(()=>({}));throw Error(err.erro||"Rótulo indisponível (HTTP "+r.status+").");}
   if(r.headers.get("X-Correios-Aereo-Status")!=="RESTRICAO_TERRESTRE_OFICIAL")throw Error("O registro oficial mudou. Confira novamente a pré-postagem.");
   const bytes=await r.arrayBuffer();
   if(!new TextDecoder().decode(bytes.slice(0,4)).startsWith("%PDF"))throw Error("PDF oficial inválido.");
-  preview(new Blob([bytes],{type:"application/pdf"}),"Rotulo-oficial-Correios-restricao-terrestre.pdf",{rotulo:true,id,terrestreV584:true});
+  if(r.headers.get("X-Correios-Formato")!=="100x150")throw Error("O servidor não confirmou o formato térmico 100×150.");
+  preview(new Blob([bytes],{type:"application/pdf"}),"Rotulo-Correios-restricao-terrestre-100x150.pdf",{rotulo:true,id,terrestreV584:true});
   if(typeof statusCorreiosOficial==="function")statusCorreiosOficial("PDF oficial aberto com restrição terrestre preservada.",true);
   return true;
 }
@@ -59,6 +60,24 @@ function preview(blob,name,opcoes={}){
   const download=btn("Baixar arquivo",()=>{const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();});
   // PDF original preservado: não converter em imagem, JPEG ou canvas,
   // pois isso suaviza os códigos de barras e as letras pequenas.
+  if(opcoes.terrestreV584){
+    const alta=btn("Imprimir 100×150 (nítido)",()=>{try{frame.contentWindow.focus();frame.contentWindow.print();}catch(e){alert("Use o botão Imprimir do visualizador.");}});
+    alta.style.background="#17653c";bar.append(alta);
+    const dica=document.createElement("small");
+    dica.textContent="PDF 100×150 mm. Selecione papel 100×150 mm na impressora térmica e escala 100% (tamanho real).";
+    dica.style.cssText="display:block;width:100%;font:12px Arial;color:#444";bar.append(dica);
+    const originalBtn=btn("PDF oficial original",async()=>{
+      try{
+        originalBtn.disabled=true;
+        const r=await solicitarDocumento("rotulo",opcoes.id,true);
+        if(!r.ok||r.headers.get("X-Correios-Aereo-Status")!=="RESTRICAO_TERRESTRE_OFICIAL")throw Error("Confira novamente o registro oficial.");
+        const bytes=await r.arrayBuffer();
+        if(!new TextDecoder().decode(bytes.slice(0,4)).startsWith("%PDF"))throw Error("PDF inválido.");
+        const u=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));urlsExtras.push(u);
+        const a=document.createElement("a");a.href=u;a.download="Rotulo-oficial-Correios-original.pdf";document.body.appendChild(a);a.click();a.remove();
+      }catch(e){alert(e.message)}finally{originalBtn.disabled=false}
+    });bar.append(originalBtn);
+  }
   if(opcoes.rotulo&&!opcoes.terrestreV584){
     const alta=btn("Imprimir 100×150 (nítido)",async()=>{
       try{
@@ -105,7 +124,7 @@ function preview(blob,name,opcoes={}){
   aviso.textContent=avisoAereo;
   aviso.hidden=!opcoes.revisaoAerea;
   if(opcoes.terrestreV584){
-    aviso.hidden=false;aviso.textContent="RESTRIÇÃO AÉREA OFICIAL (095) — respeite o transporte terrestre. PDF original sem alterações. "+avisoTerrestreV584;
+    aviso.hidden=false;aviso.textContent="RESTRIÇÃO AÉREA OFICIAL (095) — respeite o transporte terrestre. Formato térmico 100×150; conteúdo e sinalização oficial preservados. "+avisoTerrestreV584;
   }
   if(opcoes.rotulo)bar.append(aviso);
   if(opcoes.diagnostico){

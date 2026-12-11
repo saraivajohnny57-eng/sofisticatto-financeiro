@@ -38,6 +38,7 @@ const checks=[
   ["--test","tests/correios-identidade-v582.test.js"],
   ["--test","tests/correios-declaracao-v583.test.js"],
   ["--test","tests/correios-terrestre-v584.test.js"],
+  ["--test","tests/correios-termica-v585.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",
