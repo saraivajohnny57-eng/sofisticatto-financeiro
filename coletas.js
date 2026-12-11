@@ -119,6 +119,38 @@ function atualizarVendedoraClienteColeta(){
   botao.textContent=c?.vendedora_id?"Editar vendedora":"Vincular vendedora";
   botao.disabled=!c;
 }
+// V580 — Itens vinculados à NF-e e ao destinatário, nunca à lista global da última etiqueta.
+let coletaItensNfeV580=null;
+function extrairItensNfeColetaV580(xml){
+ const get=(r,t)=>r?.getElementsByTagNameNS?.('*',t)[0]?.textContent?.trim()||r?.getElementsByTagName(t)[0]?.textContent?.trim()||'';
+ const nodes=(r,t)=>Array.from(r?.getElementsByTagNameNS?.('*',t)||r?.getElementsByTagName(t)||[]);
+ if(!xml||nodes(xml,'parsererror').length)throw Error('XML inválido.');
+ const infs=nodes(xml,'infNFe');
+ if(infs.length!==1)throw Error('Selecione o XML de uma única NF-e.');
+ const inf=infs[0],ide=nodes(inf,'ide')[0],dest=nodes(inf,'dest')[0];
+ const chave=String(inf.getAttribute('Id')||'').replace(/^NFe/i,'');
+ const numero=get(ide,'nNF'),documento=get(dest,'CNPJ')||get(dest,'CPF');
+ if(!/^\d{44}$/.test(chave)||chave.slice(20,22)!=='55'||!numero||String(Number(chave.slice(25,34)))!==String(Number(numero))||!/^\d{11}$|^\d{14}$/.test(documento))throw Error('NF-e sem identificação válida.');
+ const itens=nodes(inf,'det').map(det=>{
+   const p=nodes(det,'prod')[0],descricao=get(p,'xProd'),q=get(p,'qCom'),v=get(p,'vUnCom');
+   if(!descricao||!/^\d+(?:\.\d+)?$/.test(q)||!/^\d+(?:\.\d+)?$/.test(v)||!Number.isFinite(Number(q))||!Number.isFinite(Number(v))||Number(q)<=0||Number(v)<0)throw Error('Item da NF-e sem descrição, quantidade ou valor comercial válido.');
+   return {descricao,conteudo:descricao,quantidade:Number(q),valor:Number(v),codigo:get(p,'cProd'),unidade:get(p,'uCom')};
+ });
+ if(!itens.length)throw Error('NF-e sem produtos.');
+ return {chave,numero,documento,itens};
+}
+function itensNfeCorrespondemV580(meta,d){
+ const dig=x=>String(x??'').replace(/\D/g,'');
+ const chave=dig(d?.chave_nfe||d?.chave_nf),numero=dig(d?.numero_nf),doc=dig(d?.cnpj_destino);
+ return !!(meta&&Array.isArray(meta.itens)&&meta.itens.length&&chave&&chave===meta.chave&&numero&&Number(numero)===Number(meta.numero)&&doc&&doc===meta.documento);
+}
+function itensNfeDoFormularioV580(){
+ return itensNfeCorrespondemV580(coletaItensNfeV580,{chave_nfe:cv('coletaChaveNfeFiscal'),numero_nf:cv('coletaNumeroNf'),cnpj_destino:cv('coletaCnpjDestino')})?coletaItensNfeV580:null;
+}
+function validarItensDeclaracaoV580(itens){
+ return Array.isArray(itens)&&itens.length>0&&itens.every(x=>typeof x.descricao==='string'&&x.descricao.trim().length>=5&&x.descricao.trim().length<=100&&Number.isSafeInteger(x.quantidade)&&x.quantidade>0&&typeof x.valor==='number'&&Number.isFinite(x.valor)&&x.valor>0);
+}
+
 async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
   if(!arquivo)return;
   if(!/\.xml$/i.test(arquivo.name)||arquivo.size>5*1024*1024)return alert("Selecione um arquivo XML de até 5 MB.");
@@ -132,10 +164,7 @@ async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
     const nf=get(ide,"nNF"),chave=String(inf.getAttribute("Id")||"").replace(/^NFe/i,"");
     if(!/^\d{44}$/.test(chave)||!nf)throw Error("NF-e sem chave válida ou número.");
     const nome=get(dest,"xNome"),doc=get(dest,"CNPJ")||get(dest,"CPF");
-    // Mantém a chave da NF-e vinculada aos dados do agendamento.
-    // A chave também pode ser informada manualmente quando não há XML.
-    const campoChave=ce("coletaChaveNfeFiscal");
-    if(campoChave)campoChave.value=chave;
+    const itensNfe=extrairItensNfeColetaV580(xml);
     const atual=ce("coletaNumeroNf")?.value?.trim();
     if(atual&&atual!==nf&&!confirm("A NF atual é "+atual+" e o XML é da NF "+nf+". Substituir os dados?"))return;
     const endereco=dest?.getElementsByTagName("enderDest")[0];
@@ -172,8 +201,10 @@ async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
     if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if((val||escolha?.dados)&&ce(id))ce(id).value=val||'';
     if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575=escolha?.dados?'1':'';
     if(escolha?.dados&&!enderecoXml.coletaNumeroDestino)alert('NF '+nf+' importada. Endereço de entrega reconhecido. Informe o número do imóvel no campo Número destino antes de salvar ou solicitar a coleta.');
+    const campoChave=ce("coletaChaveNfeFiscal");if(campoChave)campoChave.value=chave;
+    coletaItensNfeV580=itensNfe;
     if(typeof atualizarPreviaColeta==="function")atualizarPreviaColeta();
-    const info=ce("coletaXmlStatus");if(info)info.textContent="NF "+nf+" importada. "+(cliente&&divergentes.length?(usarXml?"Endereço do XML aplicado somente nesta coleta.":"Endereço cadastrado preservado."):"")+" Confira os dados antes de salvar."+(escolha?.dados&&!enderecoXml.coletaNumeroDestino?' PENDÊNCIA: número do imóvel de entrega.':'');
+    const info=ce("coletaXmlStatus");if(info)info.textContent="NF "+nf+" importada. "+itensNfe.itens.length+" item(ns) da nota disponíveis para os Correios. "+(cliente&&divergentes.length?(usarXml?"Endereço do XML aplicado somente nesta coleta.":"Endereço cadastrado preservado."):"")+" Confira os dados antes de salvar."+(escolha?.dados&&!enderecoXml.coletaNumeroDestino?' PENDÊNCIA: número do imóvel de entrega.':'');
   }catch(e){alert("Não foi possível importar XML: "+e.message)}
 }
 function configurarArrastarXmlColeta(){
@@ -252,7 +283,7 @@ function conferirEnderecoRodapeColetaV575(){
  if(faltam.length){alert('Confira o endereço de entrega do rodapé: '+faltam.join(', ')+'.');return false}
  return true;
 }
-function dadosColeta(){return{solicitante:cv("coletaSolicitante"),telefone_origem:cv("coletaTelefoneOrigem"),tipo_frete:cv("coletaTipoFrete")==="FOB"?"DESTINO (FOB)":"REMETENTE (CIF)",cnpj_origem:cv("coletaCnpjOrigem"),razao_origem:cv("coletaRazaoOrigem"),cep_origem:cv("coletaCepOrigem"),endereco_origem:cv("coletaEnderecoOrigem"),cnpj_destino:cv("coletaCnpjDestino"),razao_destino:cv("coletaRazaoDestino"),cep_destino:cv("coletaCepDestino"),cidade_destino:cv("coletaCidadeDestino"),endereco_destino:cv("coletaEnderecoDestino"),numero_destino:cv("coletaNumeroDestino"),complemento_destino:cv("coletaComplementoDestino"),bairro_destino:cv("coletaBairroDestino"),volumes:cv("coletaVolumes"),peso:cv("coletaPeso"),valor_nf:coletaMoeda(cv("coletaValorNf")),numero_nf:cv("coletaNumeroNf"),chave_nfe:cv("coletaChaveNfeFiscal").replace(/\D/g,""),medidas:cv("coletaMedidas"),natureza:cv("coletaNatureza"),mercadoria:cv("coletaMercadoria"),embalagem:cv("coletaEmbalagem"),horario_limite:cv("coletaHorarioLimite"),pausa:cv("coletaPausa"),referencia:cv("coletaReferencia"),localizacao:cv("coletaLocalizacao")}}
+function dadosColeta(){return{itens_nfe_v580:itensNfeDoFormularioV580(),solicitante:cv("coletaSolicitante"),telefone_origem:cv("coletaTelefoneOrigem"),tipo_frete:cv("coletaTipoFrete")==="FOB"?"DESTINO (FOB)":"REMETENTE (CIF)",cnpj_origem:cv("coletaCnpjOrigem"),razao_origem:cv("coletaRazaoOrigem"),cep_origem:cv("coletaCepOrigem"),endereco_origem:cv("coletaEnderecoOrigem"),cnpj_destino:cv("coletaCnpjDestino"),razao_destino:cv("coletaRazaoDestino"),cep_destino:cv("coletaCepDestino"),cidade_destino:cv("coletaCidadeDestino"),endereco_destino:cv("coletaEnderecoDestino"),numero_destino:cv("coletaNumeroDestino"),complemento_destino:cv("coletaComplementoDestino"),bairro_destino:cv("coletaBairroDestino"),volumes:cv("coletaVolumes"),peso:cv("coletaPeso"),valor_nf:coletaMoeda(cv("coletaValorNf")),numero_nf:cv("coletaNumeroNf"),chave_nfe:cv("coletaChaveNfeFiscal").replace(/\D/g,""),medidas:cv("coletaMedidas"),natureza:cv("coletaNatureza"),mercadoria:cv("coletaMercadoria"),embalagem:cv("coletaEmbalagem"),horario_limite:cv("coletaHorarioLimite"),pausa:cv("coletaPausa"),referencia:cv("coletaReferencia"),localizacao:cv("coletaLocalizacao")}}
 function modeloAtualColeta(){return coletaModelos.find(m=>String(m.id)===cv("coletaModeloId"))||coletaModelos[0]}
 function renderizarModeloColeta(texto,d){return String(texto||"").replace(/\{\{([a-z0-9_]+)\}\}/gi,(_,k)=>d[k]||"-").replace(/\n{3,}/g,"\n\n").trim()}
 function atualizarPreviaColeta(){sincronizarHorarioLimiteApiColeta();const m=modeloAtualColeta();ce("coletaPreviaMensagem").value=m?renderizarModeloColeta(m.texto,dadosColeta()):""}
@@ -429,7 +460,7 @@ async function salvarAgendamentoColeta(){if(!conferirEnderecoRodapeColetaV575())
   await carregarAgendamentosColeta();
   mostrarPainelColeta("historico");
 }
-function limparFormularioColeta(){if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575='';["coletaAgendamentoId","coletaCotacaoId","coletaRespostaId","coletaClienteId","coletaClienteBusca","coletaCnpjDestino","coletaRazaoDestino","coletaCepDestino","coletaCidadeDestino","coletaVolumes","coletaPeso","coletaValorNf","coletaNumeroNf","coletaLocalizacao","coletaObservacao","coletaProtocoloCotacao","coletaComentarioApi","coletaEnderecoDestino","coletaNumeroDestino","coletaComplementoDestino","coletaBairroDestino"].forEach(id=>{if(ce(id))ce(id).value=""});atualizarPreviaColeta();atualizarVendedoraClienteColeta()}
+function limparFormularioColeta(){coletaItensNfeV580=null;if(ce("coletaChaveNfeFiscal"))ce("coletaChaveNfeFiscal").value="";if(ce("coletaXmlStatus"))ce("coletaXmlStatus").textContent="Importe o XML da NF-e para preencher os dados e os produtos.";if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575='';["coletaAgendamentoId","coletaCotacaoId","coletaRespostaId","coletaClienteId","coletaClienteBusca","coletaCnpjDestino","coletaRazaoDestino","coletaCepDestino","coletaCidadeDestino","coletaVolumes","coletaPeso","coletaValorNf","coletaNumeroNf","coletaLocalizacao","coletaObservacao","coletaProtocoloCotacao","coletaComentarioApi","coletaEnderecoDestino","coletaNumeroDestino","coletaComplementoDestino","coletaBairroDestino"].forEach(id=>{if(ce(id))ce(id).value=""});atualizarPreviaColeta();atualizarVendedoraClienteColeta()}
 function montarHistoricoColetas(){
   const tb=ce("coletaTabelaHistorico");if(!tb)return;
   const q=normalizarNomeEmail(cv("coletaBuscaHistorico")),s=cv("coletaFiltroStatus");
@@ -464,6 +495,8 @@ async function abrirRastreioDaColeta(id){
 function editarAgendamentoColeta(id){if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575='';const a=coletaAgendamentos.find(x=>String(x.id)===String(id));if(!a)return;const d=a.dados||{};ce("coletaAgendamentoId").value=a.id;ce("coletaCotacaoId").value=a.cotacao_id||"";ce("coletaRespostaId").value=a.resposta_cotacao_id||"";ce("coletaClienteId").value=a.cliente_id||"";ce("coletaClienteBusca").value=a.cliente_nome||"";ce("coletaTransportadoraId").value=a.transportadora_id||"";if(a.modelo_id)ce("coletaModeloId").value=a.modelo_id;ce("coletaTipoFrete").value=a.tipo_frete||"CIF";const map={solicitante:"coletaSolicitante",telefone_origem:"coletaTelefoneOrigem",cnpj_origem:"coletaCnpjOrigem",razao_origem:"coletaRazaoOrigem",cep_origem:"coletaCepOrigem",endereco_origem:"coletaEnderecoOrigem",cnpj_destino:"coletaCnpjDestino",razao_destino:"coletaRazaoDestino",cep_destino:"coletaCepDestino",cidade_destino:"coletaCidadeDestino",volumes:"coletaVolumes",peso:"coletaPeso",numero_nf:"coletaNumeroNf",medidas:"coletaMedidas",natureza:"coletaNatureza",mercadoria:"coletaMercadoria",embalagem:"coletaEmbalagem",horario_limite:"coletaHorarioLimite",pausa:"coletaPausa",referencia:"coletaReferencia",localizacao:"coletaLocalizacao",endereco_destino:"coletaEnderecoDestino",numero_destino:"coletaNumeroDestino",complemento_destino:"coletaComplementoDestino",bairro_destino:"coletaBairroDestino"};Object.entries(map).forEach(([k,id])=>{if(ce(id))ce(id).value=d[k]||""});ce("coletaObservacao").value=a.observacao||"";atualizarPreviaColeta();mostrarPainelColeta("nova")
 if(ce("coletaNumeroNfRastreio"))ce("coletaNumeroNfRastreio").value=a.numero_nf||a?.dados?.numero_nf||a?.dados?.numero_nfe||"";
 if(ce("coletaChaveNfeFiscal"))ce("coletaChaveNfeFiscal").value=a.chave_nfe||a?.dados?.chave_nfe||a?.dados?.chave_nf||"";
+coletaItensNfeV580=d.itens_nfe_v580||null;
+if(ce("coletaXmlStatus"))ce("coletaXmlStatus").textContent=itensNfeDoFormularioV580()?"Produtos da NF-e "+d.numero_nf+" recuperados da coleta.":"Importe o XML para preencher os produtos da declaração.";
 if(ce("coletaChaveNfeRastreio"))ce("coletaChaveNfeRastreio").value=a.chave_nfe||a?.dados?.chave_nfe||a?.dados?.chave_nf||"";
 if(ce("coletaNumeroCteRastreio"))ce("coletaNumeroCteRastreio").value=a.numero_cte||a?.dados?.numero_cte||"";
 if(ce("coletaProtocoloRastreio"))ce("coletaProtocoloRastreio").value=a.protocolo_rastreio||a.protocolo_cotacao||"";
@@ -515,6 +548,10 @@ async function abrirColetaComDadosCotacao(cotacao,resposta,transportadora,agenda
   mostrarPainelColeta("nova");
 
   const d=dadosColetaDaCotacao(cotacao,resposta.tipo_frete);
+  const salvo=agendamentoId?(coletaAgendamentos||[]).find(x=>String(x.id)===String(agendamentoId)):null;
+  coletaItensNfeV580=salvo?.dados?.itens_nfe_v580||null;
+  if(ce("coletaChaveNfeFiscal"))ce("coletaChaveNfeFiscal").value=salvo?.dados?.chave_nfe||"";
+  if(ce("coletaXmlStatus"))ce("coletaXmlStatus").textContent="Importe o XML da NF-e para preencher os produtos.";
   ce("coletaAgendamentoId").value=agendamentoId||"";
   ce("coletaCotacaoId").value=cotacao.id||"";
   ce("coletaRespostaId").value=resposta.id||"";
@@ -1735,19 +1772,16 @@ function perguntarRestricaoAereaCorreios(){
 }
 
 
-async function coletarItensDeclaracaoPrePostagemCorreios(dados={}){
+async function coletarItensDeclaracaoPrePostagemCorreios(dados={},opcoes={}){
   const numeroItem=v=>{
+    if(typeof v==='number')return v;
     if(typeof numeroCorreios==='function')return numeroCorreios(v);
     const n=Number(String(v??'').trim().replace(/\./g,'').replace(',','.').replace(/[^0-9.-]/g,''));
     return Number.isFinite(n)?n:0;
   };
-  const atuais=(typeof correiosItens!=="undefined" && Array.isArray(correiosItens)?correiosItens:[])
-    .filter(x=>String(x?.conteudo||"").trim())
-    .map(x=>({descricao:String(x.conteudo||"").trim(),quantidade:Math.max(1,Number(x.quantidade||1)),valor:numeroItem(x.valor)}));
-  const temEspecifico=atuais.some(x=>!/^COSM[ÉE]TICOS?$/i.test(x.descricao));
-  const fallback=String(dados.mercadoria||"").trim();
-  let itens=(temEspecifico?atuais:(fallback?[{descricao:fallback,quantidade:1,valor:numeroColetaApi(dados.valor_nf)||0}]:[]))
-    .filter(x=>x.descricao && x.descricao.length>=5);
+  let meta=itensNfeCorrespondemV580(dados.itens_nfe_v580,dados)?dados.itens_nfe_v580:null;
+  let itens=meta&&!opcoes.volumeManual?meta.itens.map(x=>({...x})):[];
+  let origem=meta?(opcoes.volumeManual?'XML da NF '+meta.numero+' disponível como referência. Informe somente os itens deste volume.':'Produtos preenchidos pelo XML da NF-e '+meta.numero+'. Confira antes de confirmar.'):'Sem itens de XML vinculados. Importe a nota ou informe os produtos reais manualmente.';
 
   return new Promise(resolve=>{
     const wrap=document.createElement('div');
@@ -1760,6 +1794,12 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={}){
             <div style="font-size:14px;color:#70688c;line-height:1.4">Adicione cada produto separadamente. A pré-postagem só continuará quando você clicar em <b>Confirmar conteúdo</b>.</div>
           </div>
           <button type="button" id="corItensFechar" aria-label="Fechar" style="border:0;background:#eeeaf9;color:#5548a8;border-radius:10px;width:38px;height:38px;font-size:22px;cursor:pointer">×</button>
+        </div>
+        <div style="padding:10px 12px;margin:0 0 12px;background:#f1eef9;border-radius:10px;font-size:13px">
+          <div id="corItensOrigem"></div>
+          <input type="file" id="corItensXmlV580" accept=".xml,text/xml,application/xml" style="display:none">
+          <button type="button" id="corItensImportarV580" style="margin-top:8px;border:1px solid #d8d1ef;background:#fff;color:#5548a8;border-radius:8px;padding:8px;cursor:pointer">Importar XML da NF-e</button>
+          <div id="corItensReferenciaV580" style="margin-top:5px;white-space:pre-wrap"></div>
         </div>
         <div style="display:grid;grid-template-columns:minmax(0,1fr) 120px 150px auto;gap:10px;align-items:end;background:#f7f5fc;border:1px solid #e2ddf4;border-radius:14px;padding:14px">
           <label style="font-size:12px;font-weight:700;color:#5548a8">Descrição
@@ -1775,6 +1815,7 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={}){
         </div>
         <div id="corItensErro" style="display:none;margin:10px 0 0;padding:9px 11px;background:#fff1f0;border:1px solid #ffc8c4;border-radius:9px;color:#b42318;font-size:13px"></div>
         <div id="corItensLista" style="margin-top:14px"></div>
+        <div id="corItensTotalV580" style="margin-top:10px;text-align:right;font-weight:700;color:#5548a8"></div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;border-top:1px solid #ece8f5;padding-top:16px">
           <button type="button" id="corItensCancelar" style="border:1px solid #d8d1ef;background:#fff;color:#5548a8;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer">Cancelar</button>
           <button type="button" id="corItensConfirmar" style="border:0;background:#5a4fa3;color:#fff;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer">Confirmar conteúdo</button>
@@ -1788,16 +1829,20 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={}){
     const escapar=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const render=()=>{
       const box=q('#corItensLista');
+      q('#corItensOrigem').textContent=origem+(opcoes.volumeManual?' — Volume '+opcoes.volumeManual+'/'+opcoes.totalVolumes:'');
+      q('#corItensReferenciaV580').textContent=opcoes.volumeManual&&meta?meta.itens.map(x=>x.descricao+' • '+x.quantidade+' × '+moeda(x.valor)).join('\n'):'';
+      q('#corItensTotalV580').textContent=itens.length+' item(ns) • Total '+moeda(itens.reduce((s,x)=>s+x.quantidade*x.valor,0));
       if(!itens.length){box.innerHTML='<div style="padding:18px;text-align:center;border:1px dashed #d8d1ef;border-radius:12px;color:#81799b">Nenhum item adicionado.</div>';return;}
-      box.innerHTML=`<div style="display:grid;gap:8px">${itens.map((x,i)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 120px auto;gap:10px;align-items:center;border:1px solid #e5e0f3;border-radius:12px;padding:11px 12px;background:#fff"><div><div style="font-size:11px;color:#81799b">Descrição</div><b>${escapar(x.descricao)}</b></div><div><div style="font-size:11px;color:#81799b">Qtd.</div>${x.quantidade}</div><div><div style="font-size:11px;color:#81799b">Valor</div>${moeda(x.valor)}</div><button type="button" data-remover="${i}" style="border:0;background:#d9362b;color:#fff;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer">Excluir</button></div>`).join('')}</div>`;
+      box.innerHTML=`<div style="display:grid;gap:8px">${itens.map((x,i)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 120px auto;gap:10px;align-items:center;border:1px solid #e5e0f3;border-radius:12px;padding:11px 12px;background:#fff"><div><div style="font-size:11px;color:#81799b">Descrição</div><b>${escapar(x.descricao)}</b></div><div><div style="font-size:11px;color:#81799b">Qtd.</div>${x.quantidade}</div><div><div style="font-size:11px;color:#81799b">Valor unitário</div>${moeda(x.valor)}</div><button type="button" data-remover="${i}" style="border:0;background:#d9362b;color:#fff;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer">Excluir</button></div>`).join('')}</div>`;
       box.querySelectorAll('[data-remover]').forEach(b=>b.onclick=()=>{itens.splice(Number(b.dataset.remover),1);render();});
     };
     const adicionar=()=>{
       limparErro();
       const descricao=String(q('#corItemDescricao').value||'').trim();
-      const quantidade=Math.max(1,parseInt(q('#corItemQuantidade').value||'1',10)||1);
+      const quantidade=Number(q('#corItemQuantidade').value);
       const valor=numeroItem(q('#corItemValor').value);
-      if(descricao.length<5){erro('Informe uma descrição com pelo menos 5 caracteres.');q('#corItemDescricao').focus();return;}
+      if(descricao.length<5||descricao.length>100){erro('Informe uma descrição de 5 a 100 caracteres.');q('#corItemDescricao').focus();return;}
+      if(!Number.isSafeInteger(quantidade)||quantidade<=0){erro('Informe a quantidade inteira positiva deste item.');return;}
       if(!(valor>0)){erro('Informe o valor unitário do item.');q('#corItemValor').focus();return;}
       itens.push({descricao,conteudo:descricao,quantidade,valor});
       q('#corItemDescricao').value='';q('#corItemQuantidade').value='1';q('#corItemValor').value='';
@@ -1812,17 +1857,27 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={}){
     };
     document.addEventListener('keydown',bloquearEnter,true);
     q('#corItemAdicionar').onclick=adicionar;
+    const xmlInput=q('#corItensXmlV580');
+    q('#corItensImportarV580').onclick=()=>xmlInput.click();
+    xmlInput.onchange=async()=>{
+      const arquivo=xmlInput.files?.[0];if(!arquivo)return;
+      try{
+        if(!/\.xml$/i.test(arquivo.name)||arquivo.size>5*1024*1024)throw Error('Selecione XML de até 5 MB.');
+        const xml=new DOMParser().parseFromString(await arquivo.text(),'application/xml');
+        const novo=extrairItensNfeColetaV580(xml);
+        if(!itensNfeCorrespondemV580(novo,dados))throw Error('O XML não corresponde à chave, número e destinatário desta coleta.');
+        if(itens.length&&!confirm('Substituir os itens atuais pelos produtos deste XML?'))return;
+        meta=novo;dados.itens_nfe_v580=novo;
+        itens=opcoes.volumeManual?[]:novo.itens.map(x=>({...x}));
+        origem='XML da NF-e '+novo.numero+' importado. Confira os itens'+(opcoes.volumeManual?' deste volume.':'.');
+        limparErro();render();
+      }catch(e){erro(e.message)}finally{xmlInput.value=''}
+    };
     q('#corItensFechar').onclick=()=>fechar(null);
     q('#corItensCancelar').onclick=()=>fechar(null);
     q('#corItensConfirmar').onclick=()=>{
       limparErro();
-      if(!itens.length){erro('Adicione pelo menos um item antes de continuar.');return;}
-      try{
-        if(typeof correiosItens!=="undefined"){
-          correiosItens=itens.map(x=>({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random()),conteudo:x.descricao,quantidade:x.quantidade,valor:Number(x.valor||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}));
-          if(typeof montarItensCorreios==='function')montarItensCorreios();
-        }
-      }catch{}
+      if(!validarItensDeclaracaoV580(itens)){erro('Confira a descrição (5 a 100 caracteres), quantidade inteira positiva e valor unitário positivo de cada produto. Não arredondamos quantidades da NF-e automaticamente.');return;}
       fechar(itens.map(x=>({...x})));
     };
     wrap.addEventListener('click',e=>{if(e.target===wrap)fechar(null);});
@@ -1880,15 +1935,9 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   // (ex.: 327 kg) como se fosse um único pacote.
   const valorTotalNf=numeroColetaApi(d.valor_nf)||0;
   const valorPorVolume=qtdVolumes>1&&valorTotalNf>0?(valorTotalNf/qtdVolumes):valorTotalNf;
-  let itensDeclaracao=[];
-  if(!silencioso){
-    itensDeclaracao=await coletarItensDeclaracaoPrePostagemCorreios(d);
-    if(itensDeclaracao===null)return {ok:false,cancelado:true};
-  }else{
-    itensDeclaracao=(typeof correiosItens!=="undefined"&&Array.isArray(correiosItens)?correiosItens:[]).filter(x=>String(x?.conteudo||"").trim()).map(x=>({descricao:String(x.conteudo).trim(),conteudo:String(x.conteudo).trim(),quantidade:Math.max(1,Number(x.quantidade||1)),valor:typeof numeroCorreios==="function"?numeroCorreios(x.valor):0}));
-  }
   // NF-e opcionalmente já vinculada à coleta. Se faltar, oferece XML ou chave.
   let chaveFiscal=String(a.chave_nfe||d.chave_nfe||d.chave_nf||'').replace(/\D/g,'');
+  let itensXmlV580=d.itens_nfe_v580||null;
   if(!silencioso && chaveFiscal.length!==44){
     const escolha=await new Promise(resolve=>{
       const fundo=document.createElement('div');
@@ -1915,13 +1964,13 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
           const docXml=(dest?.getElementsByTagName('CPF')[0]?.textContent||dest?.getElementsByTagName('CNPJ')[0]?.textContent||'').replace(/\D/g,'');
           const docColeta=String(d.cnpj_destino||cliente?.cpf_cnpj||'').replace(/\D/g,'');
           if(docXml&&docColeta&&docXml!==docColeta)throw Error('O CPF/CNPJ do destinatário do XML é diferente do destinatário da coleta.');
-          fechar({tipo:'xml',chave});
+          fechar({tipo:'xml',chave,itensNfe:extrairItensNfeColetaV580(doc)});
         }catch(e){alert('Não foi possível utilizar o XML: '+e.message);input.value='';}
       };
       document.body.appendChild(fundo);
     });
     if(escolha.tipo==='cancelar')return {ok:false,cancelado:true};
-    if(escolha.tipo==='xml')chaveFiscal=escolha.chave;
+    if(escolha.tipo==='xml'){chaveFiscal=escolha.chave;itensXmlV580=escolha.itensNfe;}
     else{
       const informada=prompt('Informe os 44 dígitos da chave da NF-e autorizada:','');
       if(informada===null)return {ok:false,cancelado:true};
@@ -1938,6 +1987,14 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   if(numeroCadastro&&String(Number(numeroCadastro))!==numeroFiscal&&!silencioso){
     if(!confirm('A chave é da NF '+numeroFiscal+', diferente da NF '+numeroCadastro+' da coleta. Deseja continuar com a nota da chave?'))return {ok:false,cancelado:true};
   }
+  const dadosItensV580={...d,chave_nfe:chaveFiscal,numero_nf:numeroFiscal,cnpj_destino:destino.cpfCnpj,itens_nfe_v580:itensXmlV580};
+  const itensPorVolumeV580=[];
+  for(let v=1;v<=qtdVolumes;v++){
+    const itens=await coletarItensDeclaracaoPrePostagemCorreios(dadosItensV580,qtdVolumes>1?{volumeManual:v,totalVolumes:qtdVolumes}:{});
+    if(itens===null)return {ok:false,cancelado:true};
+    itensPorVolumeV580.push(itens);
+  }
+  const itensDeclaracao=itensPorVolumeV580[0];
   const basePayload={codigoServico:codigo,pesoKg:pesoPorVolume,medidas:d.medidas,numeroNf:numeroFiscal,chaveNFe:chaveFiscal,valorNf:valorPorVolume||d.valor_nf,mercadoria:d.mercadoria||'Cosméticos',itensDeclaracaoConteudo:itensDeclaracao,destino,restricaoAereaConfirmada:restricaoAerea,cienteObjetoNaoProibido,totalVolumes:qtdVolumes,pesoTotalKg:totalKg,valorTotalNf};
   if(restricaoAerea)basePayload.listaServicoAdicional=[{codigoServicoAdicional:'095'}];
   if(!silencioso)mostrarBalaoSistema('Correios',qtdVolumes>1?`Gerando ${qtdVolumes} pré-postagens • ${pesoPorVolume.toFixed(3).replace('.',',')} kg por volume...`:(restricaoAerea?'Gerando pré-postagem com restrição aérea (095)...':'Gerando pré-postagem liberada para transporte aéreo...'));
@@ -1946,7 +2003,7 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   for(let volumeNumero=1;volumeNumero<=qtdVolumes;volumeNumero++){
     try{
     if(!silencioso && qtdVolumes>1) mostrarBalaoSistema('Correios',`Gerando volume ${volumeNumero}/${qtdVolumes}...`);
-    const payload={...basePayload,volumeNumero};
+    const payload={...basePayload,volumeNumero,itensDeclaracaoConteudo:itensPorVolumeV580[volumeNumero-1]};
     const r=await fetch('/api/integracoes?action=criar-prepostagem-correios',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok){
@@ -1967,7 +2024,7 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   }
   const j=geradas[0]||{};
   const pre={emissaoParcialV577:geradas.length!==qtdVolumes,pendenciaEmissaoV577,idPrePostagem:j.idPrePostagem,codigoObjeto:j.codigoObjeto||'',codigoServico:j.codigoServico||codigo,servico:j.servico||'',gerada_em:new Date().toISOString(),prepostagens:geradas,quantidadeVolumes:qtdVolumes,pesoTotalKg:totalKg,pesoPorVolumeKg:pesoPorVolume,restricaoAereaConfirmada:restricaoAerea,cienteObjetoNaoProibido,transporteAereo:restricaoAerea?'nao':'pode',diagnosticoAereo:j.diagnosticoAereo||null};
-  const novosDados={...d,codigo_servico_correios:codigo,prepostagem_correios:pre};
+  const novosDados={...d,chave_nfe:chaveFiscal,numero_nf:numeroFiscal,itens_nfe_v580:itensNfeCorrespondemV580(dadosItensV580.itens_nfe_v580,dadosItensV580)?dadosItensV580.itens_nfe_v580:null,conteudo_correios_por_volume_v580:itensPorVolumeV580,codigo_servico_correios:codigo,prepostagem_correios:pre};
   if(j.cepUtilizado && String(j.cepUtilizado)!==String(j.cepOriginal||'')){
     novosDados.cep_destino=String(j.cepUtilizado).replace(/(\d{5})(\d{3})/,'$1-$2');
     mostrarBalaoSistema('CEP específico usado pelos Correios',novosDados.cep_destino);
