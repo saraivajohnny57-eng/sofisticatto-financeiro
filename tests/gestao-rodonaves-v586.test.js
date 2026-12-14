@@ -13,8 +13,8 @@ async function checks(mod,assert){
  const handler=mod.criarHandler({a,s,f,timeout:()=>undefined});
  async function req(body){let result;const res={setHeader(){},status(s){this.s=s;return this},json(j){result={status:this.s,body:j}}};await handler({method:body?'POST':'GET',body},res);return result}
  let n=0;function ok(x){n++;assert(x,'cenário '+n)}
- let r=await req();ok(r.status===200&&!JSON.stringify(r.body).includes('segredo-antigo'));ok(r.body.usuarios.length===1&&!r.body.usuarios[0].autorizado);
- u=fin;r=await req();ok(r.status===403&&writes===0);
+ let r=await req();ok(r.status===200&&!JSON.stringify(r.body).includes('segredo-antigo'));ok(r.body.usuarios.length===1&&r.body.usuarios[0].autorizado);
+ u=fin;r=await req();ok(r.status===200&&writes===0);
  u=admin;r=await req({operacao:'autorizar',usuario_id:'u2',autorizado:true});ok(r.status===200&&writes===1);
  u=fin;r=await req();ok(r.status===200&&!r.body.admin&&r.body.usuarios.length===0);
  r=await req({operacao:'autorizar',usuario_id:'u2',autorizado:false});ok(r.status===403);
@@ -27,6 +27,12 @@ async function checks(mod,assert){
  r=await req();ok(!!r.body.renovado_em&&!JSON.stringify(r.body).includes('nova senha'));
  active=false;r=await req();ok(r.status===403);active=true;origin=false;r=await req();ok(r.status===403);origin=true;
  u=admin;r=await req({operacao:'autorizar',usuario_id:'u2',autorizado:false});ok(r.status===200);u=fin;r=await req();ok(r.status===403);
+ r=await req({operacao:'salvar',username:'novo',password:'teste'});ok(r.status===403&&writes===3);
+ u=admin;r=await req({operacao:'autorizar',usuario_id:'u2',autorizado:true});ok(r.status===200);u=fin;r=await req();ok(r.status===200);
+ u={...fin,id:'u3',tipo:'banco'};r=await req();ok(r.status===403);
+ u={...fin,id:'u4',tipo:'vendedora_rastreio'};r=await req();ok(r.status===403);
+ u={...fin,id:'u5',tipo:'cobranca'};r=await req();ok(r.status===403);
+ u={...fin,id:'u6',login:'novo-financeiro'};r=await req();ok(r.status===200);
  return n;
 }
-test('V586: 21 cenários de rotação, autorização e falha segura',async()=>assert.equal(await checks(require('../lib/integracoes/gestao-rodonaves-v586'),assert.ok),21));
+test('V586: 28 cenários de rotação, autorização por perfil e falha segura',async()=>assert.equal(await checks(require('../lib/integracoes/gestao-rodonaves-v586'),assert.ok),28));
