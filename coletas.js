@@ -2562,6 +2562,7 @@ async function carregarRastreamentosLogistica(sentido){
     }
     rastreamentosLogistica=[...unicos.values()];
   }
+  if(sentido==="saida")await rastRecuperarVendedorasV589(rastreamentosLogistica).catch(e=>console.warn("V589 vínculo visual:",e.message));
   const todosRastreiosDoSentido=[...rastreamentosLogistica];
   if(sentido==="saida"){
     // O painel mostra TODAS as transportadoras cadastradas, mas prioriza no topo
@@ -2609,7 +2610,7 @@ async function carregarRastreamentosLogistica(sentido){
     <td>${escaparHtmlEmail(x.frete_transportadoras?.nome||"Não informada")}${integradoV464?`<div class="rastreio-metodo">● Rastreio automático</div>`:(siteV464?`<div class="rastreio-metodo">Integração automática pendente</div>`:"")}</td>
     <td>${escaparHtmlEmail(x.numero_nfe||"—")}</td>
     <td>${escaparHtmlEmail((/correios|coreios/i.test(x.frete_transportadoras?.nome||"")&&x.protocolo_rastreio)?x.protocolo_rastreio:(x.numero_cte||x.protocolo_rastreio||"—"))}</td>
-    <td>${estadoRedespachoV523(x)?"Pendente — redespacho":x.previsao_entrega?new Date(x.previsao_entrega+"T12:00:00").toLocaleDateString("pt-BR"):"Não informada"}</td>
+    <td>${estadoRedespachoV523(x)?"Pendente — redespacho":escaparHtmlEmail(rastPrevisaoListaV589(x).texto)}</td>
     <td>
       <span class="coleta-status-painel ${classeStatusRastreamento(statusVisualRastreamento(x))}">${statusLabelRastreamento(statusVisualRastreamento(x))}</span>
       ${x.ultima_ocorrencia?`<div class="rastreio-ultima-ocorrencia">${escaparHtmlEmail(x.ultima_ocorrencia)}</div>`:""}
@@ -2714,6 +2715,7 @@ async function carregarRastreamentosEntregues(){
   }
   await carregarClientesRastreioV415();
   if(typeof carregarVendedorasEmail==='function'&&(typeof emailVendedoras==='undefined'||!emailVendedoras.length))await carregarVendedorasEmail();
+  await rastRecuperarVendedorasV589(rastreamentosEntregues).catch(e=>console.warn("V589 vínculo visual:",e.message));
   renderRastreamentosEntregues();
 }
 
@@ -3072,13 +3074,13 @@ function rastreioPodeAtualizarV440(r){
  // completar a NF-e/chave ou receber um diagnóstico específico.
  return !!r?.id;
 }
-async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarregar=true}={}){
+async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarregar=true,chaveAdmin=null}={}){
  const original=botao?.textContent||'Atualizar rastreio';
  if(botao){botao.disabled=true;botao.textContent='Consultando SSW por NF-e...';}
  try{
   const chave=String(rastro.chave_nfe||'').replace(/\D/g,'');
   if(chave.length!==44)throw new Error('A chave NF-e de 44 dígitos é obrigatória.');
-  const admin=await chaveAdminColeta();if(!admin)throw new Error('Informe a chave administrativa.');
+  const admin=chaveAdmin||await chaveAdminColeta();if(!admin)throw new Error('Informe a chave administrativa.');
   const resp=await fetch('/api/integracoes?action=descobrir-xml-ssw',{
    method:'POST',headers:{'Content-Type':'application/json','x-integrations-admin-key':admin},
    body:JSON.stringify({notas:[{chave}]})
@@ -3549,7 +3551,11 @@ async function criarOuVincularRastreioDaColeta(agendamentoId,payload,origemExter
     coletaAgendamentoId:agendamentoId
   });
 
+  let clienteColeta=null;
+  if(payload.cliente_id){const q=await banco.from("email_clientes").select("id,vendedora_id").eq("id",payload.cliente_id).maybeSingle();if(!q.error)clienteColeta=q.data;}
+  const vinculoV589=clienteColeta&&(!existente?.cliente_id||String(existente.cliente_id)===String(clienteColeta.id))?{...(!existente?.cliente_id?{cliente_id:clienteColeta.id}:{}),...(!existente?.vendedora_id&&clienteColeta.vendedora_id?{vendedora_id:clienteColeta.vendedora_id}:{})}:{};
   const rastreioPayload={
+    ...vinculoV589,
     sentido:"saida",
     parceiro_nome:payload.cliente_nome||existente?.parceiro_nome||"Cliente",
     transportadora_id:payload.transportadora_id,
@@ -4720,7 +4726,7 @@ function previsaoRastreioV415(rastro,vivo,eventos=[]){
     const dt=new Date(ano+"-"+partes[1].padStart(2,"0")+"-"+partes[0].padStart(2,"0")+"T12:00:00");
     if(!Number.isNaN(dt.getTime()))return {texto:dt.toLocaleDateString("pt-BR"),origem:'Ocorrência da transportadora'};
   }
-  if(rastro.previsao_entrega)return {texto:rastDataV543(String(rastro.previsao_entrega).slice(0,10))||'Não informada',origem:'Cadastro do rastreio'};
+  const fallback=rastPrevisaoListaV589(rastro);if(fallback.dia)return {texto:fallback.texto,origem:'Cadastro/retorno da transportadora'};if(fallback.texto!=='Não informada')return {texto:fallback.texto,origem:'Prazo informado pela Rodonaves (não é uma data confirmada)'};
   return {texto:'Não informada pela transportadora',origem:''};
 }
 
@@ -4812,12 +4818,13 @@ function rastFichaV543(r,v,eventos,a,prev){
 function rastRotaV543(r){
  const n=nomeNormalizadoTransportadora(r.frete_transportadoras?.nome||'');
  const nf=String(r.numero_nfe||'').replace(/\D/g,''),chave=String(r.chave_nfe||'').replace(/\D/g,''),protocolo=String(r.protocolo_rastreio||'').trim(),cte=String(r.numero_cte||'').trim();
- if(/correios/.test(n))return /^[A-Z]{2}\d{9}[A-Z]{2}$/i.test(protocolo||cte)?{action:'consultar-rastreio-correios',codigo:(protocolo||cte).toUpperCase()}:null;
+ if(/correios|coreios/.test(n))return {action:'consultar-rastreio-correios',codigo:/^[A-Z]{2}\d{9}[A-Z]{2}$/i.test(protocolo||cte)?(protocolo||cte).toUpperCase():''};
  if(/rodonaves/.test(n))return nf||chave.length===44||protocolo||cte?{action:'consultar-rastreio-rodonaves',nfe:nf,chave_nfe:chave.length===44?chave:'',protocolo,cte}:null;
  if(/braspress/.test(n))return nf?{action:'consultar-rastreio-braspress',nfe:nf}:null;
  if(/(^| )alfa( |$)/.test(n))return nf&&rastreioAlfaAutorizadaV464()?{action:'consultar-rastreio-alfa',nfe:nf}:null;
  if(/(^| )uniao( |$)/.test(n))return null;
- if((transportadoraEhSSW(n)||/^SSW Tracking DANFE/i.test(r.metodo_consulta||''))&&(nf||chave.length===44))return {action:'consultar-rastreio-ssw'};
+ if(chave.length===44&&rastreioDanfeV440(r))return {action:'danfe-v440'};
+ if((transportadoraEhSSW(n)||chave.length===44)&&(nf||chave.length===44))return {action:'consultar-rastreio-ssw'};
  return null;
 }
 async function rastAtualizarFilaV543(){
@@ -4825,34 +4832,53 @@ async function rastAtualizarFilaV543(){
  atualizacaoTodosRastreiosEmAndamento=true;let d;
  try{
   const admin=await chaveAdminColeta();if(!admin)return;
-  await carregarTransportadorasRastreamentoIntegrado();
   d=rastDialogV542('Atualizar NFs e objetos rastreáveis');
+  const bar=d.querySelector('progress'),status=d.querySelector('[data-status]');
+  status.textContent='Carregando lista atual de saídas e vínculos das coletas…';
+  await carregarTransportadorasRastreamentoIntegrado();
+  // Não depende da lista global compartilhada com Entradas nem da busca da tela.
+  const rows=await banco.from('logistica_rastreamentos').select('*,frete_transportadoras(nome)').eq('sentido','saida').order('created_at',{ascending:false}).limit(1000);
+  if(rows.error)throw rows.error;
+  const registros=(rows.data||[]).filter(r=>r.sentido==='saida');
+  const vinculados=await rastRecuperarVendedorasV589(registros,{persistir:true});
+  await carregarRastreamentosLogistica('saida');
   const ativos=(rastreamentosLogistica||[]).filter(r=>r.sentido==='saida'&&!['entregue','recebido','cancelado'].includes(r.status));
-  const fila=ativos.map(r=>({r,rota:rastRotaV543(r)})),aptos=fila.filter(x=>x.rota),bar=d.querySelector('progress'),status=d.querySelector('[data-status]');
+  const fila=ativos.map(r=>({r,rota:rastRotaV543(r)})),aptos=fila.filter(x=>x.rota);
   bar.max=Math.max(aptos.length,1);bar.value=0;
-  let ok=0,pend=0,feitos=0;const retornos=[];
+  let ok=0,pend=0,feitos=0;const retornos=[],detalhes=[];
   for(const {r,rota} of aptos){
    if(!d.open)break;
    status.textContent='Consultando '+(feitos+1)+' de '+aptos.length+' • NF '+(r.numero_nfe||'—')+' • '+(r.frete_transportadoras?.nome||'');
    try{
-    const q=new URLSearchParams({registro_id:String(r.id)});for(const [k,v] of Object.entries(rota))if(v)q.set(k,v);
-    const resp=await fetch('/api/integracoes?'+q,{headers:{'x-integrations-admin-key':admin}});
-    const x=await resp.json().catch(()=>({}));
-    const confirmado=resp.ok&&x.ok!==false&&!x.semEventos&&!x.semOcorrencias&&!x.semAtualizacao&&!x.aguardandoColeta;
+    let x,confirmado=false;
+    if(rota.action==='danfe-v440'){
+     confirmado=await atualizarRastreioDanfeV440(r,null,{silencioso:true,recarregar:false,chaveAdmin:admin});
+     x={statusBruto:confirmado?'Ocorrências gravadas pelo Tracking DANFE':'Sem ocorrência confirmada pelo Tracking DANFE'};
+    }else{
+     const q=new URLSearchParams({registro_id:String(r.id)});for(const [k,v] of Object.entries(rota))if(v)q.set(k,v);
+     const resp=await fetch('/api/integracoes?'+q,{headers:{'x-integrations-admin-key':admin},signal:AbortSignal.timeout(45000),cache:'no-store'});
+     x=await resp.json().catch(()=>({}));
+     confirmado=resp.ok&&x.ok===true&&!x.semEventos&&!x.semOcorrencias&&!x.semAtualizacao&&!x.aguardandoColeta;
+     if(!resp.ok&&!x.erro)x.erro='HTTP '+resp.status;
+    }
     if(confirmado)ok++;else{pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:x.erro||x.statusBruto||'Sem nova ocorrência confirmada',sugestaoTransportadora:x.sugestaoTransportadora||null});}
-   }catch(e){pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:e.message});}
+    detalhes.push({r,texto:confirmado?'Retorno confirmado: '+(x.statusBruto||x.status||'consulta concluída'):(x.erro||x.motivo||x.statusBruto||'Sem nova ocorrência confirmada')});
+   }catch(e){pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:e.message});detalhes.push({r,texto:'Falha: '+e.message});}
    feitos++;bar.value=feitos;
   }
   await carregarRastreamentosLogistica('saida');await carregarRastreamentosEntregues();
   if(d.open){
-   status.textContent=feitos+' de '+aptos.length+' consultas executadas • '+ok+' com retorno útil • '+pend+' pendentes • '+(fila.length-aptos.length)+' sem rota/identificador disponível.';
-   for(const {r} of fila.filter(x=>!x.rota))retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:'Sem integração ou identificador disponível para consulta automática.'});
+   status.textContent=feitos+' de '+aptos.length+' consultas executadas • '+ok+' com retorno útil • '+pend+' pendentes • '+(fila.length-aptos.length)+' sem rota/identificador • '+vinculados.vinculados+' vínculo(s) recuperado(s) • '+vinculados.erros+' falha(s) de vínculo.';
+   for(const {r} of fila.filter(x=>!x.rota)){retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:'Sem integração ou identificador disponível para consulta automática.'});detalhes.push({r,texto:'Sem rota ou identificador disponível'});}
    await rastMostrarSugestoesV542(d,ativos,retornos,'Resultado das consultas manuais');
+   const area=d.querySelector('[data-lista]'),h=document.createElement('h3');h.textContent='Resultado individual das remessas';area.append(h);
+   for(const item of detalhes){const p=document.createElement('p');p.textContent=(item.r.frete_transportadoras?.nome||'—')+' • NF '+(item.r.numero_nfe||'—')+' • '+item.texto;area.append(p);}
    if(!aptos.length)bar.value=1;
   }
  }catch(e){if(d?.open)d.querySelector('[data-status]').textContent='Falha: '+e.message;else alert(e.message);}
  finally{atualizacaoTodosRastreiosEmAndamento=false;}
 }
+
 function rastSituacaoColetaV543(a,day,x){
  const st=statusColetaPainel(a);
  if(['cancelado','cancelamento_solicitado','nao_coletada'].includes(st))return statusLabelColeta(st)+' • Registro do portal';
@@ -5484,4 +5510,49 @@ async function diagnosticarDFeV445(){
   const ul=document.createElement('ul');itens.forEach(x=>{const li=document.createElement('li');li.textContent=x;ul.append(li)});box.append(ul);
   const aviso=document.createElement('p');aviso.textContent=d.aviso+' A busca Rodonaves e o rastreamento SSW existentes continuam disponíveis nos botões ao lado.';box.append(aviso);
  }catch(e){box.textContent='⚠ '+String(e.message||'Erro ao verificar pré-requisitos');}
+}
+
+/* V589 — dados oficiais de previsão e vínculo determinístico da coleta. */
+function rastDataOficialV589(v){
+ const s=String(v??'').trim();let iso='';
+ const a=s.match(/^(20\d{2})-(\d{2})-(\d{2})(?:$|[T ])/);
+ const b=s.match(/^(\d{1,2})\/(\d{1,2})\/(20\d{2})(?:$|[T ])/);
+ if(a)iso=a[1]+'-'+a[2]+'-'+a[3];else if(b)iso=b[3]+'-'+b[2].padStart(2,'0')+'-'+b[1].padStart(2,'0');
+ if(!iso)return '';const d=new Date(iso+'T12:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===iso?iso:'';
+}
+function rastPrevisaoListaV589(r){
+ const a=r.consulta_api||{},o=a.retorno||a.dados||{},p=Array.isArray(o)?o[0]||{}:Array.isArray(o.Data)?o.Data[0]||{}:Array.isArray(o.data)?o.data[0]||{}:o;
+ const datas=[r.previsao_entrega,a.previsaoEntrega,p.NewDateSchedule,p.DeliveryForecast,p.ExpectedDeliveryDate,p.EstimatedDeliveryDate,p.previsaoEntrega];
+ for(const v of datas){const d=rastDataOficialV589(v);if(d)return {texto:d.split('-').reverse().join('/'),dia:d};}
+ const n=Number(a.prazoEntregaDias??p.ExpectedDeliveryDays??p.expectedDeliveryDays);
+ if(/rodonaves/i.test(r.frete_transportadoras?.nome||'')&&Number.isInteger(n)&&n>0&&n<=365)return {texto:n+' dia(s) — prazo API; data não informada',dia:''};
+ return {texto:'Não informada',dia:''};
+}
+function rastVinculoColetaV589(r,a,clientes){
+ if(r.sentido!=='saida'||!a||String(a.id)!==String(r.coleta_agendamento_id)||!a.cliente_id)return null;
+ if(a.transportadora_id&&r.transportadora_id&&String(a.transportadora_id)!==String(r.transportadora_id))return null;
+ if(r.cliente_id&&String(r.cliente_id)!==String(a.cliente_id))return null;
+ const cliente=clientes.find(x=>String(x.id)===String(a.cliente_id));if(!cliente)return null;
+ const p={};if(!r.cliente_id)p.cliente_id=cliente.id;if(!r.vendedora_id&&cliente.vendedora_id)p.vendedora_id=cliente.vendedora_id;
+ return Object.keys(p).length?p:null;
+}
+async function rastRecuperarVendedorasV589(registros,{persistir=false}={}){
+ if(usuarioEhVendedoraRastreio?.())return {vinculados:0,erros:0};
+ const pend=registros.filter(r=>r.sentido==='saida'&&r.coleta_agendamento_id&&(!r.cliente_id||!r.vendedora_id));
+ const ids=[...new Set(pend.map(r=>r.coleta_agendamento_id))],agendas=[],clientes=[];let erros=0,vinculados=0;
+ for(let i=0;i<ids.length;i+=100){const q=await banco.from('coleta_agendamentos').select('id,cliente_id,transportadora_id').in('id',ids.slice(i,i+100));if(q.error)erros++;else agendas.push(...(q.data||[]));}
+ const cids=[...new Set(agendas.map(a=>a.cliente_id).filter(Boolean))];
+ for(let i=0;i<cids.length;i+=100){const q=await banco.from('email_clientes').select('id,nome,cpf_cnpj,vendedora_id').in('id',cids.slice(i,i+100));if(q.error)erros++;else clientes.push(...(q.data||[]));}
+ for(const cli of clientes){const i=rastClientesV415.findIndex(x=>String(x.id)===String(cli.id));if(i>=0)rastClientesV415[i]=cli;else rastClientesV415.push(cli);}
+ for(const r of pend){
+  const a=agendas.find(x=>String(x.id)===String(r.coleta_agendamento_id));
+  const p=rastVinculoColetaV589(r,a,clientes);if(!p)continue;
+  if(!persistir){Object.assign(r,p);continue;}
+  let q=banco.from('logistica_rastreamentos').update(p).eq('id',r.id).eq('coleta_agendamento_id',r.coleta_agendamento_id);
+  if(r.cliente_id)q=q.eq('cliente_id',r.cliente_id);else q=q.is('cliente_id',null);
+  if(p.vendedora_id)q=q.is('vendedora_id',null);
+  const res=await q.select('id,cliente_id,vendedora_id').maybeSingle();
+  if(res.error||!res.data){erros++;continue;}Object.assign(r,res.data);vinculados++;
+ }
+ return {vinculados,erros};
 }
