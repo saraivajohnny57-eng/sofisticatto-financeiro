@@ -2037,10 +2037,26 @@ SOFISTICATTO COSMÉTICOS</textarea>
         <div class="email-acoes">
           <button class="btn verde" onclick="abrirNovaIntegracaoTransportadora()">+ Novo convite</button>
           <button class="btn roxo" onclick="abrirMotorIntegracoes()">Motor de Integrações V1</button>
+          <button class="btn verde" onclick="abrirGestaoRodonavesV586()">Gerenciar APIs — Rodonaves</button>
           <button class="btn azul" onclick="carregarIntegracoesTransportadoras()">Atualizar</button>
         </div>
       </div>
 
+      <dialog id="r586Dialog" style="border:1px solid #ddd5f4;border-radius:14px;padding:22px;width:min(650px,92vw);max-height:88vh;color:#29223f;">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><h2 style="color:#5a4fa3;">Gerenciar APIs — Rodonaves</h2><button type="button" id="r586Fechar" class="btn azul">Fechar</button></div>
+        <p>Informe as novas credenciais da API. A atualização vale para o cadastro em uso na operação real.</p>
+        <div id="r586Status" role="status" style="white-space:pre-wrap;background:#f5f2fb;border-radius:8px;padding:10px;margin-bottom:10px;"></div>
+        <button type="button" id="r586Atualizar" class="btn azul">Atualizar situação</button>
+        <div id="r586Campos" hidden>
+          <p id="r586Data"></p><p><strong>Serviços:</strong> rastreio, cotação, coleta, destinatário e CEP.</p>
+          <label style="display:block;margin-top:10px;">Novo usuário<input id="r586Usuario" autocomplete="off" maxlength="250" style="display:block;width:100%;"></label>
+          <label style="display:block;margin-top:10px;">Nova senha<input id="r586Senha" type="password" autocomplete="new-password" maxlength="500" style="display:block;width:100%;"></label>
+          <button type="button" id="r586Mostrar" class="btn azul" style="margin:8px 0;">Mostrar/ocultar senha</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;"><button type="button" id="r586Testar" class="btn azul">Testar conexão</button><button type="button" id="r586Salvar" class="btn verde">Testar e salvar credenciais</button></div>
+          <p>A senha anterior não é exibida. Só haverá substituição após autenticação aprovada.</p>
+          <hr><div id="r586Permissoes" hidden></div><h3>Histórico recente</h3><div id="r586Historico"></div>
+        </div>
+      </dialog>
       <div id="braspressCadastroRapido" class="card" style="border:2px solid #2f9b63;margin-bottom:16px;">
         <div class="top">
           <div>
@@ -3589,6 +3605,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="painel-logistico.js?v=11.7-perfil"></script>
 <script src="portal-integracoes.js?v=15"></script>
 <script src="integracoes-seguras.js?v=220-braspress-detalhado"></script>
+<script src="gestao-rodonaves-v586.js?v=586"></script>
 <script src="motor-integracoes.js?v=34"></script>
 <script src="coletas.js?v=584-rotulo-terrestre"></script>
 <script src="entradas-pesquisa-transportadora.js?v=3-entradas-conciliacao"></script>
