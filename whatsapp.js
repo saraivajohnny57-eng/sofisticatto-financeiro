@@ -110,7 +110,7 @@ function atualizarMensagemVendedoraFrete(){
         b += `📦 *${nome}*${op.coProduto?` (${op.coProduto})`:''}\n`;
         b += `💰 Frete (${tipo}): *${moedaFrete(op.valor)}*\n`;
         b += `⏰ Prazo aproximado: *${op.prazoDias?`${op.prazoDias} dias úteis`:'A confirmar'}*\n`;
-        if(i<lista.length-1)b+='\n';
+        if(i<lista.length-1)b+='\n────────────────────\n\n';
       });
       b += `\n✅ *Escolha a opção de frete que prefere.*`;
       blocos.push(b);

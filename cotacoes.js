@@ -9,6 +9,7 @@ let freteModuloCarregado = false;
 let freteAndamento = [];
 let freteTimerAndamento = null;
 let freteOpcoesCorreios = {};
+let freteGeracaoCorreiosV592=0;
 
 const FRETE_REMETENTE = {
   razao: "SOFISTICATTO COSMÉTICOS",
@@ -711,6 +712,7 @@ async function cotarAutomaticamenteBraspress(transportadoraId,tipoFrete){
 }
 
 async function cotarAutomaticamenteCorreios(transportadoraId,tipoFrete){
+  const geracao=freteGeracaoCorreiosV592;
   const dados=dadosFormularioFrete();
   const chave=chaveRespostaFrete(transportadoraId,tipoFrete);
   const botao=document.getElementById(`btnCorreios_${chave}`);
@@ -729,6 +731,7 @@ async function cotarAutomaticamenteCorreios(transportadoraId,tipoFrete){
       uf_destino:dados.uf_destino||"",cidade_destino:dados.cidade_destino||"",bairro_destino:dados.bairro_destino||"",endereco_destino:dados.endereco_destino||""
     })});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.erro||`HTTP ${r.status}`);
+    if(geracao!==freteGeracaoCorreiosV592||String(freteValor("freteCotacaoId"))!==String(salva.id))return;
     if(d.cepFallback?.cepUtilizado){
       const novo=String(d.cepFallback.cepUtilizado).replace(/(\d{5})(\d{3})/,"$1-$2");
       const antigo=String(d.cepFallback.cepOriginal||cep).replace(/(\d{5})(\d{3})/,"$1-$2");
@@ -752,12 +755,12 @@ async function cotarAutomaticamenteCorreios(transportadoraId,tipoFrete){
     const melhor=d.melhor;if(!melhor||!validas.length)throw new Error("Nenhum serviço dos Correios configurado retornou preço. Verifique as APIs liberadas e os códigos de serviço do contrato.");
     freteOpcoesCorreios[chave]=validas;
     renderizarOpcoesCorreios(chave,validas,melhor.coProduto,(d.resultados||[]));
-    // Atualiza a mensagem imediatamente com TODAS as opções (PAC, SEDEX etc.), antes da escolha final.
-    if(typeof atualizarMensagemVendedoraFrete==="function") atualizarMensagemVendedoraFrete();
+    // Atualiza a mensagem depois de limpar os campos da resposta anterior.
     // Não preenche automaticamente: o usuário escolhe preço/prazo que deseja oferecer ao cliente.
     freteCampo(`freteRespNumero_${chave}`).value="";
     freteCampo(`freteRespValor_${chave}`).value="";
     freteCampo(`freteRespPrazo_${chave}`).value="";
+    if(typeof atualizarMensagemVendedoraFrete==="function") atualizarMensagemVendedoraFrete();
     mostrarBalaoSistema("Cotação Correios recebida",`${validas.length} opção(ões) disponível(is). Escolha preço e prazo no cartão dos Correios.`);
   }catch(e){console.error("Cotação Correios:",e);alert("Não foi possível cotar nos Correios:\n\n"+(e.message||e));}
   finally{if(botao){botao.disabled=false;botao.textContent=original;}}
@@ -1290,6 +1293,7 @@ async function definirStatusCotacaoFrete(id,status){
 }
 
 async function salvarCotacaoFrete(statusForcado = null){
+  if(typeof sincronizarRespostasDaTelaFrete==="function")sincronizarRespostasDaTelaFrete();
   const dados = dadosFormularioFrete();
 
   if(!dados.cliente_nome){
@@ -1334,6 +1338,7 @@ async function salvarCotacaoFrete(statusForcado = null){
     lembrete_em: dados.lembrete_minutos
       ? new Date(Date.now()+dados.lembrete_minutos*60000).toISOString()
       : null,
+    opcoes_correios: freteSnapshotCorreiosV592(dados),
     total_solicitacoes: dados.transportadoras_ids.length * tiposRespostaFrete(dados.tipo_frete).length,
     gnre_modo: dados.gnre_modo,
     origem_produto: dados.origem_produto,
@@ -1357,7 +1362,7 @@ async function salvarCotacaoFrete(statusForcado = null){
   freteCampo("freteCotacaoId").value = resposta.data.id;
 
   for(const item of freteRespostasAtuais){
-    await banco.from("frete_cotacao_respostas").upsert({
+    const gravacao=await banco.from("frete_cotacao_respostas").upsert({
       cotacao_id: resposta.data.id,
       transportadora_id: item.transportadora_id,
       tipo_frete: item.tipo_frete || "CIF",
@@ -1368,6 +1373,7 @@ async function salvarCotacaoFrete(statusForcado = null){
       status: item.status || "aguardando",
       atualizado_em: new Date().toISOString()
     }, { onConflict:"cotacao_id,transportadora_id,tipo_frete" });
+    if(gravacao.error){alert("Cotação registrada, mas uma resposta não foi salva: "+gravacao.error.message+". Os dados continuam na tela.");return;}
   }
 
   mostrarBalaoSistema("Cotação salva", dados.cliente_nome);
@@ -1471,6 +1477,7 @@ async function autorizarRespostaFrete(id, tipoFrete){
 }
 
 function limparCotacaoFrete(){
+  freteLimparCorreiosV592();
   freteXmlDestV591=null;
   for(const id of ['freteChaveNfeXml','freteXmlArquivo']){const el=freteCampo(id);if(el)el.value='';}
   const status=freteCampo('freteXmlStatus');if(status)status.textContent='';
@@ -1494,6 +1501,7 @@ function limparCotacaoFrete(){
   if(freteCampo("freteLembreteMinutos")) freteCampo("freteLembreteMinutos").value = "";
 
   freteRespostasAtuais = [];
+  document.querySelectorAll(".frete-trans-check").forEach(c=>c.checked=false);
   freteCampo("fretePreviews").innerHTML =
     '<div class="texto-vazio">Selecione as transportadoras e clique em “Gerar modelos”.</div>';
 
@@ -1956,6 +1964,7 @@ async function abrirCotacaoFrete(id){
     if(el) el.value = valor ?? "";
   };
 
+  freteLimparCorreiosV592();
   freteXmlDestV591=null;
   set("freteCotacaoId", cotacao.id);
   set("freteCliente",cotacao.cliente_id);
@@ -1996,7 +2005,11 @@ async function abrirCotacaoFrete(id){
     );
   });
 
+  freteOpcoesCorreios=freteValidarSnapshotV592(cotacao.opcoes_correios);
+  document.querySelectorAll(".frete-trans-check").forEach(check=>{if(tiposRespostaFrete(cotacao.tipo_frete).some(t=>freteOpcoesCorreios[chaveRespostaFrete(check.value,t)]?.length))check.checked=true;});
   gerarCotacoesFrete();
+  for(const [chave,ops] of Object.entries(freteOpcoesCorreios)){if(!ops.length)continue;const menor=ops.reduce((a,b)=>Number(a.valor)<=Number(b.valor)?a:b);renderizarOpcoesCorreios(chave,ops,menor.coProduto);}
+  atualizarMensagemVendedoraFrete();
 }
 
 async function excluirCotacaoFrete(id){
@@ -2033,3 +2046,24 @@ async function gnreCertReqV423(method,body){const chave=await obterChaveIntegrac
 async function salvarCertGnreV423(){const status=document.getElementById('gnreCertStatusV423'),arquivo=document.getElementById('gnreCertArquivoV423')?.files?.[0],senhaEl=document.getElementById('gnreCertSenhaV423');if(!arquivo||!senhaEl?.value){status.textContent='Selecione um arquivo PFX/P12 e informe a senha.';return;}if(!/\.(pfx|p12)$/i.test(arquivo.name)||arquivo.size>250000||arquivo.size<100){status.textContent='Selecione um PFX/P12 válido com até 250 KB.';return;}status.textContent='Validando e salvando certificado no servidor...';try{const bytes=new Uint8Array(await arquivo.arrayBuffer());let bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));const result=await gnreCertReqV423('POST',{arquivoBase64:btoa(bin),senha:senhaEl.value});status.textContent=result.mensagem;}catch(e){status.textContent='Erro: '+e.message;}finally{senhaEl.value='';document.getElementById('gnreCertArquivoV423').value='';}}
 async function statusCertGnreV423(){const el=document.getElementById('gnreCertStatusV423');try{const d=await gnreCertReqV423('GET');el.textContent=d.cadastrado?'Certificado cifrado cadastrado no portal. Atualizado em: '+new Date(d.atualizado_em).toLocaleString('pt-BR'):'Sem certificado cadastrado no portal; diagnóstico usará configuração da Vercel, se existir.';}catch(e){el.textContent=e.message;}}
 async function excluirCertGnreV423(){if(!confirm('Remover o certificado GNRE cadastrado no portal?'))return;const el=document.getElementById('gnreCertStatusV423');try{await gnreCertReqV423('DELETE');el.textContent='Certificado do portal removido.';}catch(e){el.textContent=e.message;}}
+
+/* V592 — snapshot limitado de serviços e limpeza independente do rascunho interno. */
+function freteValidarSnapshotV592(raw){
+ const out={};if(!raw||typeof raw!=='object'||Array.isArray(raw))return out;
+ for(const [k,ops] of Object.entries(raw).slice(0,60)){
+  if(!/^[a-zA-Z0-9_-]+_(CIF|FOB)$/.test(k)||!Array.isArray(ops))continue;
+  const lista=ops.slice(0,40).filter(o=>o&&/^\d{5}$/.test(String(o.coProduto))&&Number.isFinite(Number(o.valor))&&Number(o.valor)>0&&!o.erro).map(o=>({coProduto:String(o.coProduto),servico:String(o.servico||'').slice(0,160),valor:Number(o.valor),prazoDias:Number(o.prazoDias)>0?Number(o.prazoDias):null}));
+  if(lista.length)out[k]=lista;
+ }
+ return out;
+}
+function freteSnapshotCorreiosV592(dados){
+ const permitido={};for(const id of dados.transportadoras_ids||[])for(const tipo of tiposRespostaFrete(dados.tipo_frete)){const k=chaveRespostaFrete(id,tipo);if(freteOpcoesCorreios[k])permitido[k]=freteOpcoesCorreios[k];}
+ return freteValidarSnapshotV592(permitido);
+}
+function freteLimparCorreiosV592(){freteGeracaoCorreiosV592++;freteOpcoesCorreios={};}
+async function salvarCotacaoEPrepararNovaV592(){
+ const salva=await salvarCotacaoFrete();
+ if(salva){limparCotacaoFrete();mostrarPainelFrete('nova');}
+ return salva;
+}

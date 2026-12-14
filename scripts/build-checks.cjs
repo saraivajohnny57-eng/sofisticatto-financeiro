@@ -48,6 +48,8 @@ const checks=[
   ["--check","clientes.js"],
   ["--check","cotacoes.js"],
   ["--test","tests/clientes-xml-v591.test.js"],
+  ["--check","whatsapp.js"],
+  ["--test","tests/correios-cotacao-v592.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",
