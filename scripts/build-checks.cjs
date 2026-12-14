@@ -53,6 +53,7 @@ const checks=[
   ["--check","correios-cancelamento-v593.js"],
   ["--check","lib/integracoes/cancelar-prepostagem-correios.js"],
   ["--test","tests/correios-cancelamento-v593.test.js"],
+  ["--test","tests/rastreio-timeline-v594.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",

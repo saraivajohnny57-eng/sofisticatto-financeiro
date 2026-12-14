@@ -4999,7 +4999,7 @@ async function rastProgramacaoV543(){
  };
 }
 
-async function abrirLinhaTempoRastreio(id){
+async function abrirLinhaTempoRastreio(id,{resultado=null}={}){
   const modal=garantirModalLinhaTempoRastreio();modal.classList.add("ativo");
   const body=document.getElementById("rastTimelineBody");body.innerHTML='<div class="rast-timeline-vazio">Buscando histórico completo na transportadora…</div>';
   try{
@@ -5072,14 +5072,14 @@ async function abrirLinhaTempoRastreio(id){
     }
 
     let eventos=[];let avisoAoVivo="";
-    const vivo=await atualizarTimelineAoAbrir(rastro,nome);
+    const vivo=resultado||await atualizarTimelineAoAbrir(rastro,nome);
     if(vivo?.erroTimeline)avisoAoVivo=vivo.erroTimeline;
     if(Array.isArray(vivo?.eventos))for(const e of vivo.eventos)eventos.push({...e,fonte:vivo.metodoConsulta||rastro.metodo_consulta||"API da transportadora",oficial:/correios/i.test(nome)});
     const braspressOficial=/braspress/i.test(nome)&&eventos.some(e=>e.oficial||/Braspress/i.test(String(e.fonte||'')));
     if(vivo?.dados && !braspressOficial && !(/correios|coreios/i.test(nome)&&Array.isArray(vivo?.eventos)&&vivo.eventos.length))eventos.push(...extrairEventosTimelineGenericos(vivo.dados,vivo.metodoConsulta||rastro.metodo_consulta||"API da transportadora"));
     rastro=await obterRastreamentoPorId(id)||rastro;
     if(rastro.consulta_api && !braspressOficial && !(/correios|coreios/i.test(nome)&&eventos.some(e=>e.oficial))) {
-      const eventosSalvos=/SSW/i.test(rastro.metodo_consulta||"")&&Array.isArray(rastro.consulta_api?._portalSSW?.eventos)?rastro.consulta_api._portalSSW.eventos:/braspress/i.test(nome)&&Array.isArray(rastro.consulta_api?.eventos)?rastro.consulta_api.eventos:[];
+      const eventosSalvos=/correios|coreios/i.test(nome)?eventosCorreiosTimelineV594(rastro.consulta_api):/SSW/i.test(rastro.metodo_consulta||"")&&Array.isArray(rastro.consulta_api?._portalSSW?.eventos)?rastro.consulta_api._portalSSW.eventos:/braspress/i.test(nome)&&Array.isArray(rastro.consulta_api?.eventos)?rastro.consulta_api.eventos:[];
       if(eventosSalvos.length)eventos.push(...eventosSalvos.map(e=>({...e,fonte:rastro.metodo_consulta||"API da transportadora",oficial:true})));
       else eventos.push(...extrairEventosTimelineGenericos(rastro.consulta_api,rastro.metodo_consulta||"API da transportadora"));
     }
@@ -5111,7 +5111,9 @@ async function abrirLinhaTempoRastreio(id){
     const etapas=["Pedido/coleta","Coletada","Em transferência","Unidade de destino","Saiu para entrega","Entregue"];
     const redespacho=estadoRedespachoV523(rastro,eventos);
     if(redespacho){etapas.splice(0,etapas.length,'Pedido/coleta','Coletada','Em transferência','Entregue à parceira','Transporte final','Recebida na Sofisticatto');}
-    let atual=redespacho?3:/braspress/i.test(nome)?indiceEtapaBraspressReal(eventos,rastro.status):indiceEtapaTimeline(eventos,rastro.status);
+    const ehCorreiosV594=/correios|coreios/i.test(nome);
+    if(ehCorreiosV594&&!redespacho)etapas.splice(0,etapas.length,'Etiqueta emitida','Postado','Em transferência','Unidade de destino','Saiu para entrega','Entregue');
+    let atual=redespacho?3:/braspress/i.test(nome)?indiceEtapaBraspressReal(eventos,rastro.status):ehCorreiosV594?indiceCorreiosV594(eventos,rastro.status):indiceEtapaTimeline(eventos,rastro.status);
     if(!redespacho&&!/braspress|correios|coreios/i.test(nome)&&rastMarcoDocumentoV590(eventos)){
       etapas.splice(1,0,'CT-e emitido');atual=atual>0?atual+1:1;
     }
@@ -5597,4 +5599,27 @@ function cancelarPrepostagemDaColetaV593(id,refazer){
  const a=(coletaAgendamentos||[]).find(x=>String(x.id)===String(id)),p=prepostagemCorreiosDaColeta(a);
  if(!p?.idPrePostagem)return alert('Pré-postagem não localizada.');
  return cancelarPrepostagemCorreiosV593({coletaId:id,idPrePostagem:p.idPrePostagem,codigoObjeto:p.codigoObjeto,refazer});
+}
+
+/* V594 — Correios: normalização de ocorrências oficiais armazenadas e etapas reais. */
+function eventosCorreiosTimelineV594(raw){
+ const obj=raw?.objetos?.[0]||raw?.objeto||raw?.resultado?.objetos?.[0]||raw?.resultado?.objeto||raw;
+ function lista(x,n=0){if(!x||n>5||typeof x!=='object')return [];if(Array.isArray(x.eventos))return x.eventos;if(Array.isArray(x.events))return x.events;for(const v of Object.values(x)){const l=lista(v,n+1);if(l.length)return l;}return [];}
+ const ev=lista(obj);const local=x=>[x?.endereco?.cidade||x?.cidade||x?.nome,x?.endereco?.uf||x?.uf].filter(Boolean).join(' / ');
+ return ev.map(e=>{const desc=String(e.descricao||e.description||'').trim(),det=String(e.detalhe||e.detail||'').trim();const titulo=desc&&!/^\d{1,4}$/.test(desc)?desc:(det||e.tipo||desc||'Ocorrência Correios');return {titulo,descricao:det===titulo?'':det||((desc!==titulo)?desc:''),data:e.dtHrCriado||e.dataHora||e.data||null,local:local(e.unidade)||null,destino:local(e.unidadeDestino||e.destino)||null,unidade:e.unidade?.nome||e.unidade?.tipo||null,codigo:e.codigo||null,fonte:'Correios API Rastro',oficial:true};});
+}
+function indiceCorreiosV594(eventos,status){
+ if(!eventos.length)return indiceEtapaTimeline([],status);
+ let idx=0;
+ for(const e of eventos){
+  const t=textoNormalizadoTimeline((e.titulo||'')+' '+(e.descricao||''));
+  if(/etiqueta emitida|aguardando postagem|pre[- ]?postag|prepostad|pre[- ]?atendid/.test(t))continue;
+  if(/nao entregue|entrega nao realizada|tentativa de entrega|devolu|cancelad/.test(t))continue;
+  if(/objeto entregue|entregue ao destinatario|entrega realizada|recebido pelo destinatario/.test(t)){idx=5;continue;}
+  if(/saiu.*para.*entrega|saida.*para.*entrega|em rota de entrega/.test(t)){idx=Math.max(idx,4);continue;}
+  if(/objeto em transferencia|em transferencia|encaminhad|objeto em transito/.test(t)){idx=Math.max(idx,2);continue;}
+  if(/unidade de destino|unidade de distribuicao.*destino|chegou.*destino/.test(t)){idx=Math.max(idx,3);continue;}
+  if(/objeto postado|postado apos|recebido pelos correios/.test(t))idx=Math.max(idx,1);
+ }
+ return idx;
 }

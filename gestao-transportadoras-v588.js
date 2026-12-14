@@ -9,6 +9,7 @@
  }
  const fmt=v=>{if(!v)return 'Não informado';const s=String(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s.split('-').reverse().join('/');const t=new Date(s);return Number.isFinite(+t)?t.toLocaleString('pt-BR'):s};
  window.mostrarResultadoRastreioV588=(r={},d={})=>{
+  if(r.id&&typeof abrirLinhaTempoRastreio==='function'&&!d.semAtualizacao&&!d.aguardandoColeta){return abrirLinhaTempoRastreio(r.id,{resultado:d});}
   const box=dialog(d.semAtualizacao?'Consulta concluída — registro preservado':d.aguardandoColeta?'Aguardando coleta':'Rastreamento atualizado');
   box.append(el('p',d.aviso||d.statusBruto||d.ultimaOcorrencia||'Consulta concluída.','background:#f3effb;border-radius:9px;padding:12px;font-weight:bold;'));
   const grid=el('div',null,'display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;');
