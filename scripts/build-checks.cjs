@@ -50,6 +50,9 @@ const checks=[
   ["--test","tests/clientes-xml-v591.test.js"],
   ["--check","whatsapp.js"],
   ["--test","tests/correios-cotacao-v592.test.js"],
+  ["--check","correios-cancelamento-v593.js"],
+  ["--check","lib/integracoes/cancelar-prepostagem-correios.js"],
+  ["--test","tests/correios-cancelamento-v593.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",

@@ -45,6 +45,7 @@ const atualizarRastreiosGeral = require("../lib/integracoes/atualizar-rastreios-
 const documentosCorreios = require("../lib/integracoes/documentos-correios");
 const cartaEnvelope = require("../lib/integracoes/carta-envelope");
 const criarPrepostagemCorreios = require("../lib/integracoes/criar-prepostagem-correios");
+const cancelarPrepostagemCorreios = require("../lib/integracoes/cancelar-prepostagem-correios");
 const buscarCepCorreios = require("../lib/integracoes/buscar-cep-correios");
 const verificarCobertura = require("../lib/integracoes/verificar-cobertura");
 const testarBraspressAuth = require("../lib/integracoes/testar-braspress-auth");
@@ -109,6 +110,7 @@ const ROTAS = Object.freeze({
   "documentos-correios": documentosCorreios,
   "carta-envelope": cartaEnvelope,
   "criar-prepostagem-correios": criarPrepostagemCorreios,
+  "cancelar-prepostagem-correios": cancelarPrepostagemCorreios,
   "buscar-cep-correios": buscarCepCorreios,
   "verificar-cobertura": verificarCobertura,
   "testar-braspress-auth": testarBraspressAuth,

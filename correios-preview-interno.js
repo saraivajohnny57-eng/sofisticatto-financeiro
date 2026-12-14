@@ -127,6 +127,10 @@ function preview(blob,name,opcoes={}){
     aviso.hidden=false;aviso.textContent="RESTRIÇÃO AÉREA OFICIAL (095) — respeite o transporte terrestre. Formato térmico 100×150; conteúdo e sinalização oficial preservados. "+avisoTerrestreV584;
   }
   if(opcoes.rotulo)bar.append(aviso);
+  if(opcoes.id&&typeof window.cancelarPrepostagemCorreiosV593==="function"){
+    const cancelar=btn("Cancelar pré-postagem",()=>window.cancelarPrepostagemCorreiosV593({idPrePostagem:opcoes.id,aoCancelar:close}));cancelar.style.background="#b91c1c";bar.append(cancelar);
+    bar.append(btn("Cancelar e refazer",()=>window.cancelarPrepostagemCorreiosV593({idPrePostagem:opcoes.id,refazer:true,aoCancelar:close})));
+  }
   if(opcoes.diagnostico){
     aviso.hidden=false;aviso.style.background="#fce8e6";aviso.style.color="#a31515";
     aviso.textContent="DIVERGÊNCIA AÉREA (095) — SOMENTE CONFERÊNCIA. NÃO POSTAR. Confira os produtos e regularize a classificação com os Correios. Esta cópia não é uma etiqueta de transporte.";

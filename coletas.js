@@ -1469,6 +1469,8 @@ async function carregarPainelRodonaves(){
           prepostagemCorreiosDaColeta(a)?.idPrePostagem
             ? `<button class="btn roxo" onclick="abrirModuloCorreiosDaColeta('${a.id}')">Pré-postagem / documentos</button>
                <button class="btn azul" onclick="conferirRiscoAereoColetaV577('${a.id}')">Conferir risco aéreo</button>
+               <button class="btn vermelho" onclick="cancelarPrepostagemDaColetaV593('${a.id}',false)">Cancelar pré-postagem</button>
+               <button class="btn roxo" onclick="cancelarPrepostagemDaColetaV593('${a.id}',true)">Cancelar e refazer</button>
                <button class="btn verde" onclick="abrirRotuloPrepostagemDaColeta('${a.id}')">🖨️ Etiqueta 100×150</button>
                <button class="btn roxo" onclick="abrirDeclaracaoPrepostagemDaColeta('${a.id}')">📄 Declaração A4</button>`
             : `<button class="btn roxo" onclick="gerarPrePostagemCorreiosDaColeta('${a.id}')">Gerar pré-postagem</button>`
@@ -5589,4 +5591,10 @@ function rastPrevisaoTextoV590(eventos,ultima){
   if(dia)return dia;
  }
  return '';
+}
+
+function cancelarPrepostagemDaColetaV593(id,refazer){
+ const a=(coletaAgendamentos||[]).find(x=>String(x.id)===String(id)),p=prepostagemCorreiosDaColeta(a);
+ if(!p?.idPrePostagem)return alert('Pré-postagem não localizada.');
+ return cancelarPrepostagemCorreiosV593({coletaId:id,idPrePostagem:p.idPrePostagem,codigoObjeto:p.codigoObjeto,refazer});
 }
