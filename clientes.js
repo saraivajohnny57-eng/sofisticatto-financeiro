@@ -320,11 +320,11 @@ function dadosFreteDiferemDoCadastro(cliente, dados){
   const norm = v => String(v || "").trim().toUpperCase();
 
   return (
-    norm(cliente.cpf_cnpj) !== norm(cadastro.cpf_cnpj) ||
-    norm(cliente.cep) !== norm(cadastro.cep) ||
+    freteDocV591(cliente.cpf_cnpj) !== freteDocV591(cadastro.cpf_cnpj) ||
+    freteDocV591(cliente.cep) !== freteDocV591(cadastro.cep) ||
     norm(cliente.cidade) !== norm(cadastro.cidade) ||
     norm(cliente.uf) !== norm(cadastro.uf) ||
-    norm(cliente.endereco) !== norm(cadastro.endereco) ||
+    norm([cliente.endereco,cliente.numero,cliente.complemento].filter(Boolean).join(", ")) !== norm(cadastro.endereco) ||
     norm(cliente.bairro) !== norm(cadastro.bairro) ||
     Boolean(cliente.possui_gnre) !== Boolean(cadastro.possui_gnre) ||
     norm(cliente.origem_produto_padrao || "nacional") !== norm(cadastro.origem_produto_padrao)
@@ -402,9 +402,17 @@ function abrirPerguntaEnderecoFrete({titulo,texto,cliente,dados}){
 }
 
 async function perguntarAtualizacaoClienteFrete(dados){
-  let cliente = clienteFretePorId(dados.cliente_id);
+  let cliente=freteClienteSeguroV591(dados.cliente_id,dados.cliente_nome,dados.cpf_cnpj_destino);
+  const xml=freteXmlAtualV591(dados.cpf_cnpj_destino,dados.numero_nf);
+  if(!cliente&&xml){
+    try{
+      const d=await freteIdentificarXmlV591(xml);
+      if(!d.cliente)return {acao:d.acao,cliente:null};
+      freteVincularXmlV591(d.cliente);cliente=d.cliente;dados.cliente_id=cliente.id;dados.cliente_nome=cliente.nome;
+    }catch(e){alert(e.message);return {acao:'erro',cliente:null};}
+  }
 
-  if(!cliente && dados.cliente_nome){
+  if(!cliente && dados.cliente_nome&&!freteDocV591(dados.cpf_cnpj_destino)){
     cliente = clienteFretePorNome(dados.cliente_nome);
     if(cliente){
       dados.cliente_id = cliente.id;
@@ -469,6 +477,9 @@ async function perguntarAtualizacaoClienteFrete(dados){
   if(acao==="somente") return {acao:"somente",cliente};
 
   const atualizacao = dadosCadastroClientePelaCotacao(dados);
+  atualizacao.nome=cliente.nome;
+  const xmlEndereco=freteXmlAtualV591(dados.cpf_cnpj_destino,dados.numero_nf,dados.endereco_destino);
+  if(xmlEndereco){atualizacao.endereco=xmlEndereco.endereco||null;atualizacao.numero=xmlEndereco.numero||null;atualizacao.complemento=xmlEndereco.complemento||null;}
   const resposta = await banco
     .from("email_clientes")
     .update(atualizacao)
@@ -1287,3 +1298,117 @@ function ignorarGrupoClienteDuplicado(indice){
   montarDuplicadosClientes();
 }
 
+
+/* V591 — identificação de destinatário NF-e, sem gravação antes da revisão. */
+let freteXmlDestV591=null;
+let freteXmlImportandoV591=false;
+function freteDocV591(v){return String(v||'').replace(/\D/g,'');}
+function freteNomeSemCodigoV591(v){return String(v||'').trim().replace(/^\d+\s*[-–:./]?\s+(?=\S)/,'').replace(/\s+[-–:./]?\s*\d+$/,'').trim();}
+function freteDocClienteV591(c){return freteDocV591(c?.cpf_cnpj||c?.documento||c?.cnpj_cpf);}
+function freteClienteSeguroV591(id,nome,doc){
+ const d=freteDocV591(doc),selecionado=clienteFretePorId(id);
+ if(selecionado&&(!d||freteDocClienteV591(selecionado)===d))return selecionado;
+ if(d){const l=(emailClientes||[]).filter(c=>freteDocClienteV591(c)===d);return l.length===1?l[0]:null;}
+ return clienteFretePorNome(nome)||null;
+}
+function freteCandidatosV591(lista,doc,nome){
+ const d=freteDocV591(doc),n=nomeComparacaoCliente(freteNomeSemCodigoV591(nome));
+ const exact=lista.filter(c=>d&&freteDocClienteV591(c)===d);
+ const semDoc=lista.filter(c=>!freteDocClienteV591(c)&&n&&nomeComparacaoCliente(freteNomeSemCodigoV591(c.nome))===n);
+ return {exact,semDoc};
+}
+async function freteConsultarDocumentoV591(doc,nome){
+ const d=freteDocV591(doc);
+ if(![11,14].includes(d.length))throw Error('CPF/CNPJ do destinatário não identificado no XML.');
+ const formatos=[...new Set([d,formatarCpfCnpjImportacao(d)])];
+ const r=await banco.from('email_clientes').select('*').in('cpf_cnpj',formatos).limit(100);
+ if(r.error)throw Error('Consulta de clientes indisponível: '+r.error.message);
+ const map=new Map((emailClientes||[]).map(c=>[String(c.id),c]));
+ for(const c of r.data||[])map.set(String(c.id),c);
+ return freteCandidatosV591([...map.values()],d,nome);
+}
+function freteVincularXmlV591(c){
+ const i=emailClientes.findIndex(x=>String(x.id)===String(c.id));
+ if(i>=0)emailClientes[i]=c;else emailClientes.push(c);
+ montarClientesFrete();
+ const set=(id,v)=>{const e=freteCampo(id);if(e)e.value=v||'';};
+ set('freteCliente',c.id);set('freteClienteBusca',c.nome);set('freteClienteNome',c.nome);
+ const resultados=freteCampo('freteClienteResultados');if(resultados){resultados.innerHTML='';resultados.style.display='none';}
+ // Não chamar preencherClienteFrete: o endereço da NF é o desta remessa.
+ if(c.possui_gnre===true)set('freteGnreModo','automatico');
+ if(c.origem_produto_padrao)set('freteOrigemProduto',c.origem_produto_padrao);
+}
+function freteXmlAtualV591(doc,nf,endereco){
+ const x=freteXmlDestV591;
+ if(!x||freteDocV591(doc)!==freteDocV591(x.cpf_cnpj)||String(nf)!==String(x.nf))return null;
+ if(endereco!==undefined&&String(endereco).trim()!==[x.endereco,x.numero,x.complemento].filter(Boolean).join(', '))return null;
+ return x;
+}
+async function freteRevisarCadastroXmlV591(x,candidatos){
+ if(typeof carregarVendedorasEmail==='function'&&(!Array.isArray(emailVendedoras)||!emailVendedoras.length))await carregarVendedorasEmail();
+ return new Promise(resolve=>{
+  const fundo=document.createElement('div');fundo.style.cssText='position:fixed;inset:0;z-index:200001;background:#181331a8;display:flex;align-items:center;justify-content:center;padding:12px';
+  const caixa=document.createElement('div');caixa.setAttribute('role','dialog');caixa.setAttribute('aria-modal','true');caixa.setAttribute('aria-label','Revisar cliente da NF-e');caixa.style.cssText='background:white;color:#39325b;border-radius:16px;width:min(690px,96vw);max-height:92vh;overflow:auto;padding:20px;box-shadow:0 12px 45px #0003';
+  const el=(tag,txt,parent=caixa)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;parent.append(e);return e;};
+  el('h3',candidatos.exact.length?'Selecionar cadastro pelo CNPJ/CPF':'Cadastrar cliente da NF-e');
+  el('p','NF-e '+x.nf+' — confira os dados. Nenhum cadastro será alterado sem confirmação.');
+  const candidatosLista=candidatos.exact.length?candidatos.exact:candidatos.semDoc;
+  const escolha=el('select','');escolha.style.cssText='width:100%;margin:8px 0';
+  const novo=el('option',candidatos.exact.length?'Selecione um cadastro existente':'Novo cadastro / não vincular por nome',escolha);novo.value='';
+  for(const c of candidatosLista){const o=el('option',[c.nome,c.cpf_cnpj||'sem CNPJ/CPF',c.cidade,c.uf].filter(Boolean).join(' • '),escolha);o.value=String(c.id);}
+  escolha.hidden=!candidatosLista.length;
+  if(candidatosLista.length)el('p',candidatos.exact.length?'Mais de um cadastro possui este documento. Selecione o correto.':'Cadastro com nome semelhante sem documento: selecione somente se tiver certeza de que é o mesmo cliente.');
+  const grade=el('div','');grade.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:12px 0';
+  const inputs={};
+  for(const [k,t] of [['nome','Razão / nome'],['cpf_cnpj','CNPJ / CPF da NF-e'],['inscricao_estadual','Inscrição estadual'],['cep','CEP'],['cidade','Cidade'],['uf','UF'],['endereco','Logradouro'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['telefone','Telefone'],['email','E-mail']]){
+   const label=el('label',t,grade);label.style.cssText='display:grid;gap:4px;font-size:12px;font-weight:600';
+   const inp=el('input','',label);inp.value=x[k]||'';inp.style.cssText='width:100%;box-sizing:border-box';inp.readOnly=k==='cpf_cnpj';if(k==='email')inp.type='email';inputs[k]=inp;
+  }
+  const limpar=el('button','Remover números de identificação do nome');limpar.type='button';limpar.className='btn roxo';limpar.onclick=()=>{inputs.nome.value=freteNomeSemCodigoV591(inputs.nome.value);};
+  const label=el('label','Vendedora responsável');label.style.cssText='display:grid;gap:4px;margin:12px 0';
+  const vend=el('select','',label);const vazio=el('option','Selecionar depois',vend);vazio.value='';
+  for(const v of (typeof emailVendedoras==='undefined'?[]:emailVendedoras||[])){if(!v.id)continue;const o=el('option',v.nome||'Sem nome',vend);o.value=String(v.id);}
+  const aviso=el('p','');aviso.setAttribute('role','alert');aviso.style.cssText='color:#a12626;white-space:pre-wrap';
+  const acoes=el('div','');acoes.style.cssText='display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end';
+  const bot=(t,cls)=>{const b=el('button',t,acoes);b.type='button';b.className='btn '+cls;return b;};
+  const cancelar=bot('Cancelar','roxo'),usar=bot('Usar sem cadastrar','roxo'),salvar=bot('Salvar e vincular','verde');
+  let ocupado=false;
+  const fim=v=>{fundo.remove();resolve(v);};
+  cancelar.onclick=()=>{if(!ocupado)fim({acao:'cancelar'});};
+  usar.onclick=()=>{if(!ocupado)fim({acao:'somente'});};
+  escolha.onchange=()=>{const c=candidatosLista.find(c=>String(c.id)===escolha.value);grade.style.display=c?'none':'grid';limpar.hidden=!!c;label.hidden=!!c;salvar.textContent=c?'Confirmar vínculo':'Salvar e vincular';};
+  salvar.onclick=async()=>{
+   if(ocupado)return;ocupado=true;salvar.disabled=cancelar.disabled=usar.disabled=true;aviso.textContent='';
+   try{
+    const fresh=await freteConsultarDocumentoV591(x.cpf_cnpj,inputs.nome.value);
+    const escolhido=candidatosLista.find(c=>String(c.id)===escolha.value);
+    if(escolhido){
+     const ex=fresh.exact.find(c=>String(c.id)===String(escolhido.id));
+     if(ex){fim({acao:'salvar',cliente:ex});return;}
+     if(fresh.exact.length)throw Error('O documento passou a existir em outro cadastro. Reimporte o XML para conferir.');
+     if(!fresh.semDoc.some(c=>String(c.id)===String(escolhido.id)))throw Error('Cadastro alterado. Reimporte o XML.');
+     if(!confirm('Vincular o documento da NF-e ao cadastro existente '+escolhido.nome+'? Os demais dados serão preservados.'))return;
+     let q=banco.from('email_clientes').update({cpf_cnpj:formatarCpfCnpjImportacao(x.cpf_cnpj)}).eq('id',escolhido.id);
+     q=escolhido.cpf_cnpj==null?q.is('cpf_cnpj',null):q.eq('cpf_cnpj',escolhido.cpf_cnpj);
+     const r=await q.select().single();if(r.error)throw Error(r.error.message);fim({acao:'salvar',cliente:r.data});return;
+    }
+    if(fresh.exact.length)throw Error('Este CPF/CNPJ já existe. Reimporte o XML para selecionar o cadastro correto.');
+    const p={};for(const [k,inp] of Object.entries(inputs)){const v=inp.value.trim();if(k==='email'){p.emails=v?[v]:[];}else if(v)p[k]=v;}
+    if(!p.nome)throw Error('Informe o nome do cliente.');
+    if(inputs.email.value&&!inputs.email.checkValidity())throw Error('Confira o e-mail.');
+    p.cpf_cnpj=formatarCpfCnpjImportacao(x.cpf_cnpj);if(p.uf)p.uf=p.uf.toUpperCase();
+    if(vend.value)p.vendedora_id=vend.value;
+    const r=await banco.from('email_clientes').insert([p]).select().single();
+    if(r.error)throw Error('Cadastro não salvo: '+r.error.message);
+    fim({acao:'salvar',cliente:r.data});
+   }catch(e){aviso.textContent=e.message;}
+   finally{ocupado=false;salvar.disabled=cancelar.disabled=usar.disabled=false;}
+  };
+  fundo.append(caixa);document.body.append(fundo);inputs.nome.focus();
+ });
+}
+async function freteIdentificarXmlV591(x){
+ const candidatos=await freteConsultarDocumentoV591(x.cpf_cnpj,x.nome);
+ if(candidatos.exact.length===1)return {acao:'existente',cliente:candidatos.exact[0]};
+ return freteRevisarCadastroXmlV591(x,candidatos);
+}

@@ -106,7 +106,7 @@ function respostaAtualFrete(transportadoraId, tipoFrete){
 }
 
 async function solicitarCompletarDestinatarioRodonaves(dados, camposFaltantes=[]){
-  const cliente=(typeof clienteFretePorId==="function"&&clienteFretePorId(dados.cliente_id))||(typeof clienteFretePorNome==="function"&&clienteFretePorNome(dados.cliente_nome))||null;
+  const cliente=freteClienteSeguroV591(dados.cliente_id,dados.cliente_nome,dados.cpf_cnpj_destino);
   const faltam=new Set(camposFaltantes||[]);
   const pedir=(campo,rotulo,atual="")=>{if(!faltam.has(campo))return atual||"";const v=prompt(`Rodonaves precisa de ${rotulo} para cadastrar o destinatário:\n\n${dados.cliente_nome||"Cliente"}`,atual||"");if(v===null)throw new Error("Cadastro do destinatário cancelado.");return String(v).trim();};
   let email=Array.isArray(cliente?.emails)?(cliente.emails.find(Boolean)||""):(cliente?.email||"");
@@ -121,7 +121,8 @@ async function solicitarCompletarDestinatarioRodonaves(dados, camposFaltantes=[]
 }
 
 async function importarXmlCotacaoFrete(arquivo){
-  if(!arquivo)return;
+  if(!arquivo||freteXmlImportandoV591)return;
+  freteXmlImportandoV591=true;
   try{
     if(!/\.xml$/i.test(arquivo.name)||arquivo.size>5*1024*1024)throw Error('Selecione XML de até 5 MB.');
     const doc=new DOMParser().parseFromString(await arquivo.text(),'application/xml');
@@ -142,21 +143,27 @@ async function importarXmlCotacaoFrete(arquivo){
     const soma=tag=>vols.reduce((a,v)=>a+(Number(get(v,tag))||0),0);
     if(soma('qVol')>0)campos.freteVolumes=String(soma('qVol'));
     if(soma('pesoB')>0||soma('pesoL')>0)campos.fretePeso=String(soma('pesoB')||soma('pesoL')).replace('.',',');
-    for(const [id,valor] of Object.entries(campos)){const el=document.getElementById(id);if(el&&valor)el.value=valor;}
+    const x={nf,chave,nome:get(dest,'xNome'),cpf_cnpj:cpf,inscricao_estadual:get(dest,'IE'),cep:get(end,'CEP'),cidade:get(end,'xMun'),uf:get(end,'UF'),endereco:get(end,'xLgr'),numero:get(end,'nro'),complemento:get(end,'xCpl'),bairro:get(end,'xBairro'),telefone:get(end,'fone'),email:get(dest,'email')};
+    const decisao=await freteIdentificarXmlV591(x);
+    if(decisao.acao==='cancelar')return;
+    freteXmlDestV591=x;
+    limparSelecaoClienteFrete();
+    const busca=freteCampo('freteClienteBusca');if(busca)busca.value='';
+    for(const [id,valor] of Object.entries(campos)){const el=document.getElementById(id);if(el)el.value=valor||'';}
+    if(decisao.cliente)freteVincularXmlV591(decisao.cliente);
     const chaveCampo=document.getElementById('freteChaveNfeXml');if(chaveCampo)chaveCampo.value=chave;
-    const info=document.getElementById('freteXmlStatus');if(info)info.textContent='NF-e '+nf+' importada para cotação. Confira os dados antes de salvar.';
+    const info=document.getElementById('freteXmlStatus');if(info)info.textContent='NF-e '+nf+' importada. '+(decisao.cliente?'Cliente vinculado pelo documento: '+decisao.cliente.nome:'Sem cadastro vinculado; confira os dados da cotação.');
     if(typeof calcularGnreFrete==='function')calcularGnreFrete();
   }catch(e){alert('Não foi possível importar XML na cotação: '+e.message)}
+  finally{freteXmlImportandoV591=false;const arq=freteCampo('freteXmlArquivo');if(arq)arq.value='';}
 }
 function dadosFormularioFrete(){
-  const clienteSelecionado =
-    (typeof clienteFretePorId==="function" && clienteFretePorId(freteValor("freteCliente"))) ||
-    (typeof clienteFretePorNome==="function" && clienteFretePorNome(freteValor("freteClienteNome"))) ||
-    null;
+  const clienteSelecionado=freteClienteSeguroV591(freteValor("freteCliente"),freteValor("freteClienteNome"),freteValor("freteCpfCnpj"));
+  const xml=freteXmlAtualV591(freteValor("freteCpfCnpj"),freteValor("freteNumeroNf"),freteValor("freteEndereco"));
 
   return {
     id: freteValor("freteCotacaoId"),
-    cliente_id: freteValor("freteCliente") || null,
+    cliente_id: clienteSelecionado?.id || null,
     cliente_nome: freteValor("freteClienteNome"),
     cpf_cnpj_destino: freteValor("freteCpfCnpj"),
     cep_destino: freteValor("freteCep"),
@@ -164,9 +171,9 @@ function dadosFormularioFrete(){
     uf_destino: freteValor("freteUf").toUpperCase(),
     endereco_destino: freteValor("freteEndereco"),
     bairro_destino: freteValor("freteBairro"),
-    logradouro_destino: clienteSelecionado?.endereco || null,
-    numero_destino: clienteSelecionado?.numero || null,
-    complemento_destino: clienteSelecionado?.complemento || null,
+    logradouro_destino: xml?xml.endereco||null:clienteSelecionado?.endereco||null,
+    numero_destino: xml?xml.numero||null:clienteSelecionado?.numero||null,
+    complemento_destino: xml?xml.complemento||null:clienteSelecionado?.complemento||null,
     email_destino: Array.isArray(clienteSelecionado?.emails)
       ? (clienteSelecionado.emails.find(Boolean)||null)
       : (clienteSelecionado?.email||null),
@@ -854,7 +861,7 @@ async function selecionarOpcaoCorreios(chave,indice){
 
 
 async function garantirVendedoraFrete(dados){
-  let cliente=(typeof clienteFretePorId==='function'&&clienteFretePorId(dados.cliente_id))||(typeof clienteFretePorNome==='function'&&clienteFretePorNome(dados.cliente_nome));
+  let cliente=freteClienteSeguroV591(dados.cliente_id,dados.cliente_nome,dados.cpf_cnpj_destino);
   if(!cliente?.id){alert('Selecione um cliente cadastrado para vincular a vendedora.');return false;}
   if(cliente.vendedora_id)return true;
   if(typeof carregarVendedorasEmail==='function')await carregarVendedorasEmail();
@@ -1464,6 +1471,9 @@ async function autorizarRespostaFrete(id, tipoFrete){
 }
 
 function limparCotacaoFrete(){
+  freteXmlDestV591=null;
+  for(const id of ['freteChaveNfeXml','freteXmlArquivo']){const el=freteCampo(id);if(el)el.value='';}
+  const status=freteCampo('freteXmlStatus');if(status)status.textContent='';
   [
     "freteCotacaoId","freteClienteNome","freteCpfCnpj","freteCep",
     "freteCidade","freteUf","freteEndereco","freteBairro",
@@ -1946,6 +1956,7 @@ async function abrirCotacaoFrete(id){
     if(el) el.value = valor ?? "";
   };
 
+  freteXmlDestV591=null;
   set("freteCotacaoId", cotacao.id);
   set("freteCliente",cotacao.cliente_id);
   set("freteClienteBusca",cotacao.cliente_nome);
