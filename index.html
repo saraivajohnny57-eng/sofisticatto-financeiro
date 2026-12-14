@@ -1377,7 +1377,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
               <button id="freteRelCarregarV597" class="btn roxo" type="button" onclick="freteRelCarregarV597()">Carregar relação / atualizar</button>
               <label>Transportadora<select id="freteRelTransportadoraV597" onchange="freteRelFiltroV597()"><option value="">Todas as transportadoras</option></select></label>
-              <label>Buscar pedido<input id="freteRelBuscaV597" placeholder="Cliente, NF ou nº cotação" oninput="freteRelFiltroV597()"></label>
+              <label>Buscar pedido<input id="freteRelBuscaV597" placeholder="Cliente, NF, cotação ou rastreio" oninput="freteRelFiltroV597()"></label>
             </div>
             <p id="freteRelStatusV597" role="status" style="font-size:13px">Clique em Carregar relação para consultar o período.</p>
             <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0">
@@ -1386,7 +1386,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <button id="freteRelVisualizarV597" type="button" class="btn azul" disabled onclick="freteRelPdfV597(true)">Visualizar selecionadas</button>
               <button id="freteRelBaixarV597" type="button" class="btn verde" disabled onclick="freteRelPdfV597(false)">Baixar PDF selecionadas</button>
             </div>
-            <div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>Seleção</th><th>Nº</th><th>Autorização</th><th>Cliente</th><th>NF</th><th>Tipo</th><th>Transportadora</th><th>Valor autorizado</th></tr></thead><tbody id="freteRelTabelaV597"><tr><td colspan="8">Nenhuma relação carregada.</td></tr></tbody></table></div>
+            <div class="table-wrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>Seleção</th><th>Nº</th><th>Autorização</th><th>Cliente</th><th>NF</th><th>Tipo</th><th>Transportadora</th><th>Rastreio Correios</th><th>Valor autorizado</th></tr></thead><tbody id="freteRelTabelaV597"><tr><td colspan="9">Nenhuma relação carregada.</td></tr></tbody></table></div>
           </section>
           <div class="busca-clientes-box">
             <input id="freteBuscaHistorico" placeholder="Buscar cliente, NF ou transportadora" oninput="montarHistoricoFrete()">
@@ -3617,7 +3617,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="clientes.js?v=591-nfe-documento"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="transportadoras.js?v=245-cobertura-unica-cache"></script>
-<script src="cotacoes.js?v=597-relacao-autorizadas"></script>
+<script src="cotacoes.js?v=598-rastreio-relacao"></script>
 <script src="whatsapp.js?v=592-divisores"></script>
 <script src="dashboard.js?v=11"></script>
 <script src="notificacoes.js?v=11"></script>

@@ -2086,7 +2086,7 @@ function fretePrepararRelacaoV597(rows,periodo){
 function freteFiltrarRelacaoV597(rows,transportadora,busca=''){
  const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
  const q=norm(busca);
- return rows.filter(r=>(!transportadora||r.transportadoraId===transportadora)&&(!q||norm([r.numero,r.nf,r.cliente,r.servico].join(' ')).includes(q)));
+ return rows.filter(r=>(!transportadora||r.transportadoraId===transportadora)&&(!q||norm([r.numero,r.nf,r.cliente,r.servico,...(r.rastreios||[])].join(' ')).includes(q)));
 }
 function freteResumoRelacaoV597(rows,ids){
  const selecionadas=rows.filter(r=>ids.has(r.id));
@@ -2116,10 +2116,13 @@ async function freteRelCarregarV597(){
  try{
   const result=fretePrepararRelacaoV597(await freteConsultarRelacaoV597(banco,periodo),periodo);
   if(versao!==s.versao)return;
+  let avisoRastreio='';
+  try{await freteCarregarCodigosV598(banco,result.rows)}catch{avisoRastreio=' Não foi possível consultar os códigos de rastreio; a relação de valores continua disponível.';for(const r of result.rows)if(freteEhCorreiosV598(r))r.rastreiosIndisponiveis=true;}
+  if(versao!==s.versao)return;
   s.rows=result.rows;s.periodo=periodo;
   const map=new Map(s.rows.map(r=>[r.transportadoraId,r.transportadora]));
   const t=freteRelElV597('Transportadora');for(const [id,nome] of [...map].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')))t.add(new Option(nome,id));
-  freteRelElV597('Status').textContent=result.rows.length+' cotação(ões) com valor autorizado confirmado.'+(result.excluidas?' '+result.excluidas+' registro(s) sem valor confirmado ou com autorização inconsistente foram excluídos.':'');
+  freteRelElV597('Status').textContent=result.rows.length+' cotação(ões) com valor autorizado confirmado.'+(result.excluidas?' '+result.excluidas+' registro(s) sem valor confirmado ou com autorização inconsistente foram excluídos.':'')+avisoRastreio;
   freteRelRenderV597();
  }catch(e){if(versao===s.versao)freteRelElV597('Status').textContent='Não foi possível carregar a relação: '+String(e.message||e)}
  finally{s.busy=false;freteRelElV597('Carregar').disabled=false}
@@ -2139,10 +2142,10 @@ function freteRelRenderV597(){
   const tr=document.createElement('tr'),td=document.createElement('td'),check=document.createElement('input');
   check.type='checkbox';check.style.width='auto';check.setAttribute('aria-label','Selecionar cotação '+r.numero);check.checked=freteRelacaoV597.marcados.has(r.id);
   check.onchange=()=>{if(check.checked)freteRelacaoV597.marcados.add(r.id);else freteRelacaoV597.marcados.delete(r.id);freteRelAtualizarResumoV597()};td.append(check);tr.append(td);
-  for(const value of [r.numero,r.data,r.cliente,r.nf,r.tipo,r.servico,moedaFrete(r.centavos/100)]){const cell=document.createElement('td');cell.textContent=value;tr.append(cell)}
+  for(const value of [r.numero,r.data,r.cliente,r.nf,r.tipo,r.servico,freteTextoRastreioV598(r),moedaFrete(r.centavos/100)]){const cell=document.createElement('td');cell.textContent=value;tr.append(cell)}
   body.append(tr);
  }
- if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.textContent='Nenhum frete autorizado na relação atual.';tr.append(td);body.append(tr)}
+ if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=9;td.textContent='Nenhum frete autorizado na relação atual.';tr.append(td);body.append(tr)}
  freteRelAtualizarResumoV597();
 }
 function freteRelTodosV597(v){const s=freteRelacaoV597;s.marcados.clear();if(v)for(const r of freteRelVisiveisV597())s.marcados.add(r.id);freteRelRenderV597()}
@@ -2155,7 +2158,7 @@ async function freteRelPdfV597(previa){
   const W=1240,H=1754,M=62,inner=W-2*M,max=H-110,purple='#534599',pages=[];let canvas,ctx,y,page=0;
   const font=(n,b=false)=>ctx.font=(b?'bold ':'')+n+'px Arial,sans-serif';
   const txt=(t,x,yy,color='#24213c')=>{ctx.fillStyle=color;ctx.fillText(String(t),x,yy)};
-  const widths=[90,135,375,115,70,180,151],labels=['Cotação','Autorização','Cliente','NF','Tipo','Transportadora','Valor'];
+  const widths=[83,125,252,90,65,155,200,146],labels=['Cotação','Autorização','Cliente','NF','Tipo','Transportadora','Rastreio Correios','Valor'];
   function finish(){if(!canvas)return;font(19);txt('SOFISTICATTO COSMÉTICOS • Valores autorizados, não comprovam pagamento.',M,H-48);ctx.textAlign='right';txt('Página '+page,W-M,H-48);ctx.textAlign='left';pages.push({bytes:Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.92).split(',')[1]),v=>v.charCodeAt(0)),w:W,h:H});canvas=null}
   function next(){finish();page++;canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);ctx.fillStyle=purple;ctx.fillRect(M,48,inner,9);
    if(logo){const z=Math.min(230/logo.naturalWidth,90/logo.naturalHeight);ctx.drawImage(logo,M,75,logo.naturalWidth*z,logo.naturalHeight*z)}else{font(28,true);txt('SOFISTICATTO',M,110,purple)}
@@ -2164,11 +2167,60 @@ async function freteRelPdfV597(previa){
    y=268;ctx.fillStyle=purple;ctx.fillRect(M,y,inner,44);font(19,true);let x=M;labels.forEach((l,i)=>{txt(l,x+7,y+29,'#fff');x+=widths[i]});y+=44;
   }
   next();let n=0;
-  for(const r of selecionadas){font(20);const values=[r.numero,r.data,r.cliente,r.nf,r.tipo,r.servico,moedaFrete(r.centavos/100)],lines=values.map((v,i)=>freteWrapV564(ctx,v,widths[i]-14));const hh=Math.max(44,Math.max(...lines.map(l=>l.length))*25+18);
+  for(const r of selecionadas){font(20);const values=[r.numero,r.data,r.cliente,r.nf,r.tipo,r.servico,freteTextoRastreioV598(r),moedaFrete(r.centavos/100)],lines=values.map((v,i)=>freteWrapV564(ctx,v,widths[i]-14));const hh=Math.max(44,Math.max(...lines.map(l=>l.length))*25+18);
    if(y+hh>max){next();font(20)}
    ctx.fillStyle=n++%2?'#f7f5fb':'#fff';ctx.fillRect(M,y,inner,hh);let x=M;
-   lines.forEach((ls,i)=>{font(20,i===6);ls.forEach((l,j)=>txt(l,x+7,y+27+j*25));x+=widths[i]});ctx.strokeStyle='#e0dced';ctx.beginPath();ctx.moveTo(M,y+hh);ctx.lineTo(W-M,y+hh);ctx.stroke();y+=hh;
+   lines.forEach((ls,i)=>{font(20,i===7);ls.forEach((l,j)=>txt(l,x+7,y+27+j*25));x+=widths[i]});ctx.strokeStyle='#e0dced';ctx.beginPath();ctx.moveTo(M,y+hh);ctx.lineTo(W-M,y+hh);ctx.stroke();y+=hh;
   }
   finish();const blob=new Blob(fretePdfBytesV564(pages),{type:'application/pdf'}),nome='SOFISTICATTO_RELACAO_FRETES_AUTORIZADOS.pdf';if(previa)freteAbrirPdfV566(blob,nome);else freteBaixarBlobV566(blob,nome);
  }catch(e){alert('Não foi possível gerar a relação: '+String(e.message||e))}
+}
+
+
+/* V598 — códigos existentes, somente por vínculo exato cotação/coleta/transportadora. */
+function freteEhCorreiosV598(r){return /\b(?:correios|coreios)\b/i.test(String(r?.transportadora||''))}
+function freteCodigoObjetoV598(v){const s=String(v??'').trim().toUpperCase();return /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(s)?s:''}
+function freteCanceladoV598(v){return /cancelad|cancelled|canceled/i.test(String(v||''))}
+function freteTextoRastreioV598(r){return r.rastreiosIndisponiveis?'Não consultado':(r.rastreios||[]).join(' ')||'—'}
+function freteVincularCodigosV598(rows,coletas,rastros){
+ const byQuote=new Map(rows.filter(freteEhCorreiosV598).map(r=>[r.id,r]));
+ const byColeta=new Map(),validos=new Map(),bloqueados=new Map();
+ function add(map,id,v){const code=freteCodigoObjetoV598(v);if(!code)return;if(!map.has(id))map.set(id,new Set());map.get(id).add(code)}
+ for(const a of coletas){
+  const r=byQuote.get(String(a.cotacao_id));if(!r||String(a.transportadora_id)!==r.transportadoraId)continue;
+  const id=r.id,p=a.pre??a.dados?.prepostagem_correios,cs=a.canceladas??a.dados?.prepostagens_correios_canceladas;
+  for(const x of Array.isArray(cs)?cs:[])add(bloqueados,id,x.codigoObjeto);
+  const objects=p?(Array.isArray(p.prepostagens)&&p.prepostagens.length?p.prepostagens:[p]):[];
+  const cancelada=freteCanceladoV598(a.status);
+  if(!cancelada)byColeta.set(String(a.id),r);
+  for(const x of objects){const cancel=cancelada||freteCanceladoV598(x.statusCorreios)||freteCanceladoV598(p?.statusCorreios)||x.cancelada_em;add(cancel?bloqueados:validos,id,x.codigoObjeto)}
+  if(cancelada)add(bloqueados,id,a.protocolo_rastreio);
+  else add(validos,id,a.protocolo_rastreio);
+ }
+ for(const t of rastros){
+  const r=byColeta.get(String(t.coleta_agendamento_id));if(!r||String(t.transportadora_id)!==r.transportadoraId||t.sentido!=='saida')continue;
+  add(freteCanceladoV598(t.status)?bloqueados:validos,r.id,t.protocolo_rastreio);
+ }
+ for(const r of rows){r.rastreios=[...(validos.get(r.id)||[])].filter(code=>!bloqueados.get(r.id)?.has(code));}
+}
+async function freteBuscarLotesV598(db,table,columns,field,ids){
+ const out=[],size=250;
+ for(let i=0;i<ids.length;i+=50){
+  const lote=ids.slice(i,i+50);let done=false;
+  for(let offset=0;offset<20000;offset+=size){
+   const q=await db.from(table).select(columns).in(field,lote).order('id',{ascending:true}).range(offset,offset+size-1);
+   if(q.error||!Array.isArray(q.data))throw Error('Consulta de rastreio não confirmada.');
+   out.push(...q.data);if(q.data.length<size){done=true;break}
+  }
+  if(!done)throw Error('Relação de rastreios muito extensa.');
+ }
+ return out;
+}
+async function freteCarregarCodigosV598(db,rows){
+ const ids=[...new Set(rows.filter(freteEhCorreiosV598).map(r=>r.id))];if(!ids.length)return;
+ const coletas=await freteBuscarLotesV598(db,'coleta_agendamentos','id,cotacao_id,transportadora_id,status,protocolo_rastreio,pre:dados->prepostagem_correios,canceladas:dados->prepostagens_correios_canceladas','cotacao_id',ids);
+ const byQuote=new Map(rows.filter(freteEhCorreiosV598).map(r=>[r.id,r]));
+ const coletaIds=[...new Set(coletas.filter(a=>!freteCanceladoV598(a.status)&&String(a.transportadora_id)===byQuote.get(String(a.cotacao_id))?.transportadoraId).map(a=>a.id))];
+ const rastros=await freteBuscarLotesV598(db,'logistica_rastreamentos','id,coleta_agendamento_id,transportadora_id,sentido,status,protocolo_rastreio','coleta_agendamento_id',coletaIds);
+ freteVincularCodigosV598(rows,coletas,rastros);
 }
