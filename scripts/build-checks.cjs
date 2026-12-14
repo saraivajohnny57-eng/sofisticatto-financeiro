@@ -49,6 +49,7 @@ const checks=[
   ["--test","tests/rastreio-v590.test.js"],
   ["--check","clientes.js"],
   ["--check","cotacoes.js"],
+  ["--test","tests/frete-relacao-v597.test.js"],
   ["--test","tests/clientes-xml-v591.test.js"],
   ["--check","whatsapp.js"],
   ["--test","tests/correios-cotacao-v592.test.js"],
