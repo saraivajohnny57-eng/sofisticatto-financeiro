@@ -3168,7 +3168,7 @@ async function atualizarRastreioIntegrado(id,botao=null){
       const {dados}=await consultarRastreioAlfaRegistro(id,{silencioso:true});
       await carregarRastreamentosLogistica(rastro.sentido||"saida");
       if(typeof carregarRastreamentosEntregues==="function")await carregarRastreamentosEntregues();
-      alert("Rastreio Alfa atualizado. Status: "+(dados.statusBruto||statusLabelRastreamento(dados.status)));
+      window.mostrarResultadoRastreioV588(rastro,dados);
     }catch(e){alert("Consulta Alfa indisponível: "+e.message);}
     finally{if(botao&&document.body.contains(botao)){botao.disabled=false;botao.textContent=rotulo;}}
     return;
@@ -3204,7 +3204,7 @@ async function atualizarRastreioIntegrado(id,botao=null){
       if(!resposta.ok)throw new Error(dados.erro||`HTTP ${resposta.status}`);
       await carregarRastreamentosLogistica(rastro.sentido||"saida");
       await carregarRastreamentosEntregues();
-      alert(`Rastreio Braspress atualizado.\n\nNF: ${nf}\nStatus: ${dados.statusBruto||statusLabelRastreamento(dados.status)}${dados.previsaoEntrega?`\nPrevisão: ${new Date(dados.previsaoEntrega+"T12:00:00").toLocaleDateString("pt-BR")}`:""}${dados.numeroCte?`\nCT-e: ${dados.numeroCte}`:""}${dados.ultimaOcorrencia?`\nÚltima ocorrência: ${dados.ultimaOcorrencia}`:""}`);
+      window.mostrarResultadoRastreioV588(rastro,dados);
     }catch(e){alert("Não foi possível atualizar o rastreio Braspress: "+e.message);}
     finally{if(botao&&document.body.contains(botao)){botao.disabled=false;botao.textContent=original;}}
     return;
@@ -3218,7 +3218,7 @@ async function atualizarRastreioIntegrado(id,botao=null){
         const tent=(dg.tentativas||[]).map(x=>`${x.escopo||'?'} / ${x.variante||'?'}: ${x.ok?`HTTP ${x.httpStatus||200}, eventos ${x.totalEventos??0}, quantidade ${x.quantidade??'—'}`:`ERRO ${x.httpStatus||''} ${x.erro||''}`}`).join('\n');
         alert(`Consulta feita nos Correios, mas a API Rastro não devolveu nenhuma ocorrência para este objeto.\n\nO portal NÃO alterou o status anterior.\n\nCódigo: ${dados.codigoObjeto||rastro.protocolo_rastreio||'—'}\nStatus mantido: ${dados.statusBruto||statusLabelRastreamento(dados.status)}\n\nDIAGNÓSTICO V106 (sem senha/token):\n${tent||'Nenhuma tentativa registrada.'}\n\nResultado: ${dg.resultado||'sem diagnóstico'}\n\nEsse diagnóstico pode ser enviado para análise sem expor suas credenciais.`);
       }else{
-        alert(`Rastreio Correios atualizado.\n\nStatus: ${dados.statusBruto||statusLabelRastreamento(dados.status)}${Array.isArray(dados.eventos)?`\nEventos recebidos: ${dados.eventos.length}`:''}`);
+        window.mostrarResultadoRastreioV588(rastro,dados);
       }
       await carregarRastreamentosLogistica(rastro.sentido||"saida");await carregarRastreamentosEntregues();}
     catch(e){alert("Não foi possível atualizar o rastreio dos Correios: "+e.message);}finally{if(botao&&document.body.contains(botao)){botao.disabled=false;botao.textContent=original;}}
@@ -3233,7 +3233,7 @@ async function atualizarRastreioIntegrado(id,botao=null){
         if(dados.aguardandoColeta){
           alert(`Coleta ainda aguardando a transportadora.\n\nTransportadora: ${nome}\nNF: ${rastro.numero_nfe||"—"}${dados.codigoColeta?`\nNº coleta: ${dados.codigoColeta}`:""}\n\nO rastreamento SSW começará quando a mercadoria for coletada. Isso não é erro de NF.`);
         }else{
-          alert(`Rastreio SSW atualizado.\n\nTransportadora: ${nome}\nNF: ${rastro.numero_nfe||"—"}\nStatus: ${dados.statusBruto||statusLabelRastreamento(dados.status)}${dados.local?`\nLocal: ${dados.local}`:""}${dados.ultimaOcorrenciaEm?`\nData/hora: ${new Date(dados.ultimaOcorrenciaEm).toLocaleString("pt-BR")}`:""}${dados.totalEventos?`\nEventos encontrados: ${dados.totalEventos}`:""}`);
+          window.mostrarResultadoRastreioV588(rastro,dados);
         }
       }catch(direto){
         if(direto.detalhes?.sugestaoTransportadora){await rastAuditarIndividualV542(rastro,[{id:rastro.id,ok:false,sugestaoTransportadora:direto.detalhes.sugestaoTransportadora}]);return;}
@@ -3265,7 +3265,7 @@ async function atualizarRastreioRodonaves(id,botao=null){
 
   try{
     const {rastro,dados}=await consultarRastreioRodonavesRegistro(id);
-    alert(`Rastreio atualizado.\n\nLocalizado por: ${dados.metodoConsulta||"consulta automática"}\nStatus: ${dados.statusBruto||statusLabelRastreamento(dados.status)}${dados.previsaoEntrega?`\nPrevisão: ${new Date(dados.previsaoEntrega).toLocaleDateString("pt-BR")}`:""}`);
+    window.mostrarResultadoRastreioV588(rastro,dados);
 
     // Recarrega somente o painel ao qual este registro pertence.
     // Isso evita sobrescrever rastreamentosLogistica com a lista de Entradas.

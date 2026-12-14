@@ -15,6 +15,7 @@ const consultaProdutosV539 = require("../lib/portal/consulta-produtos-v539");
 const statusServidor = require("../lib/integracoes/status-servidor");
 const salvarCredenciais = require("../lib/integracoes/salvar-credenciais");
 const gestaoRodonavesV586 = require("../lib/integracoes/gestao-rodonaves-v586");
+const gestaoTransportadorasV588 = require("../lib/integracoes/gestao-transportadoras-v588");
 const statusCredenciais = require("../lib/integracoes/status-credenciais");
 const testarHomologacao = require("../lib/integracoes/testar-homologacao");
 const testarRodonavesAuth = require("../lib/integracoes/testar-rodonaves-auth");
@@ -78,6 +79,7 @@ const ROTAS = Object.freeze({
   "status-servidor": statusServidor,
   "salvar-credenciais": salvarCredenciais,
   "gestao-rodonaves-v586": gestaoRodonavesV586,
+  "gestao-transportadoras-v588": gestaoTransportadorasV588,
   "status-credenciais": statusCredenciais,
   "testar-homologacao": testarHomologacao,
   "testar-rodonaves-auth": testarRodonavesAuth,
