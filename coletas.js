@@ -2616,7 +2616,7 @@ async function carregarRastreamentosLogistica(sentido){
     <td>
       <span class="coleta-status-painel ${classeStatusRastreamento(statusVisualRastreamento(x))}">${statusLabelRastreamento(statusVisualRastreamento(x))}</span>
       ${x.ultima_ocorrencia?`<div class="rastreio-ultima-ocorrencia">${escaparHtmlEmail(x.ultima_ocorrencia)}</div>`:""}
-      ${x.sincronizacao_erro?`<div class="rastreio-ultima-ocorrencia" style="color:#a33;">⚠ ${escaparHtmlEmail(x.sincronizacao_erro)}</div>`:""}
+      ${x.sincronizacao_erro?`<div class="rastreio-ultima-ocorrencia" style="color:#a33;">⚠ ${escaparHtmlEmail(resumirErroRodoV595(x.sincronizacao_erro))}</div>`:""}
       ${x.metodo_consulta?`<div class="rastreio-metodo">Localizado por: ${escaparHtmlEmail(x.metodo_consulta)}</div>`:""}
       ${!x.ultima_ocorrencia&&!x.status_api?`<div class="rastreio-metodo" style="color:#956700">Sem ocorrência confirmada pela transportadora.</div>`:""}
       ${x.consultado_api_em?`<div class="rastreio-metodo" title="Consulta realizada ao servidor da transportadora">Consulta: ${new Date(x.consultado_api_em).toLocaleString("pt-BR")}</div>`:""}
@@ -3280,7 +3280,7 @@ async function atualizarRastreioRodonaves(id,botao=null){
       await carregarPainelRodonaves();
     }
   }catch(erro){
-    alert("Não foi possível atualizar o rastreio: "+erro.message);
+    alert("Não foi possível atualizar o rastreio: "+resumirErroRodoV595(erro.message));
   }finally{
     if(botao&&document.body.contains(botao)){
       botao.disabled=false;
@@ -5123,7 +5123,7 @@ async function abrirLinhaTempoRastreio(id,{resultado=null}={}){
     let alertas="";
     if(incidente)alertas+=`<div class="rast-timeline-aviso rast-timeline-alerta-critico"><b>⚠ Atenção nesta carga</b><br>${escaparHtmlEmail(incidente.titulo||"Ocorrência")}${incidente.descricao?` — ${escaparHtmlEmail(incidente.descricao)}`:""}${incidente.local?`<br>📍 ${escaparHtmlEmail(incidente.local)}`:""}</div>`;
     if(dias>=3&&atual<etapas.length-1)alertas+=`<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>⏱ Sem nova movimentação há ${dias} dia(s).</b><br>Vale acompanhar a próxima atualização da transportadora.</div>`;
-    if(rastro.sincronizacao_erro&&!incidente)alertas+=`<div class="rast-timeline-aviso">⚠ ${escaparHtmlEmail(rastro.sincronizacao_erro)}</div>`;
+    if(rastro.sincronizacao_erro&&!incidente)alertas+=`<div class="rast-timeline-aviso">⚠ ${escaparHtmlEmail(resumirErroRodoV595(rastro.sincronizacao_erro))}</div>`;
     if(avisoAoVivo&&!eventos.length)alertas+=`<div class="rast-timeline-aviso">⚠ Consulta ao vivo: ${escaparHtmlEmail(avisoAoVivo)}</div>`;
     const prevV415=redespacho?{texto:'Pendente de confirmação da transportadora de redespacho',origem:''}:previsaoRastreioV415(rastro,vivo,eventos);
     const pm=String(prevV415.texto||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(pm&&atual<etapas.length-1&&pm[3]+'-'+pm[2]+'-'+pm[1]<rastDiaV543(new Date()))alertas+='<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>Previsão de entrega vencida.</b> Sem confirmação de entrega no rastreio; verificar com a transportadora.</div>';
@@ -5622,4 +5622,14 @@ function indiceCorreiosV594(eventos,status){
   if(/objeto postado|postado apos|recebido pelos correios/.test(t))idx=Math.max(idx,1);
  }
  return idx;
+}
+
+/* V595 — ocultar rastros técnicos antigos da lista, sem alterar o histórico. */
+function resumirErroRodoV595(v){
+ const s=String(v||'');
+ if(!/rodonaves|falha no token de rastreio/i.test(s))return s;
+ const n=s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ if(/login ou senha invalid|invalid_grant|invalid credentials|invalid password/.test(n))return 'Rodonaves: login ou senha recusados. Confira em Gerenciar APIs → Rodonaves.';
+ if(/rodonaves\.framework|tokenendpointcontroller/.test(n))return 'Rodonaves: falha de autenticação. Confira as credenciais atuais na Central de Integrações.';
+ return s;
 }

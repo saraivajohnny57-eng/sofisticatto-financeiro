@@ -41,6 +41,8 @@ const checks=[
   ["--test","tests/correios-termica-v585.test.js"],
   ["--check","gestao-rodonaves-v586.js"],
   ["--test","tests/gestao-rodonaves-v586.test.js"],
+  ["--check","lib/integracoes/_rodonaves-tracking.js"],
+  ["--test","tests/gestao-rodonaves-v595.test.js"],
   ["--check","gestao-transportadoras-v588.js"],
   ["--test","tests/gestao-transportadoras-v588.test.js"],
   ["--test","tests/rastreio-v589.test.js"],
