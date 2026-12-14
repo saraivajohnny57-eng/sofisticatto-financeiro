@@ -4458,7 +4458,9 @@ function fecharLinhaTempoRastreio(){document.getElementById("modalLinhaTempoRast
 function dataEventoTimeline(v){
   if(!v)return null;
   if(/^\d{4}-\d{2}-\d{2}$/.test(String(v))){const d=new Date(String(v)+'T12:00:00-03:00');return Number.isFinite(d.getTime())?d:null;}
-  const d=/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(String(v))?new Date(NaN):new Date(v);
+  const s=String(v).trim();
+  const localISO=/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(s);
+  const d=/^\d{1,2}\/\d{1,2}\/\d{2,4}/.test(s)?new Date(NaN):new Date(localISO?s.replace(' ','T')+'-03:00':v);
   if(!Number.isNaN(d.getTime())&&d.getFullYear()>=2000)return d;
   const m=String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if(!m)return null;let a=Number(m[3]);if(a<100)a+=2000;
@@ -4777,7 +4779,15 @@ function rastDedupeV543(eventos){
  return eventos.filter(e=>{
   if(e.titulo!=='Última ocorrência registrada')return true;
   const n=v=>textoNormalizadoTimeline(v).replace(/\s+/g,' ').trim(),data=dataEventoTimeline(e.data);
-  return !eventos.some(o=>o!==e&&o.titulo!=='Última ocorrência registrada'&&[o.titulo,o.descricao,[o.titulo,o.descricao].filter(Boolean).join(' — ')].some(v=>n(v)===n(e.descricao))&&(!dataEventoTimeline(o.data)||!data||Math.abs(dataEventoTimeline(o.data)-data)<60000));
+  return !eventos.some(o=>{
+   if(o===e||o.titulo==='Última ocorrência registrada')return false;
+   const d=dataEventoTimeline(o.data),delta=d&&data?Math.abs(d-data):null;
+   const base=[o.titulo,o.descricao].filter(Boolean).join(' — ');
+   const textos=[o.titulo,o.descricao,base,[base,o.local].filter(Boolean).join(' — ')];
+   if(!textos.some(v=>n(v)===n(e.descricao)))return false;
+   if(delta===null||delta<60000)return true;
+   return /SSW/i.test(o.fonte||'')&&/SSW/i.test(e.fonte||'')&&Math.abs(delta-10800000)<60000;
+  });
  });
 }
 async function rastAgendaV543(r){
@@ -5099,17 +5109,20 @@ async function abrirLinhaTempoRastreio(id){
     const etapas=["Pedido/coleta","Coletada","Em transferência","Unidade de destino","Saiu para entrega","Entregue"];
     const redespacho=estadoRedespachoV523(rastro,eventos);
     if(redespacho){etapas.splice(0,etapas.length,'Pedido/coleta','Coletada','Em transferência','Entregue à parceira','Transporte final','Recebida na Sofisticatto');}
-    const atual=redespacho?3:/braspress/i.test(nome)?indiceEtapaBraspressReal(eventos,rastro.status):indiceEtapaTimeline(eventos,rastro.status);
+    let atual=redespacho?3:/braspress/i.test(nome)?indiceEtapaBraspressReal(eventos,rastro.status):indiceEtapaTimeline(eventos,rastro.status);
+    if(!redespacho&&!/braspress|correios|coreios/i.test(nome)&&rastMarcoDocumentoV590(eventos)){
+      etapas.splice(1,0,'CT-e emitido');atual=atual>0?atual+1:1;
+    }
     const locais=eventosLocaisTimeline(eventos);
     const incidente=detectarAlertaTimeline(eventos);
     const dias=diasSemMovimentoTimeline(eventos);
     let alertas="";
     if(incidente)alertas+=`<div class="rast-timeline-aviso rast-timeline-alerta-critico"><b>⚠ Atenção nesta carga</b><br>${escaparHtmlEmail(incidente.titulo||"Ocorrência")}${incidente.descricao?` — ${escaparHtmlEmail(incidente.descricao)}`:""}${incidente.local?`<br>📍 ${escaparHtmlEmail(incidente.local)}`:""}</div>`;
-    if(dias>=3&&atual<5)alertas+=`<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>⏱ Sem nova movimentação há ${dias} dia(s).</b><br>Vale acompanhar a próxima atualização da transportadora.</div>`;
+    if(dias>=3&&atual<etapas.length-1)alertas+=`<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>⏱ Sem nova movimentação há ${dias} dia(s).</b><br>Vale acompanhar a próxima atualização da transportadora.</div>`;
     if(rastro.sincronizacao_erro&&!incidente)alertas+=`<div class="rast-timeline-aviso">⚠ ${escaparHtmlEmail(rastro.sincronizacao_erro)}</div>`;
     if(avisoAoVivo&&!eventos.length)alertas+=`<div class="rast-timeline-aviso">⚠ Consulta ao vivo: ${escaparHtmlEmail(avisoAoVivo)}</div>`;
     const prevV415=redespacho?{texto:'Pendente de confirmação da transportadora de redespacho',origem:''}:previsaoRastreioV415(rastro,vivo,eventos);
-    const pm=String(prevV415.texto||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(pm&&atual<5&&pm[3]+'-'+pm[2]+'-'+pm[1]<rastDiaV543(new Date()))alertas+='<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>Previsão de entrega vencida.</b> Sem confirmação de entrega no rastreio; verificar com a transportadora.</div>';
+    const pm=String(prevV415.texto||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(pm&&atual<etapas.length-1&&pm[3]+'-'+pm[2]+'-'+pm[1]<rastDiaV543(new Date()))alertas+='<div class="rast-timeline-aviso rast-timeline-alerta-parado"><b>Previsão de entrega vencida.</b> Sem confirmação de entrega no rastreio; verificar com a transportadora.</div>';
     if(redespacho)alertas+='<div class="rast-timeline-aviso"><b>Redespacho: entrega intermediária, não recebimento final.</b><br>Transportadora cadastrada: '+escaparHtmlEmail(redespacho.parceiro)+'<br>Continue acompanhando o segundo trecho. <button class="btn azul" type="button" id="rastConsultarRedespachoV523">Consultar segunda etapa / CT-e</button><div id="rastResultadoRedespachoV523" aria-live="polite"></div></div>';
     const agendaV543=await rastAgendaV543(rastro).catch(()=>null);
     const previsaoHtmlV415=rastFichaV543(rastro,vivo,eventos,agendaV543,prevV415);
@@ -5124,7 +5137,7 @@ async function abrirLinhaTempoRastreio(id){
     const resumo=/correios|coreios|braspress|rodonaves|sigmalog|transpress/i.test(nome)?`<div class="rast-resumo-api"><span>📦 ${oficiais||eventos.length} ocorrência(s) detalhada(s)</span><span>🔄 Última consulta: ${escaparHtmlEmail(rastDataV543(rastro.consultado_api_em)||'Não informada')}</span></div>`:"";
     const conhecimentosBraspress=/braspress/i.test(nome)&&Array.isArray(vivo?.conhecimentos)?vivo.conhecimentos:[];
     const detalhesBraspress=conhecimentosBraspress.length?`<div class="rast-etapas-box" style="margin-top:12px"><div class="rast-etapas-titulo">Dados do conhecimento Braspress</div>${conhecimentosBraspress.map(c=>`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px;font-size:12px;line-height:1.45"><div><b>Conhecimento/AWB:</b> ${escaparHtmlEmail(c.numero||"—")}</div><div><b>Status:</b> ${escaparHtmlEmail(c.status||"—")}</div><div><b>Origem:</b> ${escaparHtmlEmail(c.origem||[c.cidadeColeta,c.ufColeta].filter(Boolean).join(" / ")||"—")}</div><div><b>Destino:</b> ${escaparHtmlEmail([c.cidade,c.uf].filter(Boolean).join(" / ")||"—")}</div><div><b>Emissão:</b> ${escaparHtmlEmail(c.emissao||"—")}</div><div><b>Previsão:</b> ${escaparHtmlEmail(c.previsaoEntrega||"—")}</div><div><b>Volumes:</b> ${escaparHtmlEmail(c.volumes??"—")}</div><div><b>Peso:</b> ${escaparHtmlEmail(c.peso??"—")}</div><div><b>Valor mercadoria:</b> ${escaparHtmlEmail(c.valorMercantil??"—")}</div><div><b>Frete:</b> ${escaparHtmlEmail(c.totalFrete??"—")}</div><div><b>Última ocorrência:</b> ${escaparHtmlEmail(c.ultimaOcorrencia||"—")}</div><div><b>Data ocorrência:</b> ${escaparHtmlEmail(c.dataOcorrencia||"—")}</div></div>`).join("")}</div>`:"";
-    body.innerHTML=alertas+previsaoHtmlV415+etapasHtml+resumo+detalhesBraspress+`<div class="rast-historico-titulo">Histórico completo das ocorrências (${eventos.length})</div><div class="rast-timeline">${eventos.map((e,i)=>{const detalhes=[];if(e.unidade)detalhes.push(`🏤 Unidade: ${escaparHtmlEmail(e.unidade)}`);if(e.destino)detalhes.push(`➡ Destino: ${escaparHtmlEmail(e.destino)}`);if(e.codigo)detalhes.push(`Código: ${escaparHtmlEmail(e.codigo)}`);if(e.recebedor)detalhes.push(`👤 Recebedor: ${escaparHtmlEmail(e.recebedor)}`);if(e.documentoRecebedor)detalhes.push(`Documento: ${escaparHtmlEmail(e.documentoRecebedor)}`);return `<div class="rast-evento ${i===0?'atual':''}"><div class="rast-evento-titulo">${escaparHtmlEmail(e.titulo||"Ocorrência")}</div><div class="rast-evento-data">${e.data&&dataEventoTimeline(e.data)?dataEventoTimeline(e.data).toLocaleString("pt-BR"):"Data não informada"}</div>${e.descricao&&textoNormalizadoTimeline(e.descricao)!==textoNormalizadoTimeline(e.titulo)?`<div class="rast-evento-desc">${escaparHtmlEmail(e.descricao)}</div>`:""}${e.local?`<div class="rast-evento-local">📍 ${escaparHtmlEmail(e.local)}</div>`:""}${detalhes.length?`<div class="rast-evento-detalhes">${detalhes.map(x=>`<span class="rast-evento-detalhe">${x}</span>`).join("")}</div>`:""}<div class="rast-evento-fonte">Fonte: ${escaparHtmlEmail(e.fonte||"Portal")}</div></div>`}).join("")}</div>`;
+    body.innerHTML=alertas+previsaoHtmlV415+etapasHtml+resumo+detalhesBraspress+`<div class="rast-historico-titulo">Histórico completo das ocorrências (${eventos.length})</div><div class="rast-timeline">${eventos.map((e,i)=>{const detalhes=[];if(e.unidade)detalhes.push(`🏤 Unidade: ${escaparHtmlEmail(e.unidade)}`);if(e.destino)detalhes.push(`➡ Destino: ${escaparHtmlEmail(e.destino)}`);if(e.codigo)detalhes.push(`Código: ${escaparHtmlEmail(e.codigo)}`);if(e.recebedor)detalhes.push(`👤 Recebedor: ${escaparHtmlEmail(e.recebedor)}`);if(e.documentoRecebedor)detalhes.push(`Documento: ${escaparHtmlEmail(e.documentoRecebedor)}`);return `<div class="rast-evento ${i===0?'atual':''}"><div class="rast-evento-titulo">${escaparHtmlEmail(e.titulo||"Ocorrência")}</div><div class="rast-evento-data">${e.data&&dataEventoTimeline(e.data)?dataEventoTimeline(e.data).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"Data não informada"}</div>${e.descricao&&textoNormalizadoTimeline(e.descricao)!==textoNormalizadoTimeline(e.titulo)?`<div class="rast-evento-desc">${escaparHtmlEmail(e.descricao)}</div>`:""}${e.local?`<div class="rast-evento-local">📍 ${escaparHtmlEmail(e.local)}</div>`:""}${detalhes.length?`<div class="rast-evento-detalhes">${detalhes.map(x=>`<span class="rast-evento-detalhe">${x}</span>`).join("")}</div>`:""}<div class="rast-evento-fonte">Fonte: ${escaparHtmlEmail(e.fonte||"Portal")}</div></div>`}).join("")}</div>`;
     const btnRed=document.getElementById('rastConsultarRedespachoV523');
     if(btnRed)btnRed.onclick=()=>consultarEtapaRedespachoV523(id,document.getElementById('rastResultadoRedespachoV523'),btnRed);
   }catch(e){body.innerHTML=`<div class="rast-timeline-vazio">Não foi possível carregar a linha do tempo: ${escaparHtmlEmail(e.message)}</div>`;}
@@ -5524,7 +5537,10 @@ function rastPrevisaoListaV589(r){
  const a=r.consulta_api||{},o=a.retorno||a.dados||{},p=Array.isArray(o)?o[0]||{}:Array.isArray(o.Data)?o.Data[0]||{}:Array.isArray(o.data)?o.data[0]||{}:o;
  const datas=[r.previsao_entrega,a.previsaoEntrega,p.NewDateSchedule,p.DeliveryForecast,p.ExpectedDeliveryDate,p.EstimatedDeliveryDate,p.previsaoEntrega];
  for(const v of datas){const d=rastDataOficialV589(v);if(d)return {texto:d.split('-').reverse().join('/'),dia:d};}
- const n=Number(a.prazoEntregaDias??p.ExpectedDeliveryDays??p.expectedDeliveryDays);
+ const eventos=Array.isArray(a._portalSSW?.eventos)?a._portalSSW.eventos:[];
+  const fallback=rastPrevisaoTextoV590(eventos,r.ultima_ocorrencia);
+  if(fallback)return {texto:fallback.split('-').reverse().join('/'),dia:fallback};
+  const n=Number(a.prazoEntregaDias??p.ExpectedDeliveryDays??p.expectedDeliveryDays);
  if(/rodonaves/i.test(r.frete_transportadoras?.nome||'')&&Number.isInteger(n)&&n>0&&n<=365)return {texto:n+' dia(s) — prazo API; data não informada',dia:''};
  return {texto:'Não informada',dia:''};
 }
@@ -5555,4 +5571,22 @@ async function rastRecuperarVendedorasV589(registros,{persistir=false}={}){
   if(res.error||!res.data){erros++;continue;}Object.assign(r,res.data);vinculados++;
  }
  return {vinculados,erros};
+}
+
+/* V590 — marcos documentais e previsão em ocorrências já armazenadas. */
+function rastMarcoDocumentoV590(eventos){
+ return eventos.some(e=>{
+  const t=textoNormalizadoTimeline(e.titulo||'');
+  return /documento de transporte emitido|\bct-?e (?:emitido|autorizado)\b|emissao (?:do )?ct-?e\b/.test(t)&&!/cancelad|nao |rejeitad/.test(t);
+ });
+}
+function rastPrevisaoTextoV590(eventos,ultima){
+ const ordenados=eventos.slice().sort((a,b)=>(dataEventoTimeline(b.data)?.getTime()||0)-(dataEventoTimeline(a.data)?.getTime()||0));
+ for(const t of [...ordenados.map(e=>[e.titulo,e.descricao].filter(Boolean).join(' ')),ultima]){
+  const m=String(t||'').match(/previs[aã]o de entrega\s*[:\-]?\s*(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/i);
+  if(!m)continue;
+  const dia=rastDataOficialV589((m[3].length===2?'20'+m[3]:m[3])+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'));
+  if(dia)return dia;
+ }
+ return '';
 }

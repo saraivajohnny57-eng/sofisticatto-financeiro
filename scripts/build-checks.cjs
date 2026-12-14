@@ -44,6 +44,7 @@ const checks=[
   ["--check","gestao-transportadoras-v588.js"],
   ["--test","tests/gestao-transportadoras-v588.test.js"],
   ["--test","tests/rastreio-v589.test.js"],
+  ["--test","tests/rastreio-v590.test.js"],
   ["--test","tests/correios-itens-nfe-v580.test.js"],
   [
     "--check",
