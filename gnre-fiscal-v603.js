@@ -137,6 +137,18 @@
   if(o.receitas.some(x=>!x.habilitada))o.avisos.push('Receita não habilitada para emissão real neste fluxo.');
   return o;
  }
+ // V608: reprodução das células C9, C10, C15, C19 e C21 da planilha do contador.
+ // Não são alíquotas legais verificadas, nem confirmação de obrigação.
+ const planilhaNacional={AC:19,AL:19,AM:20,AP:18,BA:19,CE:20,DF:20,ES:17,GO:17,MA:20,MT:17,MS:17,MG:18,PA:19,PB:20,PR:19,PE:20.5,PI:21,RN:18,RS:17,RJ:18,RO:19.5,RR:20,SC:17,SP:18,SE:19,TO:20};
+ const planilhaNacionalizado={...planilhaNacional,BA:20.5,GO:19,MA:23,PR:19.5,RJ:20};
+ function calcularPlanilhaContador(valor,uf,origem){
+  const tab=origem==='nacional'?planilhaNacional:origem==='nacionalizado'?planilhaNacionalizado:null;
+  if(!tab||!Object.prototype.hasOwnProperty.call(tab,uf)||!Number.isFinite(valor)||valor<=0)return null;
+  const centavos=Math.round(valor*100);if(!Number.isSafeInteger(centavos)||centavos<=0)return null;
+  const interna=tab[uf],inter=12,fcpPct=2;
+  const difal=Math.round(centavos*(interna-inter)/100),fcp=Math.round(centavos*fcpPct/100);
+  return {base:centavos,interna,inter,fcpPct,difal,fcp,total:difal+fcp,estimativa:true,habilitada:false};
+ }
  function estimar(base,a,rs){
   if(!Number.isFinite(base)||base<=0||!a||!Array.isArray(rs)||!rs.includes('100102')||rs.some(r=>!['100102','100129'].includes(r)))return null;
   const v=[a.aliquota_interna,a.aliquota_interestadual,a.fcp];if(v.some(x=>x===null||x===''||x===undefined||!Number.isFinite(Number(x))||Number(x)<0||Number(x)>1))return null;
@@ -144,5 +156,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg};
+ return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador};
 });

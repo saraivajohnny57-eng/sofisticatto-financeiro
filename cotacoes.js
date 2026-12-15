@@ -157,7 +157,7 @@ async function importarXmlCotacaoFrete(arquivo){
     freteFiscalLimparV603();
     const prot=doc.getElementsByTagName('infProt')[0],emit=inf.getElementsByTagName('emit')[0];
     const result=GnreFiscalV603.classificar({itens:GnreFiscalV603.lerItens(inf),dataEmissao:get(ide,'dhEmi')||get(ide,'dEmi'),chave,chaveProtocolo:get(prot,'chNFe'),statusAutorizacao:get(prot,'cStat'),ambienteNfe:get(ide,'tpAmb'),ambienteProtocolo:get(prot,'tpAmb'),tipoOperacao:get(ide,'tpNF'),destinoOperacao:get(ide,'idDest'),finalidade:get(ide,'finNFe'),ufOrigem:get(emit?.getElementsByTagName('enderEmit')[0],'UF'),ufDestino:get(end,'UF'),consumidorFinal:get(ide,'indFinal'),indIeDest:get(dest,'indIEDest'),valorDifal:get(total,'vICMSUFDest'),valorFcp:get(total,'vFCPUFDest'),valorSt:get(total,'vST'),valorFcpSt:get(total,'vFCPST')});
-    freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,result};
+    freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,valorProdutos:get(total,'vProd'),result};
     freteCampo('freteFiscalStatusV603').textContent='XML NF '+nf+': '+(result.receitas.map(x=>x.receita+' '+moedaFrete(x.centavos/100)).join(' | ')||'Nenhuma receita positiva confirmada')+'. '+result.avisos.join(' ');
     freteCampo('freteGnreModo').value='automatico';
     calcularGnreFrete();
@@ -294,6 +294,18 @@ async function salvarAliquotaFrete(id){
   else carregarAliquotasFrete();
 }
 
+// V608: cálculo comercial explícito pela planilha; persiste no modo manual já aceito pelo banco.
+function freteCalcularPlanilhaContador608(){
+ const xml=freteFiscalXmlV603,uf=freteValor('freteUf').toUpperCase(),nf=numeroFrete(freteValor('freteValorNf'));
+ if(xml&&(xml.key!==freteFiscalChaveV603()||xml.nf!==freteValor('freteNumeroNf')||xml.valor!==nf)){alert('XML não corresponde aos dados da cotação. Reimporte a nota.');return}
+ const base=xml?(/^\d+\.\d{2}$/.test(xml.valorProdutos||'')?Number(xml.valorProdutos):null):nf;
+ if(!xml&&!confirm('Sem XML, utilizar o valor da NF informado como valor dos produtos para esta estimativa?'))return;
+ const r=uf==='GO'?null:GnreFiscalV603.calcularPlanilhaContador(base,uf,freteValor('freteOrigemProduto'));
+ if(!r){alert('Informe UF interestadual, origem e valor dos produtos válidos.');return}
+ const fmt=n=>(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+ if(!confirm('Estimativa da planilha do contador: DIFAL R$ '+fmt(r.difal)+' + FCP R$ '+fmt(r.fcp)+' = R$ '+fmt(r.total)+'. Usar apenas na cotação, sem confirmação de obrigação ou emissão?'))return;
+ freteCampo('freteGnreModo').value='manual';calcularGnreFrete();freteCampo('freteGnreValor').value=fmt(r.total);freteCampo('freteAliquotaInfo').value='Estimativa planilha contador: DIFAL R$ '+fmt(r.difal)+' + FCP R$ '+fmt(r.fcp)+' (valor manual, não oficial)';freteFiscalAtualizarRespostasV603(r.total);
+}
 function calcularGnreFrete(){
   const modo = freteValor("freteGnreModo");
   const campo = freteCampo("freteGnreValor");
