@@ -15,6 +15,23 @@
    return {...i,cestReferencia:solar?'20.016.00 (NCM esperado 33049990)':candidatosMG[i.ncm]||'',mvaReferencia:solar?32.24:(mvaMG[i.ncm]??null),internaReferencia:i.ncm.startsWith('33')?25:i.ncm==='34013000'?18:null,femReferencia:solar||higiene||i.ncm==='34013000'?0:i.ncm.startsWith('33')?2:null,divergencia:solar&&i.ncm!=='33049990'};
   });
  }
+ // V606: rascunho hipotético MVA, não confirma incidência nem ausência de PMPF.
+ function sugerirMg(n){
+  const itens=perfilMg(n);if(!itens)return [];
+  return itens.map(i=>{
+   const produto=money(i.valor),adicionais=[i.frete,i.seguro,i.outros,i.ipi].map(v=>v===''||v===undefined?0:money(v));
+   const base=produto!==null&&adicionais.every(v=>v!==null)?produto+adicionais.reduce((a,b)=>a+b,0):null;
+   const inter=Number(i.aliquotaInter),ok=!i.divergencia&&i.cestReferencia&&i.mvaReferencia!==null&&i.internaReferencia!==null&&i.femReferencia!==null&&base>0&&money(i.icmsProprio)!==null&&[4,7,12].includes(inter);
+   return {item:i.item,modo:ok?'mva':'',base:base===null?'':(base/100).toFixed(2),icms:i.icmsProprio||'',interna:i.internaReferencia===null?'':String(i.internaReferencia),fem:i.femReferencia===null?'':String(i.femReferencia),mva:i.mvaReferencia===null?'':String(i.mvaReferencia),inter:[4,7,12].includes(inter)?String(inter):'',carga:i.internaReferencia===null?'':String(i.internaReferencia),semPmpf:false,ajuste:true,pendencia:i.divergencia?'Revisar classificação do protetor solar.':!ok?'Dados ou referência fiscal insuficientes.':'',hipotese:true};
+  });
+ }
+ function simularParcialMg(n,rows,confirmado){
+  if(!confirmado)throw Error('Confirme as hipóteses fiscais da simulação.');
+  const itens=perfilMg(n);if(!itens?.length||!Array.isArray(rows)||rows.length!==itens.length)throw Error('Itens da NF-e não conferidos.');
+  const calculados=[],pendencias=[];
+  for(let j=0;j<itens.length;j++){const i=itens[j],r=rows[j];try{if(i.divergencia)throw Error('Classificação fiscal divergente; não somar como zero.');if(r.modo==='excluido')throw Error('Item excluído manualmente; conferir obrigação separadamente.');const x=simularMg({...n,itens:[i]},[r],true);calculados.push(...x.itens)}catch(e){pendencias.push({item:i.item,motivo:e.message})}}
+  return {itens:calculados,pendencias,st:calculados.reduce((a,i)=>a+i.st,0),fem:calculados.reduce((a,i)=>a+i.fem,0),completo:pendencias.length===0,estimativa:true,habilitada:false};
+ }
  // Simulação local, nunca valor de emissão. Entradas fiscais explícitas por item.
  function simularMg(n,rows,confirmado){
   const itens=perfilMg(n);
@@ -88,5 +105,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg};
+ return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg};
 });
