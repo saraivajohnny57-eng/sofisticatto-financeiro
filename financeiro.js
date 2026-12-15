@@ -318,10 +318,15 @@ function configurarInterfacePorPerfil(){
   ["Rodonaves","Saidas","Entregues"].forEach(n=>{const b=document.getElementById("coletaTab"+n);if(b)b.style.display="inline-flex"});
 }
 
+let loginEmAndamentoV614=false;
 async function entrar(){
+  if(loginEmAndamentoV614)return;
   const login=document.getElementById("login").value.trim();
   const senha=document.getElementById("senha").value;
   if(!login || !senha){alert("Preencha login e senha");return;}
+  const botao=document.getElementById("btnEntrarV614");
+  loginEmAndamentoV614=true;
+  if(botao){botao.disabled=true;botao.textContent="Entrando...";}
   try{
     const response=await fetch("/api/integracoes?action=portal-auth",{
       method:"POST",credentials:"same-origin",cache:"no-store",
@@ -340,6 +345,9 @@ async function entrar(){
   }catch(e){
     console.error("Login Financeiro02:",e.message);
     alert("Não foi possível validar o login no Financeiro02.");
+  }finally{
+    loginEmAndamentoV614=false;
+    if(botao){botao.disabled=false;botao.textContent="Entrar";}
   }
 }
 

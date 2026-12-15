@@ -41,12 +41,12 @@
 <div id="carregandoSistema" class="carregando-sistema">Carregando...</div>
 
 <div id="loginTela" class="login">
-  <div class="login-box">
+  <form class="login-box" id="formLoginV614" onsubmit="event.preventDefault(); entrar(); return false;" method="post">
     <h1>Sofisticatto</h1><p>COSMÉTICOS</p>
-    <input type="text" id="login" placeholder="Login">
-    <input type="password" id="senha" placeholder="Senha">
-    <button class="entrar" onclick="entrar()">Entrar</button>
-  </div>
+    <input type="text" id="login" placeholder="Login" autocomplete="username">
+    <input type="password" id="senha" placeholder="Senha" autocomplete="current-password">
+    <button type="submit" id="btnEntrarV614" class="entrar">Entrar</button>
+  </form>
 </div>
 
 <div class="sidebar">
@@ -3596,7 +3596,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
 <script src="endereco-entrega-v572.js?v=611-cep"></script>
-<script src="financeiro.js?v=602-admin"></script>
+<script src="financeiro.js?v=614-login"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>

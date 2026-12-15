@@ -1,6 +1,7 @@
 'use strict';
 const {spawnSync}=require('node:child_process');
 const checks=[
+  ["--test","tests/login-enter-v614.test.js"],
   ["--test","tests/seguranca-v613.test.js"],
   [
     "scripts/check-contas-pagar-ocr.cjs"
