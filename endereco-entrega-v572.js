@@ -44,13 +44,31 @@ function pedirNumero(d){
 function original(n){const get=t=>Array.from(n?.children||[]).find(x=>x.localName===t)?.textContent?.trim()||'';return {endereco:get('xLgr'),numero:get('nro'),complemento:get('xCpl'),bairro:get('xBairro'),cidade:get('xMun'),uf:get('UF'),cep:cep(get('CEP'))}}
 function cepCorrespondente(d,originais){if(!d.endereco||!d.numero||!d.bairro||!d.cidade||!d.uf)return '';const values=[...new Set(originais.filter(x=>x&&chave(x)===chave(d)).map(x=>cep(x.cep)).filter(Boolean))];return values.length===1?values[0]:''}
 function deNfe(n){const child=(a,t)=>Array.from(a?.children||[]).find(x=>x.localName===t);const info=child(child(n,'infAdic'),'infCpl');return parse(info?.textContent)}
+// V611: reutiliza cadastro somente por documento E endereço completo idêntico.
+const normalV611=v=>trim(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+const docV611=v=>String(v??'').replace(/\D/g,'');
+function cepCadastroV611(d,documento,clientes){
+ const doc=docV611(documento);
+ if(![11,14].includes(doc.length)||!d?.endereco||!d.numero||!d.bairro||!d.cidade||!d.uf)return {cep:'',conflito:false};
+ const chaveCompleta=x=>[normalV611(x.endereco),normalV611(numero(x.numero)),normalV611(x.bairro),normalV611(x.cidade),normalV611(x.uf)].join('|');
+ const codes=[...new Set((clientes||[]).filter(c=>docV611(c.cpf_cnpj||c.cnpj||c.cpf)===doc&&chaveCompleta(c)===chaveCompleta(d)).map(c=>cep(c.cep)).filter(Boolean))];
+ return {cep:codes.length===1?codes[0]:'',conflito:codes.length>1};
+}
+async function resolverCepV611(d,documento,clientes,originais,consulta=buscar){
+ if(!d?.endereco||!d.bairro||!d.cidade||!d.uf)return {cep:'',fonte:'Informe logradouro, bairro, cidade e UF.'};
+ const cadastro=cepCadastroV611(d,documento,clientes),xml=cepCorrespondente(d,originais||[]);
+ if(cadastro.conflito||xml&&cadastro.cep&&xml!==cadastro.cep)return {cep:'',fonte:'CEPs divergentes no cadastro/XML; confira manualmente.'};
+ if(xml)return {cep:xml,fonte:'Endereço idêntico em XML do lote'};
+ if(cadastro.cep)return {cep:cadastro.cep,fonte:'Cadastro do cliente — endereço idêntico'};
+ try{const c=cep(await consulta(d));return c?{cep:c,fonte:'ViaCEP — rua, bairro, cidade e UF coincidem; confira número/trecho'}:{cep:'',fonte:'CEP não localizado; informe manualmente.'}}catch(e){return {cep:'',fonte:'CEP não localizado com segurança; informe manualmente. '+(e?.message||'')}}
+}
 const cache=new Map();
 async function buscar(d){
  if(!d.endereco||!d.cidade||!d.uf||!d.bairro)throw Error('Informe rua, bairro, cidade e UF.');
  const key=[d.uf,d.cidade,d.endereco,d.bairro].map(norm).join('|');if(cache.has(key))return cache.get(key);
  const url='https://viacep.com.br/ws/'+[d.uf,d.cidade,d.endereco].map(encodeURIComponent).join('/')+'/json/';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
- try{const res=await fetch(url,{signal:ctrl.signal});if(!res.ok)throw Error('Consulta de CEP indisponível.');const a=await res.json();const matches=Array.isArray(a)?a.filter(x=>norm(x.logradouro)===norm(d.endereco)&&norm(x.bairro)===norm(d.bairro)&&norm(x.localidade)===norm(d.cidade)&&norm(x.uf)===norm(d.uf)&&cep(x.cep)):[];const codes=[...new Set(matches.map(x=>cep(x.cep)))];if(codes.length!==1)throw Error('CEP não identificado de forma única. Confira o CEP manualmente.');cache.set(key,codes[0]);return codes[0]}finally{clearTimeout(timer)}
+ try{const res=await fetch(url,{signal:ctrl.signal});if(!res.ok)throw Error('Consulta de CEP indisponível.');const a=await res.json();const matches=Array.isArray(a)?a.filter(x=>norm(x.logradouro)===norm(d.endereco)&&norm(x.bairro)===norm(d.bairro)&&norm(x.localidade)===norm(d.cidade)&&norm(x.uf)===norm(d.uf)&&cep(x.cep)):[];const codes=[...new Set(matches.map(x=>cep(x.cep)))];if(a?.length>=50||codes.length!==1||matches.some(x=>trim(x.complemento)))throw Error('CEP não identificado de forma única. Confira o CEP manualmente.');cache.set(key,codes[0]);return codes[0]}finally{clearTimeout(timer)}
 }
 async function escolher(p,orig){
  if(!p)return null;
@@ -62,5 +80,5 @@ async function escolher(p,orig){
  if(p.numero_pendente) d.numero=pedirNumero(d);
  return {dados:d,numero_pendente:!!p.numero_pendente&&!d.numero};
 }
-root.EnderecoEntregaV572={parse,original,deNfe,cepCorrespondente,buscar,escolher,numeroConfirmado,pedirNumero};
+root.EnderecoEntregaV572={parse,original,deNfe,cepCorrespondente,buscar,escolher,numeroConfirmado,pedirNumero,cepCadastroV611,resolverCepV611};
 })(typeof window==='undefined'?globalThis:window);

@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8'),src=read('endereco-entrega-v572.js'),s=read('etiquetas-lote-v569.js');
+const env={};new Function('window',src)(env);const e=env.EnderecoEntregaV572;
+const d={endereco:'Rua A',numero:'123',bairro:'Centro',cidade:'Goiania',uf:'GO'},doc='12345678000199',c={...d,cpf_cnpj:doc,cep:'74000-123'};
+test('cadastro só por documento e endereço completo',async()=>{const r=await e.resolverCepV611(d,doc,[c],[],()=>{throw Error('não consultar')});assert.equal(r.cep,'74000123');assert.match(r.fonte,/Cadastro/);assert.equal(e.cepCadastroV611({...d,numero:'124'},doc,[c]).cep,'');assert.equal(e.cepCadastroV611(d,'11111111000199',[c]).cep,'')});
+test('endereço de entrega diferente consulta ViaCEP, não copia CEP fiscal',async()=>{const r=await e.resolverCepV611({...d,endereco:'Rua B'},doc,[c],[],async a=>{assert.equal(a.endereco,'Rua B');return '74000-456'});assert.equal(r.cep,'74000456');assert.match(r.fonte,/ViaCEP/)});
+test('conflito entre cadastro e XML não escolhe CEP',async()=>{const r=await e.resolverCepV611(d,doc,[c],[{...d,cep:'74000999'}],async()=>{throw Error('não consultar')});assert.equal(r.cep,'');assert.match(r.fonte,/divergentes/)});
+test('sem número ou consulta inconclusiva não inventa CEP',async()=>{assert.equal(e.cepCadastroV611({...d,numero:''},doc,[c]).cep,'');const r=await e.resolverCepV611(d,doc,[],[],async()=>{throw Error('mais de um resultado')});assert.equal(r.cep,'');assert.match(r.fonte,/manualmente/)});
+test('lote protege alterações manuais e usa endereço efetivo',()=>{assert.match(s,/assinaturaCepV611\(r\)!==snap/);assert.match(s,/r\.cepEdicaoV611/);assert.match(s,/enderecoAtualV611\(r\)/);assert.match(s,/await completarCepV611\(\[\.\.\.rows\.values\(\)\]\)/)});

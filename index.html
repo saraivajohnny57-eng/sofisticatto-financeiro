@@ -618,6 +618,8 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <div style="display:grid;gap:7px;margin:10px 0;padding:9px;border:1px solid #d9cfea;border-radius:8px">
                 <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteAutoRodapeV573" type="checkbox" checked style="width:auto"> Usar rodapé automaticamente nas novas XMLs (conflitos ficam pendentes)</label>
                 <button type="button" id="etqLoteRodapesV573" class="btn roxo">Usar endereço do rodapé em todas as notas</button>
+                <button type="button" id="etqLoteBuscarCepV611" class="btn roxo">Buscar CEPs faltantes das notas selecionadas</button>
+                <small>CEP ausente: tenta cadastro com endereço idêntico e ViaCEP. Confira o resultado ou preencha manualmente.</small>
                 <label style="display:flex;align-items:center;gap:7px"><input id="etqLoteFinalV573" type="checkbox" style="width:auto"> Mostrar os 2 últimos dígitos do CNPJ (FINAL:XX)</label>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <small>Fonte do FINAL (px)</small>
@@ -3593,7 +3595,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="progresso-operacoes-v460.js?v=461-logo-correcao"></script>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
-<script src="endereco-entrega-v572.js?v=575-numero-opcional"></script>
+<script src="endereco-entrega-v572.js?v=611-cep"></script>
 <script src="financeiro.js?v=602-admin"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
@@ -4167,7 +4169,7 @@ document.getElementById("toggleMenuSof")?.setAttribute("aria-expanded",String(!d
 <script src="gnre-piloto-v490.js?v=532-pagamento-bb-mg-config-completa"></script>
 <script src="gnre-ufs-operacional.js?v=608-fiscal"></script>
 <script src="etiquetas-visualizador-pdf.js?v=610-impressao"></script>
-<script src="etiquetas-lote-v569.js?v=610-impressao"></script>
+<script src="etiquetas-lote-v569.js?v=611-cep"></script>
 <script src="etiquetas-clientes-endereco-fix.js?v=465-sem-numero-duplicado"></script>
 <script src="correios-cancelamento-v593.js?v=593"></script>
 <script src="correios-preview-interno.js?v=593-cancelamento"></script>
