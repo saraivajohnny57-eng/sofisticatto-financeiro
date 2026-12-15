@@ -158,7 +158,7 @@ async function importarXmlCotacaoFrete(arquivo){
     const prot=doc.getElementsByTagName('infProt')[0],emit=inf.getElementsByTagName('emit')[0];
     const result=GnreFiscalV603.classificar({itens:GnreFiscalV603.lerItens(inf),dataEmissao:get(ide,'dhEmi')||get(ide,'dEmi'),chave,chaveProtocolo:get(prot,'chNFe'),statusAutorizacao:get(prot,'cStat'),ambienteNfe:get(ide,'tpAmb'),ambienteProtocolo:get(prot,'tpAmb'),tipoOperacao:get(ide,'tpNF'),destinoOperacao:get(ide,'idDest'),finalidade:get(ide,'finNFe'),ufOrigem:get(emit?.getElementsByTagName('enderEmit')[0],'UF'),ufDestino:get(end,'UF'),consumidorFinal:get(ide,'indFinal'),indIeDest:get(dest,'indIEDest'),valorDifal:get(total,'vICMSUFDest'),valorFcp:get(total,'vFCPUFDest'),valorSt:get(total,'vST'),valorFcpSt:get(total,'vFCPST')});
     freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,valorProdutos:get(total,'vProd'),result};
-    freteCampo('freteFiscalStatusV603').textContent='XML NF '+nf+': '+(result.receitas.map(x=>x.receita+' '+moedaFrete(x.centavos/100)).join(' | ')||'Nenhuma receita positiva confirmada')+'. '+result.avisos.join(' ');
+    freteCampo('freteFiscalStatusV603').textContent='XML NF '+nf+': '+(result.dispensa?'Não necessita de GNRE — Prestacon':result.receitas.map(x=>x.receita+' '+moedaFrete(x.centavos/100)).join(' | ')||'Nenhuma receita positiva confirmada')+'. '+result.avisos.join(' ');
     freteCampo('freteGnreModo').value='automatico';
     calcularGnreFrete();
   }catch(e){alert('Não foi possível importar XML na cotação: '+e.message)}
@@ -298,6 +298,7 @@ async function salvarAliquotaFrete(id){
 function freteCalcularPlanilhaContador608(){
  const xml=freteFiscalXmlV603,uf=freteValor('freteUf').toUpperCase(),nf=numeroFrete(freteValor('freteValorNf'));
  if(xml&&(xml.key!==freteFiscalChaveV603()||xml.nf!==freteValor('freteNumeroNf')||xml.valor!==nf)){alert('XML não corresponde aos dados da cotação. Reimporte a nota.');return}
+ if(xml?.result?.dispensa){freteCampo('freteGnreModo').value='automatico';calcularGnreFrete();return;}
  const base=xml?(/^\d+\.\d{2}$/.test(xml.valorProdutos||'')?Number(xml.valorProdutos):null):nf;
  if(!xml&&!confirm('Sem XML, utilizar o valor da NF informado como valor dos produtos para esta estimativa?'))return;
  const r=uf==='GO'?null:GnreFiscalV603.calcularPlanilhaContador(base,uf,freteValor('freteOrigemProduto'));
@@ -2273,7 +2274,7 @@ function freteFiscalAtualizarRespostasV603(valor){const v=valor===null?0:valor/1
 function freteFiscalAplicarV603(campo,info){
  const xml=freteFiscalXmlV603,fmt=n=>(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(xml&&xml.key===freteFiscalChaveV603()&&xml.nf===freteValor('freteNumeroNf')&&xml.valor===numeroFrete(freteValor('freteValorNf'))){
- const r=xml.result;campo.value=r.total!==null?fmt(r.total):'';freteFiscalAtualizarRespostasV603(r.total);info.value=r.total!==null?'Valores do XML: '+r.receitas.map(x=>x.receita).join(' + ')+' — conferir obrigação.':'Pendente de conferência fiscal — '+r.avisos[0];return;
+ const r=xml.result;campo.value=r.total!==null?fmt(r.total):'';freteFiscalAtualizarRespostasV603(r.total);info.value=r.dispensa?'Não necessita de GNRE — Prestacon 15/12/2026, NF 51353.':r.total!==null?'Valores do XML: '+r.receitas.map(x=>x.receita).join(' + ')+' — conferir obrigação.':'Pendente de conferência fiscal — '+r.avisos[0];return;
  }
  if(xml){campo.value='';freteFiscalAtualizarRespostasV603(null);info.value='XML não corresponde aos dados atuais; reimporte a NF-e. Não usar histórico como substituto.';return;}
  const hist=freteFiscalHistV603?.key===freteFiscalChaveV603()?freteFiscalHistV603.h:null;

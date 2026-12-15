@@ -115,10 +115,19 @@
   }else if(itens.length)avisos.push('MG: nenhum NCM da triagem parcial foi encontrado. Isso não exclui ST ou FEM.');
   return avisos;
  }
+ // V612: orientação contábil documentada e limitada à chave exata da NF-e.
+ const orientacoesContabeis=Object.freeze({'52261205451985000195550010000513531000385286':Object.freeze({numero:'51353',uf:'MG',data:'2026-12-15',hora:'15:09',fonte:'Prestacon — confirmação via WhatsApp apresentada pelo usuário',motivo:'Venda a contribuinte do ICMS, não consumidor final: sem recolhimento adicional pela Sofisticatto nesta operação.'})});
+ function dispensaContabil(n){
+  const r=orientacoesContabeis[n.chave];
+  if(!r||n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||n.ufDestino!==r.uf||n.consumidorFinal!=='0'||n.indIeDest!=='1'||String(n.dataEmissao||'').slice(0,10)!==r.data)return null;
+  if(money(n.valorSt)!==0||[n.valorDifal,n.valorFcp,n.valorFcpSt].some(v=>v!==''&&v!==null&&v!==undefined&&money(v)!==0))return null;
+  return r;
+ }
  function classificar(n){
   const o={receitas:[],avisos:[],total:null,pendente:true};
   if(n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||!/^\d{44}$/.test(n.chave||'')||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||!/^[A-Z]{2}$/.test(n.ufDestino||'')||n.ufDestino==='GO'){o.avisos.push('NF-e interestadual normal de saída e autorização não confirmadas.');return o}
   const d=n.difalAusente?null:money(n.valorDifal),f=n.fcpAusente?null:money(n.valorFcp),st=money(n.valorSt),fs=money(n.valorFcpSt);
+  const dispensa=dispensaContabil(n);if(dispensa)return {...o,total:0,pendente:false,dispensa,avisos:['Não necessita de GNRE pela Sofisticatto — orientação Prestacon de 15/12/2026 às 15:09, específica para esta NF-e. ICMS próprio não é alterado.']};
   const add=(receita,centavos,habilitada)=>o.receitas.push({receita,centavos,habilitada});
   if(n.consumidorFinal==='1'&&n.indIeDest==='9'){
    if(d>0)add('100102',d,supported(n.ufDestino,'100102'));
@@ -156,5 +165,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador};
+ return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador,dispensaContabil};
 });

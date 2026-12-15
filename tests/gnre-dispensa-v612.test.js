@@ -1,0 +1,7 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),m=require('../gnre-fiscal-v603');
+const chave='52261205451985000195550010000513531000385286',n={chave,chaveProtocolo:chave,statusAutorizacao:'100',ambienteNfe:'1',ambienteProtocolo:'1',tipoOperacao:'1',destinoOperacao:'2',finalidade:'1',ufOrigem:'GO',ufDestino:'MG',consumidorFinal:'0',indIeDest:'1',dataEmissao:'2026-12-15',valorSt:'0.00',valorFcpSt:'',valorDifal:'',valorFcp:''};
+test('orientação exclusiva da NF 51353',()=>{const r=m.classificar(n);assert.equal(r.total,0);assert.equal(r.pendente,false);assert.equal(r.receitas.length,0);assert.equal(r.dispensa.numero,'51353')});
+test('não generaliza dispensa a outras notas ou UFs',()=>{const k='1'.repeat(44);assert.equal(m.classificar({...n,chave:k,chaveProtocolo:k}).total,null);assert.equal(m.classificar({...n,ufDestino:'SE'}).dispensa,undefined)});
+test('não dispensa XML divergente, cancelado ou imposto positivo',()=>{for(const x of [{statusAutorizacao:'101'},{valorSt:'10.00'},{valorFcp:'1.00'},{dataEmissao:'2026-12-16'},{consumidorFinal:'1'},{indIeDest:'9'}])assert.equal(m.dispensaContabil({...n,...x}),null)});
+test('DIFAL MG confirmado continua disponível',()=>{const k='1'.repeat(44),r=m.classificar({...n,chave:k,chaveProtocolo:k,consumidorFinal:'1',indIeDest:'9',valorDifal:'53.17',valorFcp:'0.00'});assert.equal(r.total,5317);assert.equal(r.receitas[0].habilitada,true)});
