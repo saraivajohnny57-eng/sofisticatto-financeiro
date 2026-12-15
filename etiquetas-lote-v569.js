@@ -99,6 +99,14 @@ function dadosLoteV571(row,modelo){
  return {...modelo,...d,cliente:up(d.cliente),endereco:up(d.endereco),bairro:up(d.bairro),cidade:up(d.cidade),uf:up(d.uf),transportadora:up(d.transportadora),cep:formatarCepEtiqueta(d.cep),pedidos_faixas:faixasImpressaoV573(d.pedidos_faixas||[],Number.isInteger(d.quantidade_volumes)?d.quantidade_volumes:1,row.finalCnpj,$('etqLoteFinalV573').checked,$('etqLoteFonteFinalV574').value),final_cnpj_fonte_v574:$('etqLoteFinalV573').checked&&row.finalCnpj?fonteFinalV574($('etqLoteFonteFinalV574').value):null,ajustes_tamanho:{...modelo.ajustes_tamanho},fontes_lote_v571:{...row.fontes}};
 }
 function destinosFonteV571(rows,row,scope){return scope==='lote'?rows:scope==='transportadora'?rows.filter(r=>up(r.data.transportadora)===up(row.data.transportadora)): [row]}
+// V609: nome impresso da transportadora; não altera XML, cadastro nem coleta.
+function nomeTransportadoraV609(valor){return String(valor??'').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase().slice(0,180)}
+function alterarTransportadoraV609(items,row,valor,scope='nota'){
+ const nome=nomeTransportadoraV609(valor),targets=scope==='selecionadas'?items.filter(r=>r.selected):[row];
+ if(scope==='selecionadas'&&!nome)return 0;
+ for(const r of targets)r.data.transportadora=nome;
+ return targets.length;
+}
 const CAMPOS_FONTES_V571=[['transportadora','Transportadora'],['destino','Destinatário'],['endereco','Endereço'],['bairro','Bairro'],['cep','CEP'],['cidade','Cidade / UF'],['nf','Nota fiscal'],['volume','Volume']];
 let previaAberta=false;
 async function previaV571(initial){
@@ -118,14 +126,23 @@ async function previaV571(initial){
  controls.append(el('strong','Campo / fonte (px)'),campo,minus,size,plus,scope,apply,reset);
  const address=el('textarea');address.rows=2;address.style.cssText='width:100%;box-sizing:border-box';address.setAttribute('aria-label','Endereço da etiqueta');
  const addrLabel=el('label','Endereço desta NF (edite e confira na prévia)');addrLabel.append(address);
+ const trBox=el('div');trBox.style.cssText='display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:10px 0';
+ const trLabel=el('label','Nome da transportadora na etiqueta');trLabel.style.cssText='display:grid;gap:4px;flex:1;min-width:180px';
+ const trName=el('input');trName.type='text';trName.maxLength=180;trName.placeholder='Ex.: RODONAVES';trName.style.cssText='width:100%;box-sizing:border-box';trName.setAttribute('aria-label','Nome da transportadora nesta NF');trLabel.append(trName);
+ const trBatch=btn('Aplicar às notas selecionadas',()=>{const nome=nomeTransportadoraV609(trName.value),count=items.filter(r=>r.selected).length;if(!nome||!count){alert.textContent='Informe um nome e selecione pelo menos uma nota no lote.';return}if(!confirm('Alterar o nome impresso da transportadora para '+nome+' em '+count+' NF-e selecionada(s), em todos os volumes?'))return;alterarTransportadoraV609(items,row(),nome,'selecionadas');trName.value=row().data.transportadora;draw()});
+ const trRestore=btn('Restaurar nome do XML',()=>{alterarTransportadoraV609(items,row(),up((row().tr||'').split(/\s+/)[0]));trName.value=row().data.transportadora;draw()});
+ trBox.append(trLabel,trBatch,trRestore);
+ const trHint=el('small','A edição vale para todos os volumes desta NF. Use o botão de lote somente se as notas selecionadas tiverem a mesma transportadora. Não altera XML, cadastro ou agendamento.');trHint.style.cssText='display:block;margin-bottom:10px;color:#655e76';
  const alert=el('p');alert.setAttribute('role','status');alert.style.cssText='font-size:13px;color:#97530c;min-height:18px';
  const area=el('div');area.style.cssText='overflow:auto;background:#eeeaf4;border-radius:10px;padding:14px;display:block;min-height:110mm';
  const stage=el('div');stage.style.cssText='width:150mm;height:100mm;margin:auto';area.append(stage);
  const desc=el('small','O tamanho é em pixels, como no editor atual. Os ajustes ficam no lote, não mudam o cadastro. Confira se textos maiores não sobrepõem outros campos ou códigos.');
- modal.append(heading,nav,controls,addrLabel,desc,alert,area);
+ modal.append(heading,nav,controls,trBox,trHint,addrLabel,desc,alert,area);
  const row=()=>items[idx];
- function go(i){if(i<0||i>=items.length)return;idx=i;volume=1;address.value=row().data.endereco;draw()}
+ function go(i){if(i<0||i>=items.length)return;idx=i;volume=1;address.value=row().data.endereco;trName.value=row().data.transportadora;draw()}
  note.onchange=()=>go(Number(note.value));
+ trName.oninput=()=>{alterarTransportadoraV609(items,row(),trName.value);draw()};
+ trName.onblur=()=>{trName.value=row().data.transportadora};
  address.oninput=()=>{const r=row();if(r.rodape&&r.data.endereco!==address.value){r.data.cep='';r.cepFonte='Endereço editado — confirme o CEP'}r.data.endereco=address.value;draw()};
  function setFont(n){
   if(n!==null&&(!Number.isInteger(n)||n<7||n>72)){alert.textContent='Informe um tamanho inteiro de 7 a 72 px.';return}
@@ -156,7 +173,7 @@ async function previaV571(initial){
   }catch(e){if(!closed&&id===seq)alert.textContent='Erro na prévia: '+e.message}
  }
  modal.addEventListener('close',()=>{closed=true;seq++;previaAberta=false;modal.remove();render()},{once:true});
- try{await carregarBibliotecasEtiqueta();modelo=dadosEtiquetaFormulario();document.body.append(modal);modal.showModal();address.value=row().data.endereco;draw()}catch(e){previaAberta=false;modal.remove();aviso('Não foi possível abrir a prévia: '+e.message)}
+ try{await carregarBibliotecasEtiqueta();modelo=dadosEtiquetaFormulario();document.body.append(modal);modal.showModal();address.value=row().data.endereco;trName.value=row().data.transportadora;draw()}catch(e){previaAberta=false;modal.remove();aviso('Não foi possível abrir a prévia: '+e.message)}
 }
 function ordem(items){return $('etqLoteOrdemV569').value==='transportadora'?[...items].sort((a,b)=>a.data.transportadora.localeCompare(b.data.transportadora,'pt-BR')||Number(a.data.numero_nf)-Number(b.data.numero_nf)):items}
 
