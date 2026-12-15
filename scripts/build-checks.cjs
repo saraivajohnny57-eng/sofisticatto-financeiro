@@ -46,6 +46,7 @@ const checks=[
   ["--check","lib/integracoes/consultar-rastreio-rodonaves.js"],
   ["--check","lib/integracoes/atualizar-rastreios-geral.js"],
   ["--test","tests/rodonaves-recuperacao-v599.test.js"],
+  ["--test","tests/rodonaves-cofre-v600.test.js"],
   ["--check","gestao-transportadoras-v588.js"],
   ["--test","tests/gestao-transportadoras-v588.test.js"],
   ["--test","tests/rastreio-v589.test.js"],
