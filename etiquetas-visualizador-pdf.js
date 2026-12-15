@@ -13,7 +13,12 @@ async function pdfEtiquetas(progress,lote=null,ativo=()=>true){
   const total=dados.reduce((s,d)=>s+d.quantidade_volumes,0);
   if(lote&&total>500)throw Error("Selecione até 500 etiquetas por PDF.");
   let pagina=0;
-  await carregarBibliotecasEtiqueta();
+  let timer;
+  try{
+    await Promise.race([carregarBibliotecasEtiqueta(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Não foi possível carregar as bibliotecas de impressão. Confira a conexão e tente novamente.")),25000)})]);
+  }finally{clearTimeout(timer)}
+  if(!ativo())return null;
+  if(!window.jspdf?.jsPDF||typeof html2canvas!=="function")throw Error("Bibliotecas de impressão indisponíveis.");
   const container=document.getElementById("etiquetasImpressao");
   if(!container)throw Error("Área de impressão não encontrada");
   container.innerHTML="";
@@ -82,7 +87,7 @@ async function pdfEtiquetas(progress,lote=null,ativo=()=>true){
   }
 }
 async function abrirVisualizador(lote=null){
-  if(busy)return;
+  if(busy){if(lote)throw Error("Já existe uma geração de PDF em andamento.");return}
   if(currentModal)close();
   busy=true;
   const modal=document.createElement("div");
@@ -131,6 +136,7 @@ async function abrirVisualizador(lote=null){
   }catch(err){
     console.error("Erro na prévia das etiquetas",err);
     if(modal.isConnected)title.textContent="Erro ao gerar etiquetas: "+(err.message||err);
+    if(lote)throw err;
   }finally{busy=false;}
 }
 window.imprimirEtiquetas=()=>abrirVisualizador();

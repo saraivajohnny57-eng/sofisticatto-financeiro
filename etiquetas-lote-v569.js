@@ -85,7 +85,15 @@ function pendenciasLinhaV572(row){return [...problemasV569(row.data),...(row.ori
 function planoV569(items){const s=items.filter(x=>x.selected);return {notas:s.length,total:s.reduce((n,x)=>n+(Number.isInteger(x.data.quantidade_volumes)&&x.data.quantidade_volumes>0?x.data.quantidade_volumes:0),0),pendentes:s.filter(x=>pendenciasLinhaV572(x).length).length}}
 function el(t,s){const e=document.createElement(t);if(s!==undefined)e.textContent=s;return e}
 function btn(t,fn){const b=el('button',t);b.type='button';b.className='btn roxo';b.onclick=fn;return b}
-function aviso(t){$('etqLoteAvisoV569').textContent=t}
+function aviso(t){for(const id of ['etqLoteAvisoV569','etqLoteAvisoImpressaoV610']){const e=$(id);if(e){e.textContent=t;e.hidden=!t}}}
+function avisoImpressaoV610(t){aviso(t);window.alert(t)}
+function conferirImpressaoV610(items){
+ const p=planoV569(items);
+ if(!p.notas)return 'Selecione pelo menos uma NF-e para gerar etiquetas.';
+ if(p.pendentes)return 'Confira os dados antes de imprimir:\n'+items.filter(r=>r.selected).map(r=>({nf:r.data.numero_nf,pendencias:pendenciasLinhaV572(r)})).filter(r=>r.pendencias.length).map(r=>'NF '+r.nf+': '+r.pendencias.join(', ')).join('\n')+'\nCorrija os campos ou desmarque essas notas.';
+ if(p.total>MAX_PAGINAS)return 'O limite é de 500 etiquetas por PDF. Selecione menos notas.';
+ return '';
+}
 function atualizar(){const p=planoV569([...rows.values()]);$('etqLoteTotaisV569').textContent=rows.size+' NF-e importada(s) | '+p.notas+' selecionada(s) | '+p.total+' etiquetas | '+p.pendentes+' pendente(s)';const gerar=$('etqLoteGerarV569');gerar.disabled=busy;gerar.textContent=busy?'Processando...':p.notas?'Visualizar / imprimir '+p.total+' etiqueta(s)':'Visualizar / imprimir etiquetas selecionadas';$('etqLoteTodasV569').checked=rows.size>0&&p.notas===rows.size;$('etqLoteTodasV569').indeterminate=p.notas>0&&p.notas<rows.size}
 function status(row){const p=pendenciasLinhaV572(row);row.status.textContent=p.length?'Conferir: '+p.join(', '):'Pronta para conferência';row.status.style.color=p.length?'#b45309':'#17643b'}
 function campo(label,key,row,wrap,type='text',max=180){
@@ -244,16 +252,20 @@ async function importar(files){
  }}finally{for(const r of rows.values())if(r.origemEndereco==='rodape'&&!r.data.cep&&r.rodape?.ok){const c=EnderecoEntregaV572.cepCorrespondente(r.rodape.dados,[...rows.values()].map(x=>x.original));if(c){r.data.cep=c;r.cepFonte='Endereço idêntico em XML do lote — confira'}}busy=false;render();aviso(count+' adicionada(s), '+dup+' duplicada(s) ignorada(s). '+errors.join(' | '))}
 }
 async function gerar(){
- if(busy)return;
- const items=ordem([...rows.values()].filter(x=>x.selected)),p=planoV569(items);
- if(!p.notas){aviso(rows.size?'Selecione pelo menos uma NF-e para gerar etiquetas.':'Nenhuma NF-e importada. Selecione os arquivos XML e confira o resultado da importação.');return}
- if(p.pendentes){aviso('Há '+p.pendentes+' NF-e selecionada(s) com dados incompletos. Corrija os campos indicados ou desmarque a nota.');return}
- if(p.total>MAX_PAGINAS)return aviso('O limite é de 500 etiquetas por PDF. Selecione menos notas.');
- if(typeof window.visualizarLoteEtiquetasV569!=='function')return aviso('Atualize a página para carregar o visualizador.');
- if(!confirm('Gerar '+p.total+' etiquetas de entrega para '+p.notas+' NF-e? Confira os endereços e volumes de todas as notas selecionadas. Não cria postagem, coleta nem GNRE.'))return;
- if(typeof dadosEtiquetaFormulario!=='function'||typeof formatarCepEtiqueta!=='function')return aviso('Módulo de etiquetas indisponível. Atualize com Ctrl + F5.');
- const modelo=dadosEtiquetaFormulario(),data=items.map(r=>dadosLoteV571(r,modelo));
- busy=true;atualizar();try{await window.visualizarLoteEtiquetasV569(data)}catch(e){aviso(e.message)}finally{busy=false;atualizar()}
+ if(busy){aviso('Já existe uma operação de etiquetas em andamento.');return}
+ busy=true;atualizar();
+ try{
+  const items=ordem([...rows.values()].filter(x=>x.selected));
+  const erro=conferirImpressaoV610(items);
+  if(erro){avisoImpressaoV610(erro);return}
+  if(typeof window.visualizarLoteEtiquetasV569!=='function')throw Error('Visualizador de etiquetas não carregado. Atualize a página com Ctrl + F5.');
+  if(typeof dadosEtiquetaFormulario!=='function'||typeof formatarCepEtiqueta!=='function')throw Error('Módulo de etiquetas indisponível. Atualize a página com Ctrl + F5.');
+  const modelo=dadosEtiquetaFormulario(),data=items.map(r=>dadosLoteV571(r,modelo));
+  aviso('Abrindo a prévia de '+planoV569(items).total+' etiqueta(s)...');
+  await window.visualizarLoteEtiquetasV569(data);
+  aviso('Visualização encerrada ou disponível no balão. Confira o PDF antes de imprimir.');
+ }catch(e){avisoImpressaoV610('Não foi possível abrir as etiquetas: '+(e?.message||e))}
+ finally{busy=false;atualizar()}
 }
 function init(){
  if(!$('etqLoteV569'))return;
