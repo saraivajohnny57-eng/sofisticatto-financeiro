@@ -25,3 +25,6 @@ test('PDF duplo preserva páginas e exige duas guias distintas emitidas',async()
  await assert.rejects(combinar(key,'SE',async()=>[rows[0]]),/duas guias/);
  await assert.rejects(combinar(key,'SE',async()=>[rows[0],{...rows[1],chave_nfe:'2'.repeat(44)}]),/duas guias/);
 });
+
+// V604: cenário sintético de revenda MG, sem dados de cliente.
+test('MG revenda: triagem por item não libera ST, FEM nem DIFAL',()=>{const itens=['33049910','33049910','33049910','33049910','33049910','33049910','34013000','33069000','33072090'].map((ncm,i)=>({item:String(i+1),ncm,cest:'',descricao:i===4?'FILTRO SOLAR':'COSMETICO',cfop:'6101'}));const r=m.classificar({...n,dataEmissao:'2026-12-15',itens});assert.equal(r.total,null);assert.equal(r.pendente,true);assert.equal(r.receitas.length,0);assert.ok(r.avisos.some(x=>x.includes('9 de 9')));assert.ok(r.avisos.some(x=>x.includes('preparação solar')));assert.ok(r.avisos.some(x=>x.includes('destinatário mineiro')));assert.ok(r.avisos.some(x=>x.includes('Não aplicar 2%')));assert.ok(!m.classificar({...n,ufDestino:'PA',itens}).avisos.some(x=>x.includes('destinatário mineiro')));});

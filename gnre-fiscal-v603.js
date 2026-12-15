@@ -2,6 +2,26 @@
 (function(root,factory){const m=factory();if(typeof module==='object'&&module.exports)module.exports=m;else root.GnreFiscalV603=m})(typeof globalThis==='object'?globalThis:this,function(){
  const money=v=>/^(0|[1-9]\d{0,9})\.\d{2}$/.test(String(v??''))?Math.round(Number(v)*100):null;
  const supported=(uf,r)=>uf==='SE'&&['100102','100129'].includes(r)||['MG','PA'].includes(uf)&&r==='100102';
+ // V604: triagem documental, não enquadramento definitivo. RICMS/MG Anexo VII, parte 1 arts. 13–15 e parte 2 cap. 20; Decreto 49.273/2026.
+ const candidatosMG={'33049910':'20.014.00','34013000':'20.037.00','33069000':'20.025.00','33072090':'20.029.00/20.029.01'};
+ function lerItens(inf){
+  const tag=(el,k)=>el?.getElementsByTagName(k)?.[0]?.textContent?.trim()||'';
+  return Array.from(inf?.getElementsByTagName('det')||[]).map(det=>{const p=det.getElementsByTagName('prod')[0],ic=det.getElementsByTagName('ICMS')[0];return {item:det.getAttribute('nItem')||'',ncm:tag(p,'NCM'),cest:tag(p,'CEST'),descricao:tag(p,'xProd'),cfop:tag(p,'CFOP'),valor:tag(p,'vProd'),cst:tag(ic,'CST')||tag(ic,'CSOSN')}});
+ }
+ function analisarMg(n){
+  if(n.ufOrigem!=='GO'||n.ufDestino!=='MG'||n.consumidorFinal!=='0'||n.indIeDest!=='1')return [];
+  const itens=Array.isArray(n.itens)?n.itens:[],data=String(n.dataEmissao||'').slice(0,10);
+  const candidatos=itens.filter(i=>Object.prototype.hasOwnProperty.call(candidatosMG,i.ncm));
+  const avisos=[];
+  if(candidatos.length){
+   avisos.push('MG: '+candidatos.length+' de '+itens.length+' itens têm NCM candidato à ST (Anexo VII, capítulo 20.1); confirmar descrição e CEST, inclusive divergências de classificação.');
+   for(const i of candidatos){const nome=String(i.descricao||'').slice(0,120),solar=/FILTRO SOLAR|PROTETOR SOLAR|ANTISSOLAR/i.test(nome);avisos.push('Item '+i.item+' • '+nome+' • NCM '+i.ncm+' • '+(i.cest?'CEST informado '+i.cest:'CEST ausente')+' • referência '+candidatosMG[i.ncm]+' (candidata)'+(solar?' • conferir NCM/CEST específico de preparação solar':'')+'.')}
+   if(data>='2026-08-11'&&data<='2026-12-31')avisos.push('GO não consta no âmbito interestadual 20.1 do Decreto MG 49.273/2026; em regra o destinatário mineiro responde pela ST se não atribuída ao remetente (Anexo VII, art. 15). Verificar regime especial, exceções, base e forma de recolhimento.');
+   else avisos.push('Conferir vigência e acordo interestadual na data da NF-e.');
+   avisos.push('Receitas 100099 (ST) e 100129 (FEM): somente análise; sem valor confirmado nem emissão automática. Não aplicar 2% sobre a nota inteira.');
+  }else if(itens.length)avisos.push('MG: nenhum NCM da triagem parcial foi encontrado. Isso não exclui ST ou FEM.');
+  return avisos;
+ }
  function classificar(n){
   const o={receitas:[],avisos:[],total:null,pendente:true};
   if(n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||!/^\d{44}$/.test(n.chave||'')||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||!/^[A-Z]{2}$/.test(n.ufDestino||'')||n.ufDestino==='GO'){o.avisos.push('NF-e interestadual normal de saída e autorização não confirmadas.');return o}
@@ -19,6 +39,7 @@
    if(st>0)add('100099',st,false);if(fs>0)add('100129',fs,false);
    o.avisos.push(n.consumidorFinal==='0'?'Operação não destinada a consumidor final. Não aplicar DIFAL 100102.':'Tipo de destinatário não enquadrado no emissor de DIFAL.');
    o.avisos.push('Conferir ICMS-ST/antecipação, NCM/CEST, base, responsabilidade e receita. Ausência de valor não prova inexistência de obrigação.');
+   o.avisos.push(...analisarMg(n));
   }
   if(o.receitas.some(x=>!x.habilitada))o.avisos.push('Receita não habilitada para emissão real neste fluxo.');
   return o;
@@ -30,5 +51,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas};
+ return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens};
 });
