@@ -135,6 +135,7 @@ function detalhesErro(erro) {
 }
 
 module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control','no-store');
   const action = String(req.query?.action || req.body?.action || "").trim();
   if(action === "portal-auth") return portalFinanceiro02Auth(req,res);
   if(action === "portal-data") return portalFinanceiro02Data(req,res);
@@ -174,25 +175,23 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const executar = ROTAS[action];
+  const executar = Object.hasOwn(ROTAS,action)?ROTAS[action]:null;
   if (!executar) {
     return responder(res, 404, {
       ok: false,
       erro: "Ação de integração não encontrada.",
-      action,
-      acoes_disponiveis: [...Object.keys(ROTAS), "health"]
+      action: 'desconhecida'
     });
   }
 
   try {
     return await executar(req, res);
   } catch (erro) {
-    const diagnostico = detalhesErro(erro);
+    const diagnostico = {nome:String(erro?.name||'Error').slice(0,60)};
     console.error("[API INTEGRACOES V33]", {
       action,
       method: req.method,
-      diagnostico,
-      stack: erro?.stack
+      diagnostico
     });
 
     if (res.headersSent) return;
@@ -200,8 +199,7 @@ module.exports = async function handler(req, res) {
     return responder(res, 500, {
       ok: false,
       erro: "Falha interna ao executar a integração.",
-      action,
-      diagnostico
+      action
     });
   }
 };

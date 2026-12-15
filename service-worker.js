@@ -26,7 +26,7 @@ self.addEventListener("push",event=>{
 
 self.addEventListener("notificationclick",event=>{
   event.notification.close();
-  const destino=event.notification.data?.url || "/";
+  let destino="/";try{const u=new URL(String(event.notification.data?.url||"/"),self.location.origin);if(u.origin===self.location.origin&&u.protocol==='https:')destino=u.pathname+u.search+u.hash}catch{}
 
   event.waitUntil(
     clients.matchAll({type:"window",includeUncontrolled:true}).then(janelas=>{
