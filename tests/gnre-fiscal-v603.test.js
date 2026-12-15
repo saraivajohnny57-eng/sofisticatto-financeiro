@@ -7,3 +7,21 @@ test('DIFAL e FCP separados, limites por UF e XML',()=>{const a={...n,consumidor
 test('estimativa não repete valor antigo nem presume ST/FCP',()=>{const a={aliquota_interna:.18,aliquota_interestadual:.12,fcp:.02};assert.equal(m.estimar(980.55,a,['100102']),5883);assert.equal(m.estimar(980.55,a,['100102','100129']),7844);assert.equal(m.estimar(980.55,a,['100099']),null);assert.equal(m.estimar(980.55,{...a,fcp:null},['100102']),null)});
 test('histórico só de guias emitidas da última NF',()=>{const a={chave_nfe:'1'.repeat(44),ambiente:'producao',situacao:'emitida',numero_guia:'1',numero_nfe:'10',criado_em:'2026-12-10',receita:'100102'};const r=m.agruparHistorico([a,{...a,receita:'100129'},{...a,chave_nfe:'2'.repeat(44),criado_em:'2026-12-14',situacao:'rejeitada'}]);assert.deepEqual(r.receitas,['100102','100129']);assert.equal(r.nf,'10')});
 test('lote duplo para após falha e nunca repete',async()=>{const a=['100102','100129'].map(receita=>({nfe:{ufDestino:'SE',chave:'1'.repeat(44)},receita,hash:'h'}));let calls=0;let r=await m.transmitirDuas(a,async()=>{calls++;return {ok:false,estado:'resultado_incerto'}});assert.equal(calls,1);assert.equal(r.length,1);calls=0;r=await m.transmitirDuas(a,async()=>{calls++;return {ok:true,estado:'lote_recebido'}});assert.equal(calls,2);assert.ok(r.every(x=>x.ok))});
+
+const {historico,combinar}=require('../lib/integracoes/gnre-fiscal-v603');
+const {PDFDocument}=require('pdf-lib');
+test('histórico filtra documento e UF, legado é apenas sugestão',async()=>{
+ const row={id:1,chave_nfe:'1'.repeat(44),ambiente:'producao',situacao:'emitida',numero_guia:'123',numero_nfe:'10',criado_em:'2026-12-14',receita:'100102',uf_favorecida:'MG'};
+ let calls=[];const s=async(t,o)=>{calls.push([t,decodeURIComponent(o.query)]);return [row]};
+ let h=await historico('12345678901','MG',s);assert.equal(h.origem,'arquivo_confirmado');assert.equal(calls.length,1);assert.ok(calls[0][1].includes('eq.12345678901'));assert.ok(calls[0][1].includes('eq.MG'));
+ calls=[];h=await historico('12345678901','MG',async(t,o)=>{calls.push(t);return calls.length===1?[]:calls.length===2?[{numero_nf:'10',cpf_cnpj_destino:'12345678901',uf_destino:'MG'}]:[row]});assert.equal(h.origem,'vinculo_indireto_cotacao');assert.equal(calls.length,3);
+});
+test('PDF duplo preserva páginas e exige duas guias distintas emitidas',async()=>{
+ const key='1'.repeat(44),docs=[];
+ for(const size of [[595,842],[600,840]]){const d=await PDFDocument.create();d.addPage(size);docs.push(Buffer.from(await d.save()).toString('base64'))}
+ const rows=['100102','100129'].map((receita,i)=>({id:i+1,chave_nfe:key,uf_favorecida:'SE',ambiente:'producao',situacao:'emitida',numero_guia:String(i+1),receita}));
+ let calls=0;const pdf=await combinar(key,'SE',async()=>{calls++;return calls===1?rows:[{pdf_base64:docs[calls-2]}]});
+ const d=await PDFDocument.load(pdf);assert.equal(d.getPageCount(),2);assert.deepEqual(d.getPages().map(x=>[x.getWidth(),x.getHeight()]),[[595,842],[600,840]]);
+ await assert.rejects(combinar(key,'SE',async()=>[rows[0]]),/duas guias/);
+ await assert.rejects(combinar(key,'SE',async()=>[rows[0],{...rows[1],chave_nfe:'2'.repeat(44)}]),/duas guias/);
+});

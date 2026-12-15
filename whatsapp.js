@@ -109,6 +109,8 @@ function atualizarMensagemVendedoraFrete(){
         const nome=typeof nomeServicoCorreios==='function'?nomeServicoCorreios(op):(`Correios ${op.coProduto||''}`);
         b += `📦 *${nome}*${op.coProduto?` (${op.coProduto})`:''}\n`;
         b += `💰 Frete (${tipo}): *${moedaFrete(op.valor)}*\n`;
+        if(gnreGeral>0)b += `🪙 GNRE (conferir): *${moedaFrete(gnreGeral)}*\n`;
+        else if(dados.gnre_modo==="automatico")b += "🪙 GNRE: *Pendente de conferência fiscal*\n";
         b += `⏰ Prazo aproximado: *${op.prazoDias?`${op.prazoDias} dias úteis`:'A confirmar'}*\n`;
         if(i<lista.length-1)b+='\n────────────────────\n\n';
       });
@@ -119,7 +121,7 @@ function atualizarMensagemVendedoraFrete(){
 
   respostas.forEach(resposta => {
     const tipo = resposta.tipo_frete || (dados.tipo_frete === "MISTO" ? "CIF" : dados.tipo_frete);
-    const gnre = Number(resposta.gnre_valor || gnreGeral || 0);
+    const gnre = dados.gnre_modo==="automatico"?gnreGeral:Number(resposta.gnre_valor || gnreGeral || 0);
     let b=`*${String(resposta.transportadora_nome || "").toUpperCase()} 🚛*\n\n`;
     b += `🚚 Cotação: *${resposta.numero_cotacao || "-"}*\n`;
     b += `💰 Frete (${tipo}): *${moedaFrete(resposta.valor_frete)}*\n`;
