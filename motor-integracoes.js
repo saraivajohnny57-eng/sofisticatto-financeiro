@@ -22,7 +22,7 @@ async function carregarMotorIntegracoes(){
   ]);
   motorIntegracoes=integracoes.error?[]:integracoes.data||[];
   motorEndpoints=endpoints.error?[]:endpoints.data||[];
-  motorLogs=logs.error?[]:logs.data||[];
+  motorLogs=logs.error?[]:logs.data||[];if(logs.error)console.warn("Histórico de integrações não consultado:",logs.error.message);
 
   const select=mi("motorConviteId");
   select.innerHTML='<option value="">Selecione</option>'+

@@ -48,6 +48,7 @@ const checks=[
   ["--test","tests/rodonaves-recuperacao-v599.test.js"],
   ["--test","tests/rodonaves-cofre-v600.test.js"],
   ["--test","tests/rodonaves-restauracao-v601.test.js"],
+  ["--test","tests/admin-integracoes-v602.test.js"],
   ["--check","gestao-transportadoras-v588.js"],
   ["--test","tests/gestao-transportadoras-v588.test.js"],
   ["--test","tests/rastreio-v589.test.js"],

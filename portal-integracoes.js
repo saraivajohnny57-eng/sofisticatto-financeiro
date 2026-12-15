@@ -87,9 +87,11 @@ async function carregarIntegracoesTransportadoras(){
       return;
     }
   }
-  const resposta=await banco.from("integracao_convites").select("*").order("created_at",{ascending:false});
+  const resposta=await banco.from("integracao_convites").select("*").order("created_at",{ascending:false}).limit(500);
   if(resposta.error){
     console.warn("Central de Integrações:",resposta.error.message);
+    const tb=document.getElementById("integracoesTabela");if(tb){tb.replaceChildren();const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="Consulta não confirmada: "+resposta.error.message;tr.append(td);tb.append(tr);}
+    const kpi=document.getElementById("integracoesKpis");if(kpi)kpi.textContent="Situação não consultada.";
     return;
   }
   integracoesTransportadoras=resposta.data||[];

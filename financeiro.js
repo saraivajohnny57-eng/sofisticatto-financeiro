@@ -296,8 +296,14 @@ function configurarInterfacePorPerfil(){
     e.style.display = e.tagName === "BUTTON" ? "inline-flex" : "none";
   });
   const btnDoc=document.getElementById("btnEnvioDocumentos");
-  if(btnDoc) btnDoc.style.display=(usuarioLogado?.tipo==="financeiro"||comercial)?"block":"none";
+  if(btnDoc) btnDoc.style.display=usuarioPodeModuloEmail()?"block":"none";
   if(entregador) return;
+  if(usuarioLogado?.tipo==="admin"){
+    // Todas as abas operacionais do menu, sem exibir áreas exclusivas do motorista.
+    document.querySelectorAll('.menu button[onclick^="mostrarSecao("]').forEach(e=>{e.hidden=false;e.style.display="block";});
+    document.querySelectorAll('#envioDocumentos button[onclick^="mostrarAbaEmail("]').forEach(e=>{e.hidden=false;e.style.display="inline-flex";});
+    return;
+  }
   if(!comercial) return;
   // V236: a gerente de vendas também pode acessar o Relatório de Faturas dos Correios.
   // Vendedoras continuam sem acesso à aba Correios.
@@ -352,7 +358,7 @@ function iniciarSistema(){
   atualizarBotaoNotificacao();
   document.getElementById("btnAdmin").style.display = usuarioLogado.tipo === "admin" ? "block" : "none";
   document.getElementById("btnEtiquetasTerceirizados").style.display = ["admin","financeiro"].includes(usuarioLogado.tipo) ? "block" : "none";
-  document.getElementById("btnEnvioDocumentos").style.display = (usuarioLogado.tipo === "financeiro" || usuarioEhComercialRastreio()) ? "block" : "none";
+  document.getElementById("btnEnvioDocumentos").style.display = usuarioPodeModuloEmail() ? "block" : "none";
   const btnIntegracaoBancaria=document.getElementById("btnIntegracaoBancaria");
   if(btnIntegracaoBancaria) btnIntegracaoBancaria.style.display = ["financeiro","banco","admin","cobranca"].includes(usuarioLogado.tipo) ? "block" : "none";
   document.getElementById("boxNovoRelatorio").style.display = usuarioLogado.tipo === "banco" ? "none" : "block";
@@ -759,7 +765,7 @@ async function baixarXmlFiscalV477(nsu,ambiente){
 }
 
 function acessarModuloFiscalExistenteV476(tipo){
- if(usuarioLogado?.tipo!=="financeiro")return alert("O módulo operacional atual está disponível para o perfil Financeiro.");
+ if(!["admin","financeiro"].includes(usuarioLogado?.tipo))return alert("Acesso restrito ao Financeiro e à Administração.");
  if(typeof mostrarAbaEmail!=="function")return alert("Módulo de documentos não disponível.");
  mostrarSecao("envioDocumentos");
  mostrarAbaEmail(tipo==="gnre"?"cotacoes":"coletas");
@@ -5241,7 +5247,7 @@ async function salvarRelatorioCliente(){
 }
 
 async function carregarRelatoriosClientes(){
-  if(!banco || !usuarioLogado || usuarioLogado.tipo !== "financeiro") return;
+  if(!banco || !["admin","financeiro"].includes(usuarioLogado?.tipo)) return;
   const r = await banco.from("email_relatorios_clientes").select("*").order("created_at",{ascending:false}).limit(300);
   if(r.error){
     console.error("Erro ao carregar relatórios:",r.error);
@@ -7823,7 +7829,7 @@ async function salvarHistoricoEtiqueta(){
 }
 
 async function carregarHistoricoEtiquetas(){
-  if(!banco || !usuarioLogado || usuarioLogado.tipo!=="financeiro") return;
+  if(!banco || !["admin","financeiro"].includes(usuarioLogado?.tipo)) return;
   const resposta=await banco.from("email_etiquetas").select("*").order("created_at",{ascending:false}).limit(300);
   if(resposta.error){
     console.error("Erro ao carregar etiquetas:",resposta.error);

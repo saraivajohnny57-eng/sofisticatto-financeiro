@@ -21,5 +21,5 @@ test('cofre único, alteração persistente, comparação local e separação po
 test('rotas operacionais usam a mesma fonte sem fallback',()=>{
  for(const p of ['_rodonaves-tracking','_rodonaves-pickup','cotar-rodonaves','agendar-coleta-rodonaves','agendar-coleta-rodonaves-endereco','verificar-cobertura','testar-rodonaves-auth']){
  const src=fs.readFileSync(require.resolve('../lib/integracoes/'+p+'.js'),'utf8');assert.ok(src.includes('_rodonaves-cofre-v600'));assert.ok(!src.includes('ambiente=eq.producao'));assert.ok(!src.includes('RODONAVES_PASSWORD'))}
- const ui=fs.readFileSync(require.resolve('../index.html'),'utf8');assert.ok(ui.includes('r586Conferir'));assert.ok(ui.includes('v=600-cofre-unico'));
+ const ui=fs.readFileSync(require.resolve('../index.html'),'utf8');assert.ok(ui.includes('r586Conferir'));assert.match(ui,/gestao-rodonaves-v586\.js\?v=(?:600-cofre-unico|602-servico)/);
 });
