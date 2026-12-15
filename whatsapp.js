@@ -123,7 +123,8 @@ function atualizarMensagemVendedoraFrete(){
     let b=`*${String(resposta.transportadora_nome || "").toUpperCase()} 🚛*\n\n`;
     b += `🚚 Cotação: *${resposta.numero_cotacao || "-"}*\n`;
     b += `💰 Frete (${tipo}): *${moedaFrete(resposta.valor_frete)}*\n`;
-    if(gnre > 0)b += `🪙 GNRE: *${moedaFrete(gnre)}*\n`;
+    if(gnre > 0)b += `🪙 GNRE (conferir): *${moedaFrete(gnre)}*\n`;
+    else if(dados.gnre_modo==="automatico")b += "🪙 GNRE: *Pendente de conferência fiscal*\n";
     b += `⏰ Prazo aproximado: *${resposta.prazo || "A confirmar"}*`;
     blocos.push(b);
   });

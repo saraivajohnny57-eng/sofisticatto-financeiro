@@ -58,6 +58,7 @@ const gnreDiagnostico = require("../lib/integracoes/gnre-diagnostico");
 const gnreV490 = require("../lib/integracoes/gnre-piloto-51185-preflight");
 const gnreV491 = require("../lib/integracoes/gnre-producao-real-51185");
 const gnreArquivo = require("../lib/integracoes/gnre-arquivo-guias");
+const gnreFiscalV603 = require("../lib/integracoes/gnre-fiscal-v603");
 const gnreConfigMultiUf = require("../lib/integracoes/gnre-config-multiuf");
 const gnrePreEnvioMg = require("../lib/integracoes/gnre-preenvio-mg");
 const gnreProducaoSe = require("../lib/integracoes/gnre-producao-se");
@@ -71,6 +72,7 @@ const ROTAS = Object.freeze({
   "gnre-piloto-51185-preflight": gnreV490,
   "gnre-producao-real-51185": gnreV491,
   "gnre-arquivo-guias": gnreArquivo,
+  "gnre-fiscal-v603": gnreFiscalV603,
   "gnre-config-multiuf": gnreConfigMultiUf,
   "gnre-preenvio-mg": gnrePreEnvioMg,
   "gnre-producao-se": gnreProducaoSe,

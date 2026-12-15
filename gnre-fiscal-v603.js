@@ -1,0 +1,34 @@
+/* V603: classificação documental, sem presumir obrigação fiscal. */
+(function(root,factory){const m=factory();if(typeof module==='object'&&module.exports)module.exports=m;else root.GnreFiscalV603=m})(typeof globalThis==='object'?globalThis:this,function(){
+ const money=v=>/^(0|[1-9]\d{0,9})\.\d{2}$/.test(String(v??''))?Math.round(Number(v)*100):null;
+ const supported=(uf,r)=>uf==='SE'&&['100102','100129'].includes(r)||['MG','PA'].includes(uf)&&r==='100102';
+ function classificar(n){
+  const o={receitas:[],avisos:[],total:null,pendente:true};
+  if(n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||!/^\d{44}$/.test(n.chave||'')||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||!/^[A-Z]{2}$/.test(n.ufDestino||'')||n.ufDestino==='GO'){o.avisos.push('NF-e interestadual normal de saída e autorização não confirmadas.');return o}
+  const d=n.difalAusente?null:money(n.valorDifal),f=n.fcpAusente?null:money(n.valorFcp),st=money(n.valorSt),fs=money(n.valorFcpSt);
+  const add=(receita,centavos,habilitada)=>o.receitas.push({receita,centavos,habilitada});
+  if(n.consumidorFinal==='1'&&n.indIeDest==='9'){
+   if(d>0)add('100102',d,supported(n.ufDestino,'100102'));
+   if(f>0)add('100129',f,supported(n.ufDestino,'100129'));
+   if(d===null||f===null)o.avisos.push('DIFAL/FCP ausente ou inválido no XML; ausência não confirma valor zero.');
+   if(!(d>0||f>0))o.avisos.push('Nenhum DIFAL/FCP positivo informado; verificar obrigação.');
+   if(st>0||fs>0){o.avisos.push('ICMS-ST/FCP-ST exige conferência separada.');for(const r of o.receitas)r.habilitada=false}
+   if(n.ufDestino==='PA'&&f>0){for(const r of o.receitas)r.habilitada=false;o.avisos.push('PA com FCP positivo: emissão não liberada.')}
+   if(d!==null&&f!==null&&!(st>0||fs>0)&&(d>0||f>0)){o.total=d+f;o.pendente=false}
+  }else{
+   if(st>0)add('100099',st,false);if(fs>0)add('100129',fs,false);
+   o.avisos.push(n.consumidorFinal==='0'?'Operação não destinada a consumidor final. Não aplicar DIFAL 100102.':'Tipo de destinatário não enquadrado no emissor de DIFAL.');
+   o.avisos.push('Conferir ICMS-ST/antecipação, NCM/CEST, base, responsabilidade e receita. Ausência de valor não prova inexistência de obrigação.');
+  }
+  if(o.receitas.some(x=>!x.habilitada))o.avisos.push('Receita não habilitada para emissão real neste fluxo.');
+  return o;
+ }
+ function estimar(base,a,rs){
+  if(!Number.isFinite(base)||base<=0||!a||!Array.isArray(rs)||!rs.includes('100102')||rs.some(r=>!['100102','100129'].includes(r)))return null;
+  const v=[a.aliquota_interna,a.aliquota_interestadual,a.fcp];if(v.some(x=>x===null||x===''||x===undefined||!Number.isFinite(Number(x))||Number(x)<0||Number(x)>1))return null;
+  return Math.round(base*Math.max(0,Number(v[0])-Number(v[1]))*100)+(rs.includes('100129')?Math.round(base*Number(v[2])*100):0);
+ }
+ function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
+ async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
+ return {classificar,estimar,agruparHistorico,transmitirDuas};
+});

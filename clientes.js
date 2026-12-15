@@ -287,7 +287,9 @@ function preencherClienteFrete(){
     set("freteOrigemProduto", cliente.origem_produto_padrao);
   }
 
+  if(typeof freteFiscalLimparV603==="function"){freteFiscalLimparV603();if(cliente.possui_gnre!==true)freteCampo("freteGnreModo").value="nao";}
   if(typeof calcularGnreFrete === "function") calcularGnreFrete();
+  if(typeof freteFiscalHistoricoV603==="function")freteFiscalHistoricoV603();
 }
 
 function dadosCadastroClientePelaCotacao(dados){

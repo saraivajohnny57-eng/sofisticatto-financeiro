@@ -154,7 +154,13 @@ async function importarXmlCotacaoFrete(arquivo){
     if(decisao.cliente)freteVincularXmlV591(decisao.cliente);
     const chaveCampo=document.getElementById('freteChaveNfeXml');if(chaveCampo)chaveCampo.value=chave;
     const info=document.getElementById('freteXmlStatus');if(info)info.textContent='NF-e '+nf+' importada. '+(decisao.cliente?'Cliente vinculado pelo documento: '+decisao.cliente.nome:'Sem cadastro vinculado; confira os dados da cotação.');
-    if(typeof calcularGnreFrete==='function')calcularGnreFrete();
+    freteFiscalLimparV603();
+    const prot=doc.getElementsByTagName('infProt')[0],emit=inf.getElementsByTagName('emit')[0];
+    const result=GnreFiscalV603.classificar({chave,chaveProtocolo:get(prot,'chNFe'),statusAutorizacao:get(prot,'cStat'),ambienteNfe:get(ide,'tpAmb'),ambienteProtocolo:get(prot,'tpAmb'),tipoOperacao:get(ide,'tpNF'),destinoOperacao:get(ide,'idDest'),finalidade:get(ide,'finNFe'),ufOrigem:get(emit?.getElementsByTagName('enderEmit')[0],'UF'),ufDestino:get(end,'UF'),consumidorFinal:get(ide,'indFinal'),indIeDest:get(dest,'indIEDest'),valorDifal:get(total,'vICMSUFDest'),valorFcp:get(total,'vFCPUFDest'),valorSt:get(total,'vST'),valorFcpSt:get(total,'vFCPST')});
+    freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,result};
+    freteCampo('freteFiscalStatusV603').textContent='XML NF '+nf+': '+(result.receitas.map(x=>x.receita+' '+moedaFrete(x.centavos/100)).join(' | ')||'Nenhuma receita positiva confirmada')+'. '+result.avisos.join(' ');
+    freteCampo('freteGnreModo').value='automatico';
+    calcularGnreFrete();
   }catch(e){alert('Não foi possível importar XML na cotação: '+e.message)}
   finally{freteXmlImportandoV591=false;const arq=freteCampo('freteXmlArquivo');if(arq)arq.value='';}
 }
@@ -321,6 +327,7 @@ function calcularGnreFrete(){
     return;
   }
 
+  if(modo==="automatico"&&typeof GnreFiscalV603!=="undefined"){freteFiscalAplicarV603(campo,informacao);return;}
   const uf = freteValor("freteUf").toUpperCase();
   const origem = freteValor("freteOrigemProduto");
   const valorNf = numeroFrete(freteValor("freteValorNf"));
@@ -1479,6 +1486,7 @@ async function autorizarRespostaFrete(id, tipoFrete){
 function limparCotacaoFrete(){
   freteLimparCorreiosV592();
   freteXmlDestV591=null;
+  freteFiscalLimparV603();
   for(const id of ['freteChaveNfeXml','freteXmlArquivo']){const el=freteCampo(id);if(el)el.value='';}
   const status=freteCampo('freteXmlStatus');if(status)status.textContent='';
   [
@@ -2224,3 +2232,35 @@ async function freteCarregarCodigosV598(db,rows){
  const rastros=await freteBuscarLotesV598(db,'logistica_rastreamentos','id,coleta_agendamento_id,transportadora_id,sentido,status,protocolo_rastreio','coleta_agendamento_id',coletaIds);
  freteVincularCodigosV598(rows,coletas,rastros);
 }
+
+/* V603 — memória fiscal por documento/UF; sem emissão. */
+let freteFiscalXmlV603=null,freteFiscalHistV603=null,freteFiscalSeqV603=0;
+const freteFiscalChaveV603=()=>freteValor('freteCpfCnpj').replace(/\D/g,'')+'|'+freteValor('freteUf').toUpperCase();
+function freteFiscalLimparV603(){freteFiscalSeqV603++;freteFiscalXmlV603=null;freteFiscalHistV603=null;const ck=freteCampo('freteFiscalConfirmarV603');if(ck)ck.checked=false;const info=freteCampo('freteFiscalStatusV603');if(info)info.textContent='Selecione o cliente ou importe XML autorizado.';}
+async function freteFiscalHistoricoV603(){
+ const key=freteFiscalChaveV603(),[documento,uf]=key.split('|'),s=freteCampo('freteFiscalStatusV603');if(!s)return;
+ if(freteFiscalHistV603?.key===key)return;
+ freteFiscalHistV603=null;const ck=freteCampo('freteFiscalConfirmarV603');if(ck)ck.checked=false;
+ const v=++freteFiscalSeqV603;
+ if(!/^(?:\d{11}|\d{14})$/.test(documento)||!/^[A-Z]{2}$/.test(uf)){s.textContent='Informe CPF/CNPJ e UF para consultar o histórico.';return}
+ s.textContent='Consultando memória fiscal…';
+ try{const r=await fetch('/api/integracoes?action=gnre-fiscal-v603',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({modo:'historico',documento,uf})}),d=await r.json();
+ if(v!==freteFiscalSeqV603||key!==freteFiscalChaveV603())return;
+ if(!r.ok||!d.ok)throw Error('Consulta não confirmada.');
+ freteFiscalHistV603={key,h:d.historico};
+ s.textContent=d.historico?'Última referência: NF '+d.historico.nf+' | '+d.historico.receitas.join(' + ')+' | '+(d.historico.origem==='arquivo_confirmado'?'arquivo emitido':'vínculo indireto pela cotação')+'. Confirme mesma operação antes de estimar.':'Nenhuma guia anterior vinculada. Importe o XML ou confira com o fiscal.';
+ if(d.historico&&freteValor('freteGnreModo')==='nao')freteCampo('freteGnreModo').value='automatico';
+ calcularGnreFrete();
+ }catch(e){if(v===freteFiscalSeqV603)s.textContent='Histórico indisponível; não presumir receita.';}
+}
+function freteFiscalAplicarV603(campo,info){
+ const xml=freteFiscalXmlV603,fmt=n=>(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+ if(xml&&xml.key===freteFiscalChaveV603()&&xml.nf===freteValor('freteNumeroNf')&&xml.valor===numeroFrete(freteValor('freteValorNf'))){
+ const r=xml.result;campo.value=r.total!==null?fmt(r.total):'';info.value=r.total!==null?'Valores do XML: '+r.receitas.map(x=>x.receita).join(' + ')+' — conferir obrigação.':'Pendente de conferência fiscal — '+r.avisos[0];return;
+ }
+ const hist=freteFiscalHistV603?.key===freteFiscalChaveV603()?freteFiscalHistV603.h:null;
+ const aliq=freteAliquotas.find(a=>a.uf===freteValor('freteUf').toUpperCase()&&a.origem_produto===freteValor('freteOrigemProduto'));
+ const v=hist&&freteCampo('freteFiscalConfirmarV603')?.checked?GnreFiscalV603.estimar(numeroFrete(freteValor('freteValorNf')),aliq,hist.receitas):null;
+ campo.value=v===null?'':fmt(v);info.value=v===null?'Pendente: XML ou histórico com operação confirmada.':'Estimativa por tabela: '+hist.receitas.join(' + ')+' — não é valor oficial.';
+}
+document.addEventListener('change',e=>{if(['freteCpfCnpj','freteUf','freteNumeroNf'].includes(e.target?.id)){freteFiscalLimparV603();calcularGnreFrete();freteFiscalHistoricoV603()}});
