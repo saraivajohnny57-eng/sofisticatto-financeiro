@@ -4857,10 +4857,11 @@ async function rastAtualizarFilaV543(){
   const ativos=(rastreamentosLogistica||[]).filter(r=>r.sentido==='saida'&&!['entregue','recebido','cancelado'].includes(r.status));
   const fila=ativos.map(r=>({r,rota:rastRotaV543(r)})),aptos=fila.filter(x=>x.rota);
   bar.max=Math.max(aptos.length,1);bar.value=0;
-  let ok=0,pend=0,feitos=0;const retornos=[],detalhes=[];
+  let ok=0,pend=0,feitos=0,pausados=0,rodonavesPausada=false;const retornos=[],detalhes=[];
   for(const {r,rota} of aptos){
    if(!d.open)break;
-   status.textContent='Consultando '+(feitos+1)+' de '+aptos.length+' • NF '+(r.numero_nfe||'—')+' • '+(r.frete_transportadoras?.nome||'');
+   if(rota.action==='consultar-rastreio-rodonaves'&&rodonavesPausada){pausados++;detalhes.push({r,texto:'Rodonaves pausada após falha de autenticação; nenhuma nova consulta efetuada.'});bar.value=feitos+pausados;continue;}
+   status.textContent='Consultando '+(feitos+pausados+1)+' de '+aptos.length+' • NF '+(r.numero_nfe||'—')+' • '+(r.frete_transportadoras?.nome||'');
    try{
     let x,confirmado=false;
     if(rota.action==='danfe-v440'){
@@ -4872,15 +4873,16 @@ async function rastAtualizarFilaV543(){
      x=await resp.json().catch(()=>({}));
      confirmado=resp.ok&&x.ok===true&&!x.semEventos&&!x.semOcorrencias&&!x.semAtualizacao&&!x.aguardandoColeta;
      if(!resp.ok&&!x.erro)x.erro='HTTP '+resp.status;
+     if(rota.action==='consultar-rastreio-rodonaves'&&!resp.ok&&rastPausarRodonavesV601(x,resp.status))rodonavesPausada=true;
     }
     if(confirmado)ok++;else{pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:x.erro||x.statusBruto||'Sem nova ocorrência confirmada',sugestaoTransportadora:x.sugestaoTransportadora||null});}
     detalhes.push({r,texto:confirmado?'Retorno confirmado: '+(x.statusBruto||x.status||'consulta concluída'):(x.erro||x.motivo||x.statusBruto||'Sem nova ocorrência confirmada')});
    }catch(e){pend++;retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:e.message});detalhes.push({r,texto:'Falha: '+e.message});}
-   feitos++;bar.value=feitos;
+   feitos++;bar.value=feitos+pausados;
   }
   await carregarRastreamentosLogistica('saida');await carregarRastreamentosEntregues();
   if(d.open){
-   status.textContent=feitos+' de '+aptos.length+' consultas executadas • '+ok+' com retorno útil • '+pend+' pendentes • '+(fila.length-aptos.length)+' sem rota/identificador • '+vinculados.vinculados+' vínculo(s) recuperado(s) • '+vinculados.erros+' falha(s) de vínculo.';
+   status.textContent=feitos+' de '+aptos.length+' consultas executadas • '+ok+' com retorno útil • '+pend+' pendentes • '+pausados+' pausadas após falha de autenticação Rodonaves • '+(fila.length-aptos.length)+' sem rota/identificador • '+vinculados.vinculados+' vínculo(s) recuperado(s) • '+vinculados.erros+' falha(s) de vínculo.';
    for(const {r} of fila.filter(x=>!x.rota)){retornos.push({id:r.id,transportadora:r.frete_transportadoras?.nome,ok:false,erro:'Sem integração ou identificador disponível para consulta automática.'});detalhes.push({r,texto:'Sem rota ou identificador disponível'});}
    await rastMostrarSugestoesV542(d,ativos,retornos,'Resultado das consultas manuais');
    const area=d.querySelector('[data-lista]'),h=document.createElement('h3');h.textContent='Resultado individual das remessas';area.append(h);
@@ -5633,3 +5635,6 @@ function resumirErroRodoV595(v){
  if(/rodonaves\.framework|tokenendpointcontroller/.test(n))return 'Rodonaves: falha de autenticação. Confira as credenciais atuais na Central de Integrações.';
  return s;
 }
+
+/* V601 — pausa apenas Rodonaves na fila manual; não interfere nas outras transportadoras. */
+function rastPausarRodonavesV601(x,status){return /^RODONAVES_(TOKEN_(RECUSADO|PAUSADO|FALHA)|CADASTRO)$/.test(String(x?.codigo||''))||[401,403,429].includes(Number(status));}
