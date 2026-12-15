@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),m=require('../gnre-fiscal-v603');
+const item={item:'1',codigo:'A',gtin:'1234567890123',unidade:'UN',origem:'0',ncm:'33049910',descricao:'CREME',valor:'100.00',icmsProprio:'12.00',aliquotaInter:'12.00',quantidade:'10.0000'};
+const n={chave:'1'.repeat(44),chaveProtocolo:'1'.repeat(44),statusAutorizacao:'100',ambienteNfe:'1',ambienteProtocolo:'1',tipoOperacao:'1',destinoOperacao:'2',finalidade:'1',ufOrigem:'GO',ufDestino:'MG',consumidorFinal:'0',indIeDest:'1',dataEmissao:'2026-12-15',itens:[item]};
+const p={codigo:'A',gtin:'1234567890123',ncm:'33049910',descricao:'CREME',unidade:'UN',cest:'2001400',marca:'EXEMPLO',fonte:'FONTE SINTÉTICA',inicio:'2026-08-11',fim:'2026-12-31',modo:'pmpf',precoUnidade:20,interna:25,fem:2,mva:59.6,carga:25};
+const cat=produtos=>({versao:1,uf:'MG',produtos});
+test('PMPF abaixo do limiar: preço por unidade vezes quantidade',()=>{const [r]=m.aplicarCatalogoMg(n,cat([p]));assert.equal(r.modo,'pmpf');assert.equal(r.base,'200.00');assert.ok(r.catalogo);assert.equal(r.hipotese,true)});
+test('limiar nacional 68% inclusive aciona cenário MVA',()=>{const [r]=m.aplicarCatalogoMg({...n,itens:[{...item,valor:'136.00'}]},cat([p]));assert.equal(r.modo,'mva');assert.equal(r.base,'136.00');assert.equal(r.semPmpf,false)});
+test('vigência, GTIN, unidade e duplicidade são respeitados',()=>{assert.equal(m.aplicarCatalogoMg(n,cat([{...p,fim:'2026-12-01'}]))[0].catalogo,null);assert.equal(m.aplicarCatalogoMg(n,cat([{...p,gtin:'1'}]))[0].catalogo,null);assert.equal(m.aplicarCatalogoMg(n,cat([{...p,unidade:'CX'}]))[0].catalogo,null);assert.throws(()=>m.validarCatalogoMg(cat([p,p])))});
+test('preço sugerido soma frete quando não incluído',()=>{const [r]=m.aplicarCatalogoMg({...n,itens:[{...item,frete:'5.00'}]},cat([{...p,modo:'sugerido',freteIncluido:false}]));assert.equal(r.base,'205.00')});
+test('catálogo não corrige NCM divergente nem origem desconhecida',()=>{assert.equal(m.aplicarCatalogoMg({...n,itens:[{...item,descricao:'FILTRO SOLAR'}]},cat([p]))[0].catalogo,null);assert.equal(m.aplicarCatalogoMg({...n,itens:[{...item,origem:'3'}]},cat([p]))[0].catalogo,null)});

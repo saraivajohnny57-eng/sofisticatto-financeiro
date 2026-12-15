@@ -25,6 +25,45 @@
    return {item:i.item,modo:ok?'mva':'',base:base===null?'':(base/100).toFixed(2),icms:i.icmsProprio||'',interna:i.internaReferencia===null?'':String(i.internaReferencia),fem:i.femReferencia===null?'':String(i.femReferencia),mva:i.mvaReferencia===null?'':String(i.mvaReferencia),inter:[4,7,12].includes(inter)?String(inter):'',carga:i.internaReferencia===null?'':String(i.internaReferencia),semPmpf:false,ajuste:true,pendencia:i.divergencia?'Revisar classificação do protetor solar.':!ok?'Dados ou referência fiscal insuficientes.':'',hipotese:true};
   });
  }
+ // V607: catálogo fiscal reutilizável, apenas para simulação. Não é base oficial automática.
+ const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+ function validarCatalogoMg(obj){
+  if(!obj||obj.versao!==1||obj.uf!=='MG'||!Array.isArray(obj.produtos)||obj.produtos.length>10000)throw Error('Catálogo inválido: use o modelo MG, versão 1.');
+  const seen=new Set();
+  for(const p of obj.produtos){
+   if(!p||!p.codigo||!p.descricao||!p.unidade||!/^\d{8}$/.test(p.ncm||'')||!/^\d{7}$/.test(String(p.cest||'').replace(/\D/g,''))||!p.marca||!p.fonte||!p.inicio||!p.fim||!/^\d{4}-\d{2}-\d{2}$/.test(p.inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(p.fim)||p.inicio>p.fim||!['mva','pmpf','sugerido'].includes(p.modo))throw Error('Regra incompleta para código '+(p?.codigo||'?')+'.');
+   if(!Number.isFinite(p.interna)||p.interna<=0||p.interna>=100||![0,2].includes(p.fem)||!Number.isFinite(p.mva)||p.mva<0||p.mva>999||!Number.isFinite(p.carga)||p.carga<=0||p.carga>=100)throw Error('Alíquotas/MVA inválidas: '+p.codigo);
+   if(p.modo==='mva'&&p.semPmpfPreco!==true)throw Error('MVA requer confirmação das bases prioritárias: '+p.codigo);
+   if(p.modo!=='mva'&&(!Number.isFinite(p.precoUnidade)||p.precoUnidade<=0))throw Error('Preço por embalagem/unidade inválido: '+p.codigo);
+   if(p.modo==='sugerido'&&typeof p.freteIncluido!=='boolean')throw Error('Informe se o preço sugerido inclui frete: '+p.codigo);
+   const k=[String(p.codigo),p.ncm,norm(p.descricao),p.inicio,p.fim].join('|');if(seen.has(k))throw Error('Regra duplicada: '+p.codigo);seen.add(k);
+  }
+  return obj;
+ }
+ function aplicarCatalogoMg(n,catalogo){
+  const itens=perfilMg(n)||[],drafts=sugerirMg(n),data=String(n.dataEmissao||'').slice(0,10);
+  const rules=validarCatalogoMg(catalogo).produtos;
+  return drafts.map((d,j)=>{
+   const i=itens[j];
+   if(i.divergencia)return {...d,catalogo:null,pendencia:'NCM divergente: corrigir no documento fiscal; catálogo não altera XML.'};
+   const rs=rules.filter(p=>String(p.codigo)===String(i.codigo)&&p.ncm===i.ncm&&norm(p.descricao)===norm(i.descricao)&&norm(p.unidade)===norm(i.unidade)&&data>=p.inicio&&data<=p.fim&&(!/^\d{8,14}$/.test(i.gtin||'')||String(p.gtin||'')===i.gtin)&&(!i.cest||String(p.cest).replace(/\D/g,'')===i.cest));
+   if(rs.length!==1)return {...d,catalogo:null,pendencia:rs.length?'Regras fiscais concorrentes; revisar catálogo.':'Sem regra específica vigente; referência MVA apenas hipotética.'};
+   const p=rs[0],q=Number(i.quantidade),op=money(d.base);let modo=p.modo,bc=op;
+   if(!(q>0&&Number.isFinite(q)&&op!==null&&op>0))return {...d,catalogo:null,pendencia:'Quantidade ou valor da operação inválido.'};
+   if(modo==='pmpf'){
+    bc=Math.round(p.precoUnidade*q*100);
+    // SAIF 91/2026 art. 2 II b: nacional (origem 0), limiar 68%.
+    // Outras origens não são inferidas a partir de alíquota.
+    if(i.origem!=='0')return {...d,catalogo:null,pendencia:'Origem exige confirmação do limiar PMPF de 63% ou 68%.'};
+    if(op*100>=bc*68){modo='mva';bc=op}
+   }else if(modo==='sugerido'){
+    const frete=i.frete?money(i.frete):0;if(frete===null)return {...d,catalogo:null,pendencia:'Frete do item inválido.'};
+    bc=Math.round(p.precoUnidade*q*100)+(p.freteIncluido?0:frete);
+   }
+   if(!Number.isSafeInteger(bc)||bc<=0)return {...d,catalogo:null,pendencia:'Base calculada inválida.'};
+   return {...d,modo,base:(bc/100).toFixed(2),interna:String(p.interna),fem:String(p.fem),mva:String(p.mva),carga:String(p.carga),semPmpf:false,catalogo:{marca:String(p.marca),cest:String(p.cest),fonte:String(p.fonte),fim:p.fim},pendencia:'',hipotese:true};
+  });
+ }
  function simularParcialMg(n,rows,confirmado){
   if(!confirmado)throw Error('Confirme as hipóteses fiscais da simulação.');
   const itens=perfilMg(n);if(!itens?.length||!Array.isArray(rows)||rows.length!==itens.length)throw Error('Itens da NF-e não conferidos.');
@@ -59,7 +98,7 @@
  }
  function lerItens(inf){
   const tag=(el,k)=>el?.getElementsByTagName(k)?.[0]?.textContent?.trim()||'';
-  return Array.from(inf?.getElementsByTagName('det')||[]).map(det=>{const p=det.getElementsByTagName('prod')[0],ic=det.getElementsByTagName('ICMS')[0];return {item:det.getAttribute('nItem')||'',ncm:tag(p,'NCM'),cest:tag(p,'CEST'),descricao:tag(p,'xProd'),cfop:tag(p,'CFOP'),valor:tag(p,'vProd'),cst:tag(ic,'CST')||tag(ic,'CSOSN'),icmsProprio:tag(ic,'vICMS'),aliquotaInter:tag(ic,'pICMS'),quantidade:tag(p,'qCom'),frete:tag(p,'vFrete'),seguro:tag(p,'vSeg'),outros:tag(p,'vOutro'),desconto:tag(p,'vDesc'),ipi:tag(det.getElementsByTagName('IPI')[0],'vIPI')}});
+  return Array.from(inf?.getElementsByTagName('det')||[]).map(det=>{const p=det.getElementsByTagName('prod')[0],ic=det.getElementsByTagName('ICMS')[0];return {item:det.getAttribute('nItem')||'',codigo:tag(p,'cProd'),gtin:tag(p,'cEAN'),unidade:tag(p,'uCom'),origem:tag(ic,'orig'),ncm:tag(p,'NCM'),cest:tag(p,'CEST'),descricao:tag(p,'xProd'),cfop:tag(p,'CFOP'),valor:tag(p,'vProd'),cst:tag(ic,'CST')||tag(ic,'CSOSN'),icmsProprio:tag(ic,'vICMS'),aliquotaInter:tag(ic,'pICMS'),quantidade:tag(p,'qCom'),frete:tag(p,'vFrete'),seguro:tag(p,'vSeg'),outros:tag(p,'vOutro'),desconto:tag(p,'vDesc'),ipi:tag(det.getElementsByTagName('IPI')[0],'vIPI')}});
  }
  function analisarMg(n){
   if(n.ufOrigem!=='GO'||n.ufDestino!=='MG'||n.consumidorFinal!=='0'||n.indIeDest!=='1')return [];
@@ -105,5 +144,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg};
+ return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg};
 });
