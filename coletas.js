@@ -1473,7 +1473,8 @@ async function carregarPainelRodonaves(){
                <button class="btn roxo" onclick="cancelarPrepostagemDaColetaV593('${a.id}',true)">Cancelar e refazer</button>
                <button class="btn verde" onclick="abrirRotuloPrepostagemDaColeta('${a.id}')">🖨️ Etiqueta 100×150</button>
                <button class="btn roxo" onclick="abrirDeclaracaoPrepostagemDaColeta('${a.id}')">📄 Declaração A4</button>`
-            : `<button class="btn roxo" onclick="gerarPrePostagemCorreiosDaColeta('${a.id}')">Gerar pré-postagem</button>`
+            : `<button class="btn roxo" onclick="gerarPrePostagemCorreiosDaColeta('${a.id}')">Gerar pré-postagem</button>
+               <button class="btn azul" onclick="localizarColetaV617('${a.id}')">Localizar pré-postagem existente</button>`
         ):""}
         ${podeAtualizarManual?`<button class="btn coleta-manual" title="Confirme a retirada e informe a data/hora reais." onclick="alterarStatusManualColeta('${a.id}','coletado')">Confirmar retirada</button>`:""}
         ${podeAtualizarManual?`<button class="btn coleta-alerta" onclick="alterarStatusManualColeta('${a.id}','nao_coletada')">Não coletada</button>`:""}
@@ -1804,7 +1805,7 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={},opcoes={}){
           <button type="button" id="corItensFechar" aria-label="Fechar" style="border:0;background:#eeeaf9;color:#5548a8;border-radius:10px;width:38px;height:38px;font-size:22px;cursor:pointer">×</button>
         </div>
         <div style="padding:10px 12px;margin:0 0 12px;background:#f1eef9;border-radius:10px;font-size:13px">
-          <div id="corItensOrigem"></div>
+          <div id="corItensOrigem"></div><small>Edite apenas para descrever o conteúdo real. Mantenha a identificação do produto e os riscos. O XML original será preservado.</small>
           <input type="file" id="corItensXmlV580" accept=".xml,text/xml,application/xml" style="display:none">
           <button type="button" id="corItensImportarV580" style="margin-top:8px;border:1px solid #d8d1ef;background:#fff;color:#5548a8;border-radius:8px;padding:8px;cursor:pointer">Importar XML da NF-e</button>
           <div id="corItensReferenciaV580" style="margin-top:5px;white-space:pre-wrap"></div>
@@ -1841,7 +1842,23 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={},opcoes={}){
       q('#corItensReferenciaV580').textContent=opcoes.volumeManual&&meta?meta.itens.map(x=>x.descricao+' • '+x.quantidade+' × '+moeda(x.valor)).join('\n'):'';
       q('#corItensTotalV580').textContent=itens.length+' item(ns) • Total '+moeda(itens.reduce((s,x)=>s+x.quantidade*x.valor,0));
       if(!itens.length){box.innerHTML='<div style="padding:18px;text-align:center;border:1px dashed #d8d1ef;border-radius:12px;color:#81799b">Nenhum item adicionado.</div>';return;}
-      box.innerHTML=`<div style="display:grid;gap:8px">${itens.map((x,i)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 120px auto;gap:10px;align-items:center;border:1px solid #e5e0f3;border-radius:12px;padding:11px 12px;background:#fff"><div><div style="font-size:11px;color:#81799b">Descrição</div><b>${escapar(x.descricao)}</b></div><div><div style="font-size:11px;color:#81799b">Qtd.</div>${x.quantidade}</div><div><div style="font-size:11px;color:#81799b">Valor unitário</div>${moeda(x.valor)}</div><button type="button" data-remover="${i}" style="border:0;background:#d9362b;color:#fff;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer">Excluir</button></div>`).join('')}</div>`;
+      box.innerHTML=`<div style="display:grid;gap:8px">${itens.map((x,i)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 120px auto;gap:10px;align-items:center;border:1px solid #e5e0f3;border-radius:12px;padding:11px 12px;background:#fff"><div><div style="font-size:11px;color:#81799b">Descrição</div><button type="button" data-editar="${i}" style="border:none;color:#53489a;background:none;font-weight:bold;cursor:pointer">Editar</button><input aria-label="Descrição do produto ${i+1}" data-descricao="${i}" maxlength="100" readonly style="width:100%;box-sizing:border-box;padding:7px;border:1px solid #dad5eb;border-radius:6px" value="${escapar(x.descricao)}"><small data-original="${i}"></small></div><div><div style="font-size:11px;color:#81799b">Qtd.</div>${x.quantidade}</div><div><div style="font-size:11px;color:#81799b">Valor unitário</div>${moeda(x.valor)}</div><button type="button" data-remover="${i}" style="border:0;background:#d9362b;color:#fff;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer">Excluir</button></div>`).join('')}</div>`;
+      box.querySelectorAll('[data-editar]').forEach(btn=>{
+        const i=Number(btn.dataset.editar),item=itens[i],input=box.querySelector('[data-descricao="'+i+'"]');
+        const original=box.querySelector('[data-original="'+i+'"]');
+        const avisar=()=>{original.textContent=item.descricaoOriginal&&item.descricaoOriginal!==item.descricao?'Original: '+item.descricaoOriginal:'';};
+        avisar();
+        btn.onclick=()=>{
+          input.readOnly=!input.readOnly;
+          btn.textContent=input.readOnly?'Editar':'Concluir';
+          if(!input.readOnly){input.focus();input.select();}
+        };
+        input.oninput=()=>{
+          item.descricaoOriginal??=item.descricao;
+          item.descricao=item.conteudo=input.value.trim();
+          avisar();limparErro();
+        };
+      });
       box.querySelectorAll('[data-remover]').forEach(b=>b.onclick=()=>{itens.splice(Number(b.dataset.remover),1);render();});
     };
     const adicionar=()=>{
@@ -1893,7 +1910,106 @@ async function coletarItensDeclaracaoPrePostagemCorreios(dados={},opcoes={}){
   });
 }
 
-async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,silencioso=false}={}){
+const correiosEmCursoV617=new Set();
+async function gerarPrePostagemCorreiosDaColeta(id,opcoes={}){
+  return operarCorreiosV617(id,()=>gerarComConsultaV617(id,opcoes));
+}
+async function operarCorreiosV617(id,acao){
+  const key=String(id);
+  if(correiosEmCursoV617.has(key))return {ok:false,cancelado:true};
+  correiosEmCursoV617.add(key);
+  try{
+    if(navigator.locks?.request)return await navigator.locks.request('correios-coleta-'+key,{ifAvailable:true},lock=>{
+      if(!lock)throw Error('A coleta está em uso em outra aba.');
+      return acao();
+    });
+    return await acao();
+  }
+  catch(e){alert(e.message);return {ok:false,erro:e.message};}
+  finally{correiosEmCursoV617.delete(key);}
+}
+function localizarColetaV617(id){
+  return operarCorreiosV617(id,async()=>{
+    const a=coletaAgendamentos.find(x=>String(x.id)===String(id));
+    if(!a||!coletaRegistroEhCorreios(a))throw Error('Atualize o painel de coletas.');
+    return consultarColetaV617(a,'',false);
+  });
+}
+async function consultarColetaV617(a,chave,automatico){
+  const dlg=document.createElement('dialog');
+  dlg.style.cssText='width:min(680px,95vw);max-height:88vh;border:none;border-radius:16px;color:#342d56;padding:22px;box-shadow:0 15px 70px #25195255';
+  dlg.innerHTML='<style>dialog [data-salvar][hidden], dialog [data-nova][hidden]{display:none!important}</style><form><h2 style="font-size:20px;margin:0 0 8px">Localizar pré-postagem existente</h2><strong data-alvo></strong><p>Confira a nota e o destinatário. O vínculo preserva a classificação dos Correios e não confirma a retirada.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input aria-label="Código do objeto" placeholder="Código do objeto (opcional)" maxlength="22" style="flex:1;min-width:160px;padding:10px;border:1px solid #b7add8;border-radius:8px"><button class="btn azul">Pesquisar</button></div><p role="status"></p><div data-lista style="display:grid;gap:9px"></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px"><button type="button" class="btn roxo" data-sair>Fechar</button><button type="button" class="btn azul" data-nova hidden>É outra remessa</button><button type="button" class="btn verde" data-salvar hidden>Vincular à coleta</button></div></form>';
+  const q=s=>dlg.querySelector(s),campo=q('input'),lista=q('[data-lista]'),msg=q('[role=status]'),salvar=q('[data-salvar]'),nova=q('[data-nova]');
+  q('[data-alvo]').textContent=[a.cliente_nome,'NF '+(chave?Number(chave.slice(25,34)):a.numero_nf||a.dados?.numero_nf||'não informada'),a.dados?.cep_destino].filter(Boolean).join(' • ');
+  campo.value=/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(a.protocolo_rastreio)?a.protocolo_rastreio:'';
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  return new Promise(resolve=>{
+    let ocupado=false,gravando=false,terminou=false,resultado,codigo='';
+    const cancelar={ok:false,cancelado:true};
+    function fechar(ret){if(terminou)return;terminou=true;dlg.close();dlg.remove();resolve(ret);}
+    dlg.oncancel=e=>{e.preventDefault();if(!gravando)fechar(cancelar);};
+    q('[data-sair]').onclick=()=>{if(!gravando)fechar(cancelar);};
+    function limpar(){lista.replaceChildren();salvar.disabled=salvar.hidden=nova.hidden=true;resultado=null;}
+    campo.oninput=()=>{limpar();msg.textContent='Clique em Pesquisar para conferir o código.';};
+    async function enviar(selecao){
+      const r=await fetch('/api/integracoes?action=documentos-correios&modo=coleta-v617',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({coletaId:a.id,chave,codigo,selecao})});
+      const j=await r.json();
+      if(!r.ok||!j.ok)throw Error(j.erro||'Não foi possível conferir os Correios.');
+      return j;
+    }
+    const selecionados=()=>Array.from(lista.querySelectorAll('input:checked'),el=>resultado.candidatos[Number(el.value)]);
+    function exibir(){
+      const {candidatos,volumes}=resultado;
+      msg.textContent=candidatos.length?'Selecione '+volumes+' objeto(s). Verifique o código na etiqueta antes de vincular.':'Nenhuma correspondência encontrada. Confira o código na etiqueta.';
+      candidatos.forEach((c,i)=>{
+        const linha=document.createElement('label'),item=document.createElement('input'),info=document.createElement('span');
+        linha.style.cssText='display:flex;align-items:center;gap:10px;border:1px solid #dad5eb;background:#faf9ff;padding:12px;border-radius:10px;overflow-wrap:anywhere';
+        item.type=volumes===1?'radio':'checkbox';item.name='objeto';item.value=i;item.disabled=!!c.motivo;
+        item.onchange=()=>{salvar.disabled=selecionados().length!==volumes;};
+        info.style.whiteSpace='pre-line';
+        info.textContent=[(c.codigoObjeto||'Sem código')+' • '+c.status+' • NF '+(c.nf||'não informada'),
+          [c.nome,c.cep,c.data].filter(Boolean).join(' • '),
+          c.motivo||[c.chaveOk?'Chave conferida':'Chave não conferida',c.nomeOk&&'nome confere',c.cepOk&&'CEP confere',c.codOk&&'objeto confere'].filter(Boolean).join(' • ')].join('\n');
+        linha.append(item,info);lista.append(linha);
+      });
+      salvar.hidden=!candidatos.some(c=>!c.motivo);salvar.disabled=true;
+      nova.hidden=!automatico||candidatos.some(c=>c.chaveOk||c.nfOk||c.codOk);
+    }
+    async function buscar(){
+      if(ocupado)return;
+      ocupado=campo.disabled=true;limpar();codigo=campo.value.replace(/\s/g,'').toUpperCase();
+      msg.textContent='Consultando os Correios…';
+      try{
+        resultado=await enviar();
+        if(terminou)return;
+        if(automatico&&!resultado.candidatos.length&&!codigo)return fechar(null);
+        exibir();
+      }catch(e){limpar();msg.textContent=e.message+' Emissão interrompida.';}
+      finally{ocupado=campo.disabled=false;}
+    }
+    q('form').onsubmit=e=>{e.preventDefault();buscar();};
+    nova.onclick=()=>{if(!nova.hidden&&confirm('Confirma que a remessa é diferente e não tem pré-postagem?'))fechar(null);};
+    salvar.onclick=async()=>{
+      if(ocupado||!resultado||salvar.hidden||salvar.disabled)return;
+      const itens=selecionados();
+      if(itens.length!==resultado.volumes||!confirm('Vincular à coleta de '+a.cliente_nome+'?\n'+itens.map(x=>x.codigoObjeto).join('\n')+'\nConfira os volumes e a classificação no rótulo oficial.'))return;
+      ocupado=gravando=campo.disabled=salvar.disabled=true;nova.hidden=true;
+      msg.textContent='Conferindo e vinculando…';
+      try{
+        const {pre}=await enviar(itens.map(({id,codigoObjeto})=>({id,codigoObjeto})));
+        a.dados={...a.dados,prepostagem_correios:pre};a.protocolo_rastreio=pre.codigoObjeto;
+        fechar({ok:true,...pre,existente:true});
+        try{await carregarPainelRodonaves();}catch{alert('Vínculo salvo. Atualize o painel.');}
+        mostrarBalaoSistema('Pré-postagem vinculada',itens.map(x=>x.codigoObjeto).join(', '));
+      }catch(e){limpar();msg.textContent=e.message+' Atualize o painel antes de repetir.';}
+      finally{ocupado=gravando=campo.disabled=false;}
+    };
+    buscar();
+  });
+}
+
+async function gerarComConsultaV617(id,{perguntarDocumentos=true,silencioso=false}={}){
   const a=(coletaAgendamentos||[]).find(x=>String(x.id)===String(id)); if(!a)throw new Error('Coleta não encontrada.');
   if(!coletaRegistroEhCorreios(a))return {ok:false,ignorado:true};
   const existente=prepostagemCorreiosDaColeta(a);
@@ -1979,9 +2095,10 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   if(chaveFiscal.slice(20,22)!=='55')throw new Error('A chave informada não é de NF-e modelo 55.');
   const numeroFiscal=String(Number(chaveFiscal.slice(25,34)));
   const numeroCadastro=String(a.numero_nf||d.numero_nf||'').replace(/\D/g,'');
-  if(numeroCadastro&&String(Number(numeroCadastro))!==numeroFiscal&&!silencioso){
-    if(!confirm('A chave é da NF '+numeroFiscal+', diferente da NF '+numeroCadastro+' da coleta. Deseja continuar com a nota da chave?'))return {ok:false,cancelado:true};
-  }
+  if(numeroCadastro&&String(Number(numeroCadastro))!==numeroFiscal)throw Error('Confira a NF da coleta antes de continuar. A chave é da NF '+numeroFiscal+'.');
+  const inicioV617=Date.now();
+  const achadoV617=await consultarColetaV617(a,chaveFiscal,true);
+  if(achadoV617)return achadoV617;
   const dadosItensV580={...d,chave_nfe:chaveFiscal,numero_nf:numeroFiscal,cnpj_destino:destino.cpfCnpj,itens_nfe_v580:itensXmlV580};
   const itensPorVolumeV580=[];
   for(let v=1;v<=qtdVolumes;v++){
@@ -1994,6 +2111,10 @@ async function gerarPrePostagemCorreiosDaColeta(id,{perguntarDocumentos=true,sil
   const escolha=await perguntarRestricaoAereaCorreios(resumoV583);
   if(escolha===null)return {ok:false,cancelado:true};
   const restricaoAerea=escolha.risco==='sim',cienteObjetoNaoProibido=escolha.cienteObjetoNaoProibido===true;
+  if(Date.now()-inicioV617>30000){
+    const recente=await consultarColetaV617(a,chaveFiscal,true);
+    if(recente)return recente;
+  }
   const basePayload={codigoServico:codigo,pesoKg:pesoPorVolume,medidas:d.medidas,numeroNf:numeroFiscal,chaveNFe:chaveFiscal,valorNf:valorPorVolume||d.valor_nf,mercadoria:d.mercadoria||'Cosméticos',itensDeclaracaoConteudo:itensDeclaracao,destino,restricaoAereaConfirmada:restricaoAerea,cienteObjetoNaoProibido,totalVolumes:qtdVolumes,pesoTotalKg:totalKg,valorTotalNf};
   if(restricaoAerea)basePayload.listaServicoAdicional=[{codigoServicoAdicional:'095'}];
   if(!silencioso)mostrarBalaoSistema('Correios',qtdVolumes>1?`Gerando ${qtdVolumes} pré-postagens • ${pesoPorVolume.toFixed(3).replace('.',',')} kg por volume...`:(restricaoAerea?'Gerando pré-postagem com restrição aérea (095)...':'Enviando declaração SEM restrição aérea aos Correios...'));
