@@ -123,7 +123,32 @@ const tag=(s,cl='')=>'<span class="tag '+cl+'">'+esc(s)+'</span>';
 const diff=n=>'<span class="num '+(n<0?'negative':'positive')+'">'+horas(n,true)+'</span>';
 const diasTexto=m=>m.dias.join()==='1,2,3,4,5'?'De segunda a sexta-feira':m.dias.map(i=>nomes[i]).join(' · ');
 const hoje=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
-const abas=['Calculadora','Conferência','Importar ponto','Funcionários','Horários e PDF','Histórico'];
+const ordemSim=[1,2,3,4,5,6,0];
+export function novaSimulacao(m,referencia){
+ return {nome:m.nome,referencia,meta:m.meta,dias:ordemSim.map(d=>({d,ativo:m.dias.includes(d),t:[...m.t]}))};
+}
+export function projetarJornada(m,sim){
+ if(!validarDia(sim.referencia))erro('Escolha a data de referência.');
+ const meta=minutos(sim.meta,true);
+ if(!meta)erro('Preencha a meta semanal em horas e minutos, por exemplo 42:00.');
+ const mes=mesDias(sim.referencia.slice(0,7)),padrao=calcular(m);
+ const linhas=sim.dias.map(({d,t,ativo})=>{
+  const qtd=mes.filter(x=>data(x).getUTCDay()===d).length;
+  const atual=m.dias.includes(d)?padrao.total:0;
+  const semPausa=!t[1]&&!t[2];
+  const total=ativo?soma(semPausa?[t[0],t[3]]:t):0;
+  if(total===null)erro(nomes[d]+' • confira a ordem das batidas e preencha os dois horários do intervalo ou deixe ambos vazios.');
+  const pausa=ativo&&!semPausa?minutos(t[2])-minutos(t[1]):0;
+  return {d,ativo,atual,total,qtd,pausa,periodo:total+pausa};
+ });
+ const dias=linhas.filter(l=>l.ativo).length;
+ if(!dias)erro('Selecione pelo menos um dia para simular.');
+ const somar=f=>linhas.reduce((s,l)=>s+f(l),0);
+ const semana=somar(l=>l.total);
+ return {linhas,dias,semana,meta,saldo:semana-meta,atual:padrao.semanal,
+  diasMes:somar(l=>l.ativo?l.qtd:0),mes:somar(l=>l.total*l.qtd),mesAtual:somar(l=>l.atual*l.qtd)};
+}
+const abas=['Calculadora','Conferência','Importar ponto','Funcionários','Horários e PDF','Histórico','Simulador de Jornada'];
 const rotulos=['Entrada','Início do intervalo','Retorno','Saída'];
 function download(nome,b){
  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),45000);
@@ -170,9 +195,13 @@ export function abrir(host,login,carregarPDF){
  const before=e=>{if(sujo){e.preventDefault();e.returnValue='';}};
  window.addEventListener('beforeunload',before);
  function pintar(msg=''){
-  root.innerHTML='<style>'+css+'</style><header><div><div class="eyebrow">SOFISTICATTO &nbsp; / &nbsp; PESSOAS</div><h1>Controle de Jornada</h1><small id="estado">'+(bloq?'Arquivo local protegido':sujo?'Alterações por salvar':original?'Salvo neste navegador':'Sessão local • salve antes de sair')+'</small></div><div class="row">'+(bloq?btn('abrir','Desbloquear','primary'):btn('salvar','Salvar no navegador','primary')+(ch?btn('travar','Bloquear'):''))+btn('backup','Baixar cópia')+btn('restaurar','Restaurar')+'<input type="file" accept=".json" id="rest" hidden></div></header><nav>'+abas.map((a,i)=>btn('tab'+i,a,i===tab?'on':'')).join('')+'</nav><div id="msg" role="status"></div><main></main><footer>Uso interno • Os cálculos são feitos neste dispositivo. Salve e baixe uma cópia protegida antes de trocar de navegador. Os saldos são para conferência.</footer><dialog></dialog>';
-  if(bloq&&tab!==0){q('main').innerHTML='<section><h2>Jornada protegida</h2><p class="sub">Desbloqueie os registros locais para continuar.</p>'+btn('abrir','Desbloquear','primary')+'</section>';}
-  else [calc,conferencia,importacao,equipe,horarios,historico][tab]();
+  root.innerHTML='<style>'+css+'</style><header><div><div class="eyebrow">SOFISTICATTO &nbsp; / &nbsp; PESSOAS</div><h1>Controle de Jornada</h1><small id="estado">'+(bloq?'Arquivo local protegido':sujo?'Alterações por salvar':original?'Salvo neste navegador':'Sessão local • salve antes de sair')+'</small></div><div class="row">'+(bloq?btn('abrir','Desbloquear','primary'):btn('salvar','Salvar no navegador','primary')+(ch?btn('travar','Bloquear'):''))+btn('backup','Baixar cópia')+btn('restaurar','Restaurar')+'<input type="file" accept=".json" id="rest" hidden></div></header><nav>'+[0,6,1,2,3,4,5].map(i=>btn('tab'+i,abas[i],i===tab?'on':'')).join('')+'</nav><div id="msg" role="status"></div><main></main><footer>Uso interno • Os cálculos são feitos neste dispositivo. Salve e baixe uma cópia protegida antes de trocar de navegador. Os saldos são para conferência.</footer><dialog></dialog>';
+  if(tab===6){
+   q('header .row').innerHTML=bloq?btn('abrir','Desbloquear modelos'):ch?btn('travar','Bloquear'):'';
+   const estado=q('#estado');if(estado)estado.textContent=bloq?'Modelos padrão • desbloqueie para comparar seus horários salvos':'Simulação independente • sem gravação';
+  }
+  if(bloq&&tab!==0&&tab!==6){q('main').innerHTML='<section><h2>Jornada protegida</h2><p class="sub">Desbloqueie os registros locais para continuar.</p>'+btn('abrir','Desbloquear','primary')+'</section>';}
+  else [calc,conferencia,importacao,equipe,horarios,historico,simulador][tab]();
   if(msg)avisar(msg,'bom');
  }
  function dialog(t,body,label,acao){
@@ -195,9 +224,66 @@ export function abrir(host,login,carregarPDF){
    else{
     let pack;try{pack=await lerPacote(restauro||original,val('pass'));}catch{erro('Senha incorreta ou arquivo inválido.');}
     if(restauro){localStorage.setItem(storage,restauro);original=restauro;}
-    base=pack.info;ch=pack.k;salt=pack.salt;bloq=sujo=false;id=base.pessoas[0]?.id||'';setor=setores()[0];rasc=null;previa=[];pintar('Registros disponíveis.');
+    base=pack.info;ch=pack.k;salt=pack.salt;bloq=sujo=false;id=base.pessoas[0]?.id||'';setor=setores()[0];sim=rasc=null;previa=[];pintar('Registros disponíveis.');
    }
   });
+ }
+ let sim=null;
+ function simulador(){
+  if(!sim){
+   const m=vigente(base.lista,setor,hoje())||escala();
+   sim=novaSimulacao(m,m.inicio>hoje()?m.inicio:hoje());
+  }
+  const linha=(x,i)=>{
+   const attrs=' data-linha="'+i+'" ';
+   return '<tr><td><label class="row"><input type="checkbox" style="width:17px;height:17px;accent-color:var(--roxo)" '+attrs+(x.ativo?'checked':'')+'>'+nomes[x.d]+'</label></td>'+
+    x.t.map((v,j)=>'<td><input type="time" aria-label="'+nomes[x.d]+' '+rotulos[j]+'" '+attrs+'data-hora="'+j+'" value="'+esc(v)+'" '+(x.ativo?'':'disabled')+'></td>').join('')+
+    '<td id="diaSim'+i+'" class="num"></td><td id="difSim'+i+'"></td></tr>';
+  };
+  q('main').innerHTML='<section><div class="row between"><h2>Simulador de Jornada</h2>'+tag('Simulação temporária')+'</div>'+
+   '<p class="sub">Teste horários sem alterar a escala, o ponto ou o histórico. O cenário fica disponível até recarregar a página ou bloquear a jornada.</p>'+
+   '<div class="grid">'+sel('simModelo','Modelo de comparação',sim.nome)+campo('Data de referência','simData',sim.referencia,'date')+campo('Meta semanal (hh:mm)','simMeta',sim.meta,'text','maxlength="6"')+'</div>'+
+   '<div id="simBase" class="note"></div><div id="simTotais" aria-live="polite"></div>'+
+   '<div class="row between"><h3>Horários propostos</h3><div class="row">'+btn('simCopiar','Repetir primeiro dia nos dias marcados')+btn('simReset','Reiniciar simulação')+'</div></div>'+
+   '<div class="scroll"><table><thead><tr>'+['Dia','Entrada','Intervalo','Retorno','Saída','Total diário','Diferença'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+sim.dias.map(linha).join('')+'</tbody></table></div>'+
+   '<small>Desmarque os dias de folga. Para um turno sem pausa, deixe Intervalo e Retorno vazios. Use horários do mesmo dia.</small></section><div id="simConta"></div>';
+  resultadoSim();
+ }
+ function resultadoSim(){
+  const m=vigente(base.lista,sim.nome,sim.referencia);
+  q('#simConta').innerHTML='';
+  q('#simBase').textContent=m?'Modelo em '+diaBR(sim.referencia)+' • '+diasTexto(m)+' • '+m.t[0]+' às '+m.t[3]+' • Intervalo das '+m.t[1]+' às '+m.t[2]+' • Meta original '+m.meta:'Sem modelo vigente nessa data.';
+  sim.dias.forEach((x,i)=>{q('#diaSim'+i).textContent='—';q('#difSim'+i).textContent='—';});
+  try{
+   if(!m)erro('Escolha uma data com modelo vigente.');
+   const r=projetarJornada(m,sim),ativos=r.linhas.filter(l=>l.ativo);
+   r.linhas.forEach((l,i)=>{
+    q('#diaSim'+i).textContent=l.ativo?horas(l.total):'Folga';
+    q('#difSim'+i).innerHTML=diff(l.total-l.atual);
+   });
+   q('#simTotais').innerHTML=cards([['Semana simulada',horas(r.semana)],['Saldo sobre a meta',diff(r.saldo)],['Mês • '+r.diasMes+' dias',horas(r.mes)],['Variação no mês',diff(r.mes-r.mesAtual)]]);
+   const ajuste=Math.floor(Math.abs(r.saldo)/r.dias),resto=Math.abs(r.saldo)%r.dias;
+   const dica=r.meta>r.dias*1439?'Meta incompatível com os dias selecionados.':r.saldo===0?'Meta semanal atingida.':(r.saldo>0?'Reduza ':'Acrescente ')+horas(ajuste)+' por dia'+(resto?' e mais 1 minuto em '+resto+' dia(s)':'')+' para atingir a meta semanal.';
+   q('#simConta').innerHTML='<section><h2>Modelo e simulação</h2>'+
+    tabela(['Período','Modelo','Simulação','Diferença'],[['Semana',horas(r.atual),horas(r.semana),diff(r.semana-r.atual)],['Mês',horas(r.mesAtual),horas(r.mes),diff(r.mes-r.mesAtual)]])+
+    '<div class="'+(r.saldo?'note':'bom')+'">'+dica+'</div></section><section><h2>Como calculamos</h2>'+
+    '<p class="sub">Total diário = tempo entre entrada e saída menos o intervalo. A projeção repete a semana pelo mês inteiro da referência, sem descontar feriados, faltas ou mudanças de escala.</p>'+
+    tabela(['Dia','Permanência − pausa','Total diário','No mês','Subtotal'],ativos.map(l=>[nomes[l.d],horas(l.periodo)+' − '+horas(l.pausa),horas(l.total),l.qtd+' ×',horas(l.qtd*l.total)]))+
+    '<p><b>Semana</b> &nbsp; '+ativos.map(l=>horas(l.total)).join(' + ')+' = <b>'+horas(r.semana)+'</b></p>'+
+    '<p><b>Saldo</b> &nbsp; '+horas(r.semana)+' − '+horas(r.meta)+' = '+diff(r.saldo)+'</p>'+
+    '<p><b>Mês</b> &nbsp; '+ativos.map(l=>horas(l.qtd*l.total)).join(' + ')+' = <b>'+horas(r.mes)+'</b></p></section>';
+  }catch(e){q('#simTotais').innerHTML='<p class="warn">'+esc(e.message)+'</p>';}
+ }
+ function ajustarSim(el){
+  if(el.id==='simMeta')sim.meta=el.value;
+  else if(el.dataset.linha!==undefined){
+   const row=sim.dias[Number(el.dataset.linha)];
+   if(el.type==='checkbox'){
+    row.ativo=el.checked;
+    el.closest('tr').querySelectorAll('input[type=time]').forEach(i=>i.disabled=!row.ativo);
+   }else row.t[Number(el.dataset.hora)]=el.value;
+  }else return;
+  resultadoSim();
  }
  function lerCalc(){
   return {nome:val('grupo'),inicio:val('inicio'),meta:val('meta'),t:rotulos.map((_,i)=>val('h'+i)),dias:all('.days input:checked').map(x=>Number(x.value))};
@@ -346,9 +432,20 @@ export function abrir(host,login,carregarPDF){
   if(a.startsWith('tab')){tab=Number(a.slice(3));previa=[];return pintar();}
   if(a==='salvar'){if(!ch)return senha();return gravar();}
   if(a==='abrir')return senha();
-  if(a==='travar'){if(sujo)erro('Salve antes de bloquear.');base=nova();ch=salt=rasc=null;id='';setor='Produção';previa=[];bloq=true;tab=0;return pintar();}
+  if(a==='travar'){if(sujo)erro('Salve antes de bloquear.');base=nova();ch=salt=sim=rasc=null;id='';setor='Produção';previa=[];bloq=true;tab=0;return pintar();}
   if(a==='backup'){if(!original||sujo)erro('Salve a jornada no navegador antes de baixar a cópia.');return download('Jornada-'+hoje()+'.json',new Blob([original],{type:'application/json'}));}
   if(a==='restaurar'){if(sujo)erro('Salve a jornada antes de restaurar uma cópia.');return q('#rest').click();}
+  if(a==='simReset'||a==='simCopiar'){
+   if(a==='simReset'){
+    const m=vigente(base.lista,sim.nome,sim.referencia);
+    if(m)sim=novaSimulacao(m,sim.referencia);else sim=null;
+   }else{
+    const primeiro=sim.dias.find(x=>x.ativo);
+    if(!primeiro||!soma(primeiro.t[1]||primeiro.t[2]?primeiro.t:[primeiro.t[0],primeiro.t[3]]))erro('Confira o horário do primeiro dia marcado.');
+    for(const x of sim.dias)if(x.ativo)x.t=[...primeiro.t];
+   }
+   return simulador();
+  }
   if(bloq&&a!=='limpar')return senha();
   if(a==='limpar'){rasc=null;return pintar();}
   if(a==='novo'||a==='vigencia')return salvarEscala(a==='novo');
@@ -384,6 +481,7 @@ export function abrir(host,login,carregarPDF){
   if(a)click(a).catch(err=>avisar(err.message,'bad'));
  });
  root.addEventListener('input',e=>{
+  if(tab===6)return ajustarSim(e.target);
   if(e.target.dataset.dia){atualizarDia(e.target);return;}
   if(tab===0&&q('#totais')&&!e.target.closest('dialog')&&!['grupo','mes'].includes(e.target.id))atualizar();
   if(['colar','arq','padrao'].includes(e.target.id)){previa=[];q('#previa').replaceChildren();}
@@ -391,6 +489,18 @@ export function abrir(host,login,carregarPDF){
  root.addEventListener('change',async e=>{
   const el=e.target,v=el.value;
   if(el.id==='rest'&&el.files[0]){const f=el.files[0];el.value='';if(f.size>30000000)return avisar('Arquivo muito grande.','bad');return senha(await f.text());}
+  if(tab===6&&sim){
+   if(el.id==='simModelo'){
+    const modelo=vigente(base.lista,v,sim.referencia)||base.lista.filter(x=>x.nome===v).sort((a,b)=>a.inicio.localeCompare(b.inicio))[0];
+    sim=novaSimulacao(modelo,modelo.inicio>sim.referencia?modelo.inicio:sim.referencia);
+    return simulador();
+   }
+   if(el.id==='simData'){
+    if(!validarDia(v)){el.value=sim.referencia;return;}
+    sim.referencia=v;return resultadoSim();
+   }
+   return ajustarSim(el);
+  }
   if(el.dataset.dia){atualizarDia(el);return;}
   if(!v)return;
   switch(el.id){

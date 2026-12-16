@@ -57,9 +57,9 @@ test('acesso e carregamento sob demanda',()=>{
  const s=fs.readFileSync('financeiro.js','utf8'),h=fs.readFileSync('index.html','utf8');
  const f=s.match(/function podeJornada619\(\)\{[^}]*\}/)[0];
  for(const tipo of ['financeiro','admin','cobranca','banco','entregador','vendedora_rastreio'])assert.equal(Function('usuarioLogado',f+';return podeJornada619()')({tipo}),['financeiro','admin','cobranca','banco'].includes(tipo));
- assert.ok(s.includes('"produtosFaltas","jornada"].includes(secao)'));assert.match(h,/id="btnJornada"/);assert.ok(s.includes("import('./jornada-v619.js?v=620')"));
+ assert.ok(s.includes('"produtosFaltas","jornada"].includes(secao)'));assert.match(h,/id="btnJornada"/);assert.ok(s.includes("import('./jornada-v619.js?v=622')"));
 });
-test('inicialização e navegação nas seis abas sem consulta externa',async()=>{
+test('inicialização e navegação nas sete abas sem consulta externa',async()=>{
  globalThis.localStorage={getItem:()=>null};
  globalThis.window={addEventListener:()=>{}};
  const r={};
@@ -84,9 +84,35 @@ test('inicialização e navegação nas seis abas sem consulta externa',async()=
  dom.querySelector('#grupo').value='Comercial';
  disparar('change',{id:'grupo',value:'Comercial'});
  assert.match(r.main.innerHTML,/17:30/);
- for(const [i,titulo] of ['Simular horários','Comece por um funcionário','Importar folha de ponto','Funcionários','Comunicado de horários','Resumo por funcionário'].entries()){
+ dom.querySelector('#h3').value='17:25';disparar('input',{id:'h3'});
+ for(const [i,titulo] of ['Simular horários','Comece por um funcionário','Importar folha de ponto','Funcionários','Comunicado de horários','Resumo por funcionário','Simulador de Jornada'].entries()){
   disparar('click',{closest:()=>({dataset:{a:'tab'+i}})});
   await new Promise(setImmediate);
   assert.ok(r.main.innerHTML.includes(titulo),titulo);
  }
+
+ assert.doesNotMatch(r.main.innerHTML,/Registrar mudança|Criar modelo/);
+ disparar('input',{dataset:{linha:'0',hora:'3'},value:'17:40'});
+ assert.match(r['#simTotais'].innerHTML,/42:10/);
+ disparar('click',{closest:()=>({dataset:{a:'simCopiar'}})});
+ assert.match(r['#simTotais'].innerHTML,/42:50/);
+ disparar('click',{closest:()=>({dataset:{a:'simReset'}})});
+ assert.match(r['#simTotais'].innerHTML,/42:00/);
+ disparar('click',{closest:()=>({dataset:{a:'tab0'}})});
+ assert.match(r.main.innerHTML,/17:25/);
+});
+test('simulação independente, saldo sobre a meta e comparação com o modelo',()=>{
+ const base=structuredClone(prod),s=j.novaSimulacao(base,'2026-12-16');
+ s.dias.forEach(x=>x.t[3]='17:10');s.meta='42:10';
+ const r=j.projetarJornada(base,s);
+ assert.deepEqual(base,prod);assert.equal(r.diasMes,23);assert.equal(r.saldo,40);
+ assert.equal(r.semana-r.atual,50);assert.equal(r.mes-r.mesAtual,230);
+ assert.equal(j.horas(r.mes),'197:02');
+});
+test('sábado sem pausa, folgas e horários inválidos',()=>{
+ const s=j.novaSimulacao(prod,'2026-12-16');
+ s.dias[5].ativo=true;s.dias[5].t=['08:00','','','12:00'];
+ assert.equal(j.projetarJornada(prod,s).semana,46*60);
+ s.dias[5].t[1]='10:00';assert.throws(()=>j.projetarJornada(prod,s));
+ s.dias.forEach(x=>x.ativo=false);assert.throws(()=>j.projetarJornada(prod,s));
 });

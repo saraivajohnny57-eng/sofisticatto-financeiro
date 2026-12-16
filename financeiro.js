@@ -433,7 +433,7 @@ function mostrarSecao(secao){
   if(secao==="jornada"){
     const id=String(usuarioLogado.id||usuarioLogado.login);
     if(!jornada619.shadowRoot)jornada619.textContent='Abrindo Controle de Jornada…';
-    import('./jornada-v619.js?v=620').then(m=>{
+    import('./jornada-v619.js?v=622').then(m=>{
       if(podeJornada619()&&String(usuarioLogado.id||usuarioLogado.login)===id)
         m.abrir(jornada619,id,carregarBibliotecaJsPdfRelatorio);
     }).catch(()=>{jornada619.textContent='Falha ao abrir a jornada. Recarregue o portal.';});
