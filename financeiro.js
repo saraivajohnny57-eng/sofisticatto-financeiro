@@ -263,7 +263,10 @@ function configurarIntegracaoPerfilCobrancaV293(){
   mostrarAbaIntegracaoBancaria('historico');
 }
 
+function podeJornada619(){return ["admin","financeiro","cobranca"].includes(usuarioLogado?.tipo);}
 function configurarInterfacePorPerfil(){
+  const jornada=document.getElementById('btnJornada');
+  if(jornada)jornada.style.display=podeJornada619()?'flex':'none';
   const reg530=document.getElementById("cobTabRegularizacao");if(reg530)reg530.style.display=["admin","financeiro"].includes(usuarioLogado?.tipo)?"inline-flex":"none";
   const cd=document.getElementById("btnCentralDocumentos");if(cd)cd.style.display=usuarioLogado?"block":"none";
   const pf=document.getElementById("btnProdutosFaltas");if(pf)pf.style.display=usuarioLogado&&usuarioLogado.tipo!=="entregador"?"block":"none";
@@ -391,6 +394,9 @@ function iniciarSistema(){
 }
 
 function mostrarSecao(secao){
+  const jornada619=document.getElementById('jornada');
+  if(jornada619)jornada619.style.display='none';
+  if(secao==='jornada'&&!podeJornada619()){alert('Acesso restrito.');return;}
   const cd=document.getElementById("centralDocumentos");if(cd)cd.style.display="none";
   const pf=document.getElementById("produtosFaltas");if(pf)pf.style.display="none";
   if(secao==="produtosFaltas"&&(!usuarioLogado||usuarioLogado.tipo==="entregador")){alert("Acesso restrito.");secao="dashboard";}
@@ -412,7 +418,7 @@ function mostrarSecao(secao){
   }
   if(secao==="etiquetasTerceirizados" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito.");secao="dashboard";}
   if(secao==="sefazFiscal" && !["admin","financeiro"].includes(usuarioLogado?.tipo)){alert("Acesso restrito à área fiscal.");secao="dashboard";}
-  if(usuarioEhCobrancaV293() && !["integracaoBancaria","centralDocumentos","produtosFaltas"].includes(secao)){ secao="integracaoBancaria"; }
+  if(usuarioEhCobrancaV293() && !["integracaoBancaria","centralDocumentos","produtosFaltas","jornada"].includes(secao)){ secao="integracaoBancaria"; }
   if(secao === "envioDocumentos" && !usuarioPodeModuloEmail()){
     alert("Seu usuário não possui acesso a esta área.");
     secao = "dashboard";
@@ -424,6 +430,14 @@ function mostrarSecao(secao){
 
   document.getElementById(secao).style.display = "block";
   if(telaFinanceiraV557()&&sistemaJaCarregado&&(relatorioPendenteV557||Date.now()-relatorioUltimaCargaV543>=120000)) sincronizarPerfilImediatamente(true,true);
+  if(secao==="jornada"){
+    const id=String(usuarioLogado.id||usuarioLogado.login);
+    if(!jornada619.shadowRoot)jornada619.textContent='Abrindo Controle de Jornada…';
+    import('./jornada-v619.js').then(m=>{
+      if(podeJornada619()&&String(usuarioLogado.id||usuarioLogado.login)===id)
+        m.abrir(jornada619,id,carregarBibliotecaJsPdfRelatorio);
+    }).catch(()=>{jornada619.textContent='Falha ao abrir a jornada. Recarregue o portal.';});
+  }
   if(secao==="contasPagar")window.contasPagarAbrir?.();
   if(secao==="centralDocumentos")window.centralDocumentosAbrir?.();
   if(secao==="produtosFaltas")window.produtosFaltasAbrir?.(String(usuarioLogado?.id||usuarioLogado?.login||""));
