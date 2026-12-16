@@ -57,19 +57,35 @@ test('acesso e carregamento sob demanda',()=>{
  const s=fs.readFileSync('financeiro.js','utf8'),h=fs.readFileSync('index.html','utf8');
  const f=s.match(/function podeJornada619\(\)\{[^}]*\}/)[0];
  for(const tipo of ['financeiro','admin','cobranca','banco','entregador','vendedora_rastreio'])assert.equal(Function('usuarioLogado',f+';return podeJornada619()')({tipo}),['financeiro','admin','cobranca'].includes(tipo));
- assert.ok(s.includes('"produtosFaltas","jornada"].includes(secao)'));assert.match(h,/id="btnJornada"/);assert.ok(s.includes("import('./jornada-v619.js')"));
+ assert.ok(s.includes('"produtosFaltas","jornada"].includes(secao)'));assert.match(h,/id="btnJornada"/);assert.ok(s.includes("import('./jornada-v619.js?v=620')"));
 });
 test('inicialização e navegação nas seis abas sem consulta externa',async()=>{
  globalThis.localStorage={getItem:()=>null};
  globalThis.window={addEventListener:()=>{}};
  const r={};
- const dom={querySelector:s=>r[s]??={value:({'#grupo':'Produção','#mes':'2026-12','#meta':'42:00','#h0':'07:30','#h1':'12:00','#h2':'13:06','#h3':'17:00'})[s]||''},querySelectorAll:()=>[1,2,3,4,5].map(value=>({value}))};
+ const dom=Object.assign(new EventTarget(),{querySelector:s=>r[s]??={value:({'#grupo':'Produção','#mes':'2026-12','#meta':'42:00','#h0':'07:30','#h1':'12:00','#h2':'13:06','#h3':'17:00'})[s]||''},querySelectorAll:()=>[1,2,3,4,5].map(value=>({value}))});
+ function disparar(tipo,alvo){
+  const ev=new Event(tipo,{bubbles:true,composed:true});
+  Object.defineProperty(ev,'target',{value:{dataset:{},closest:()=>null,...alvo}});
+  dom.dispatchEvent(ev);
+ }
  const host={dataset:{},attachShadow:()=>dom};
  j.abrir(host,'teste');
  assert.match(r['#totais'].innerHTML,/42:00/);
  assert.match(r['#totais'].innerHTML,/193:12/);
+ dom.querySelector('#h3').value='17:10';
+ disparar('input',{id:'h3'});
+ assert.match(r['#totais'].innerHTML,/08:34/);
+ assert.match(r['#totais'].innerHTML,/42:50/);
+ dom.querySelector('#meta').value='42:10';
+ disparar('input',{id:'meta'});
+ assert.match(r['#totais'].innerHTML,/\+00:40/);
+ assert.match(r['#sug'].innerHTML,/17:02/);
+ dom.querySelector('#grupo').value='Comercial';
+ disparar('change',{id:'grupo',value:'Comercial'});
+ assert.match(r.main.innerHTML,/17:30/);
  for(const [i,titulo] of ['Simular horários','Comece por um funcionário','Importar folha de ponto','Funcionários','Comunicado de horários','Resumo por funcionário'].entries()){
-  dom.onclick({target:{closest:()=>({dataset:{a:'tab'+i}})}});
+  disparar('click',{closest:()=>({dataset:{a:'tab'+i}})});
   await new Promise(setImmediate);
   assert.ok(r.main.innerHTML.includes(titulo),titulo);
  }

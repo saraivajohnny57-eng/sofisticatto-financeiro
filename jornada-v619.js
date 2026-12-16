@@ -378,26 +378,30 @@ export function abrir(host,login,carregarPDF){
   if(a==='espelho')return relatorio();
   if(a==='xlsx'){const p=pessoa();return planilha([[...cols,'Previsto','Total','Saldo','Situação','Observação','Originais'],...registros(p).map(x=>[p.id,p.nome,p.setor,diaBR(x.dia),...x.t,horas(x.previsto),horas(x.feito),horas(x.saldo,true),x.status,x.obs,p.ponto[x.dia]?.original?.join(' / ')||''])],'Jornada-'+ref);}
  }
- root.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(a)click(a).catch(err=>avisar(err.message,'bad'));};
- root.oninput=e=>{
+ // ShadowRoot é um EventTarget. Os ouvintes sobrevivem à troca de abas.
+ root.addEventListener('click',e=>{
+  const a=e.target.closest?.('button[data-a]')?.dataset.a;
+  if(a)click(a).catch(err=>avisar(err.message,'bad'));
+ });
+ root.addEventListener('input',e=>{
   if(e.target.dataset.dia){atualizarDia(e.target);return;}
   if(tab===0&&q('#totais')&&!e.target.closest('dialog')&&!['grupo','mes'].includes(e.target.id))atualizar();
   if(['colar','arq','padrao'].includes(e.target.id)){previa=[];q('#previa').replaceChildren();}
- };
- root.onchange=async e=>{
+ });
+ root.addEventListener('change',async e=>{
   const el=e.target,v=el.value;
   if(el.id==='rest'&&el.files[0]){const f=el.files[0];el.value='';if(f.size>30000000)return avisar('Arquivo muito grande.','bad');return senha(await f.text());}
   if(el.dataset.dia){atualizarDia(el);return;}
   if(!v)return;
   switch(el.id){
    case 'grupo':setor=v;rasc=null;break;
-   case 'mes':ref=v+'-01';rasc=null;break;
+   case 'mes':ref=v+'-01';if(tab===0){atualizar();return;}break;
    case 'ref':ref=semana?v:v+'-01';break;
    case 'dataRef':ref=v;rasc=null;break;
    case 'pessoa':id=v;break;
    default:return;
   }pintar();
- };
+ });
  pintar();
 }
 
