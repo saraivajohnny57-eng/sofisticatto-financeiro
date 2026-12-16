@@ -51,3 +51,29 @@ test('somente seleção explícita, autenticada, vigente e exclusiva grava uma v
  a.dados=patch.dados;await assert.rejects(executar(req));
  portal.activeUser=async()=>null;await assert.rejects(executar(req),/administrador/);
 });
+const {consultar}=require('../lib/integracoes/correios-vinculo-v617');
+const indisponivel=()=>{throw Object.assign(Error('sem suporte'),{httpStatus:405})};
+test('V618: consulta por NF ou por objeto encontra o pré-postado sem exigir PREATENDIDO ou histórico',async()=>{
+ for(const codigo of ['',obj.codigoObjeto]){
+  const chamadas=[];
+  const r=await consultar({...alvo,codigo},async({status})=>{
+   chamadas.push(status);
+   if(status!=='PREPOSTADO')indisponivel();
+   return {itens:[{...obj,status:'Pré-postado'}]};
+  });
+  assert.deepEqual(chamadas,['PREPOSTADO']);
+  assert.equal(r.candidatos[0].codigoObjeto,obj.codigoObjeto);
+  assert.equal(r.candidatos[0].motivo,'');assert.equal(r.aviso,'');
+ }
+});
+test('V618: mantém o resultado de outra lista com aviso se a primeira falha',async()=>{
+ const r=await consultar(alvo,async({status})=>status==='POSTADO'?[obj]:indisponivel());
+ assert.match(r.aviso,/PREPOSTADO HTTP 405/);assert.equal(r.candidatos[0].status,'POSTADO');
+});
+test('V618: indisponibilidade parcial sem correspondência bloqueia emissão',async()=>{
+ await assert.rejects(consultar(alvo,async({status})=>status==='POSTADO'?indisponivel():[]),/POSTADO HTTP 405/);
+});
+test('V618: não perder um objeto já localizado quando a página seguinte falha',async()=>{
+ const r=await consultar(alvo,async({page})=>page?indisponivel():{itens:[obj],hasNext:true});
+ assert.equal(r.candidatos.length,1);assert.match(r.aviso,/bloqueada/);
+});

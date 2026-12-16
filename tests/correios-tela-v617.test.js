@@ -54,3 +54,17 @@ test('consulta vazia permite prosseguir, erro e cancelamento não',async()=>{
  const r=ctx.consultarColetaV617({id:1},'',true);await new Promise(setImmediate);
  assert.match(q('[role=status]').textContent,/interrompida/);q('[data-sair]').onclick();assert.equal((await r).cancelado,true);
 });
+test('V618: pesquisa manual informa a etapa e não relata emissão',async()=>{
+ const {ctx,q}=tela();
+ ctx.fetch=async()=>({ok:false,json:async()=>({ok:false,erro:'Consulta incompleta (PREPOSTADO HTTP 405).'})});
+ const r=ctx.consultarColetaV617({id:1},'',false);await new Promise(setImmediate);
+ assert.equal(q('[role=status]').textContent,'Consulta incompleta (PREPOSTADO HTTP 405).');
+ assert.equal(q('[data-nova]').hidden,true);q('[data-sair]').onclick();await r;
+});
+test('V618: lista parcial permite conferência sem liberar outra remessa',async()=>{
+ const {ctx,q}=tela();
+ ctx.fetch=async()=>({ok:true,json:async()=>({ok:true,volumes:1,aviso:'Consulta incompleta',candidatos:[{motivo:'Confirmar código'}]})});
+ const r=ctx.consultarColetaV617({id:1},'',true);await new Promise(setImmediate);
+ assert.equal(q('[data-nova]').hidden,true);assert.match(q('[role=status]').textContent,/incompleta/);
+ q('[data-sair]').onclick();await r;
+});

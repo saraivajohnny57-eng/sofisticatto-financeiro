@@ -1937,7 +1937,7 @@ function localizarColetaV617(id){
 }
 async function consultarColetaV617(a,chave,automatico){
   const dlg=document.createElement('dialog');
-  dlg.style.cssText='width:min(680px,95vw);max-height:88vh;border:none;border-radius:16px;color:#342d56;padding:22px;box-shadow:0 15px 70px #25195255';
+  dlg.style.cssText='position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(680px,95vw);max-height:88vh;border:none;border-radius:16px;color:#342d56;padding:22px;box-shadow:0 15px 70px #25195255';
   dlg.innerHTML='<style>dialog [data-salvar][hidden], dialog [data-nova][hidden]{display:none!important}</style><form><h2 style="font-size:20px;margin:0 0 8px">Localizar pré-postagem existente</h2><strong data-alvo></strong><p>Confira a nota e o destinatário. O vínculo preserva a classificação dos Correios e não confirma a retirada.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input aria-label="Código do objeto" placeholder="Código do objeto (opcional)" maxlength="22" style="flex:1;min-width:160px;padding:10px;border:1px solid #b7add8;border-radius:8px"><button class="btn azul">Pesquisar</button></div><p role="status"></p><div data-lista style="display:grid;gap:9px"></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px"><button type="button" class="btn roxo" data-sair>Fechar</button><button type="button" class="btn azul" data-nova hidden>É outra remessa</button><button type="button" class="btn verde" data-salvar hidden>Vincular à coleta</button></div></form>';
   const q=s=>dlg.querySelector(s),campo=q('input'),lista=q('[data-lista]'),msg=q('[role=status]'),salvar=q('[data-salvar]'),nova=q('[data-nova]');
   q('[data-alvo]').textContent=[a.cliente_nome,'NF '+(chave?Number(chave.slice(25,34)):a.numero_nf||a.dados?.numero_nf||'não informada'),a.dados?.cep_destino].filter(Boolean).join(' • ');
@@ -1962,6 +1962,7 @@ async function consultarColetaV617(a,chave,automatico){
     function exibir(){
       const {candidatos,volumes}=resultado;
       msg.textContent=candidatos.length?'Selecione '+volumes+' objeto(s). Verifique o código na etiqueta antes de vincular.':'Nenhuma correspondência encontrada. Confira o código na etiqueta.';
+      if(resultado.aviso)msg.textContent=resultado.aviso+' '+msg.textContent;
       candidatos.forEach((c,i)=>{
         const linha=document.createElement('label'),item=document.createElement('input'),info=document.createElement('span');
         linha.style.cssText='display:flex;align-items:center;gap:10px;border:1px solid #dad5eb;background:#faf9ff;padding:12px;border-radius:10px;overflow-wrap:anywhere';
@@ -1974,7 +1975,7 @@ async function consultarColetaV617(a,chave,automatico){
         linha.append(item,info);lista.append(linha);
       });
       salvar.hidden=!candidatos.some(c=>!c.motivo);salvar.disabled=true;
-      nova.hidden=!automatico||candidatos.some(c=>c.chaveOk||c.nfOk||c.codOk);
+      nova.hidden=!!resultado.aviso||!automatico||candidatos.some(c=>c.chaveOk||c.nfOk||c.codOk);
     }
     async function buscar(){
       if(ocupado)return;
@@ -1983,13 +1984,13 @@ async function consultarColetaV617(a,chave,automatico){
       try{
         resultado=await enviar();
         if(terminou)return;
-        if(automatico&&!resultado.candidatos.length&&!codigo)return fechar(null);
+        if(automatico&&!resultado.aviso&&!resultado.candidatos.length&&!codigo)return fechar(null);
         exibir();
-      }catch(e){limpar();msg.textContent=e.message+' Emissão interrompida.';}
+      }catch(e){limpar();msg.textContent=e.message+(automatico?' Emissão interrompida.':'');}
       finally{ocupado=campo.disabled=false;}
     }
     q('form').onsubmit=e=>{e.preventDefault();buscar();};
-    nova.onclick=()=>{if(!nova.hidden&&confirm('Confirma que a remessa é diferente e não tem pré-postagem?'))fechar(null);};
+    nova.onclick=()=>{if(resultado&&!resultado.aviso&&!nova.hidden&&confirm('Confirma que a remessa é diferente e não tem pré-postagem?'))fechar(null);};
     salvar.onclick=async()=>{
       if(ocupado||!resultado||salvar.hidden||salvar.disabled)return;
       const itens=selecionados();
