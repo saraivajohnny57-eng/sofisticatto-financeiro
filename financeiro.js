@@ -263,7 +263,7 @@ function configurarIntegracaoPerfilCobrancaV293(){
   mostrarAbaIntegracaoBancaria('historico');
 }
 
-function podeJornada619(){return ["admin","financeiro","cobranca"].includes(usuarioLogado?.tipo);}
+function podeJornada619(){return ["admin","financeiro","cobranca","banco"].includes(usuarioLogado?.tipo);}
 function configurarInterfacePorPerfil(){
   const jornada=document.getElementById('btnJornada');
   if(jornada)jornada.style.display=podeJornada619()?'flex':'none';

@@ -56,7 +56,7 @@ test('comunicado A4 recebe horários da vigência e pagina a cada dois modelos',
 test('acesso e carregamento sob demanda',()=>{
  const s=fs.readFileSync('financeiro.js','utf8'),h=fs.readFileSync('index.html','utf8');
  const f=s.match(/function podeJornada619\(\)\{[^}]*\}/)[0];
- for(const tipo of ['financeiro','admin','cobranca','banco','entregador','vendedora_rastreio'])assert.equal(Function('usuarioLogado',f+';return podeJornada619()')({tipo}),['financeiro','admin','cobranca'].includes(tipo));
+ for(const tipo of ['financeiro','admin','cobranca','banco','entregador','vendedora_rastreio'])assert.equal(Function('usuarioLogado',f+';return podeJornada619()')({tipo}),['financeiro','admin','cobranca','banco'].includes(tipo));
  assert.ok(s.includes('"produtosFaltas","jornada"].includes(secao)'));assert.match(h,/id="btnJornada"/);assert.ok(s.includes("import('./jornada-v619.js?v=620')"));
 });
 test('inicialização e navegação nas seis abas sem consulta externa',async()=>{
