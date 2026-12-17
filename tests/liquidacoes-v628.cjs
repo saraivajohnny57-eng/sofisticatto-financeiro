@@ -133,3 +133,51 @@ test('V629: confirmação individual mostra o documento só para Bradesco',()=>{
   assert.equal(out.includes('Seu Nº Bradesco: 60584-03'),banco==='bradesco');
  }
 });
+let conta630=630; // Contrato de teste independente por cenário para isolar o cache.
+async function simular630(i,{local={},detalhe={},lista={}}={}){
+ const antigo=i===0,n=i||1,valor=antigo?18311:92232,pago=antigo?valor:86535;
+ const venc=['02/11/2026','09/11/2026','24/11/2026'][i],dt=[3112026,9112026,24112026][i];
+ const x={...reg,numero_nf:antigo?'55976NF':'56082',parcela_numero:n,parcela_total:antigo?3:2,
+  valor:valor/100,vencimento:'2026-11-'+venc.slice(0,2),bradesco_valor_pago:pago/100,
+  status:'pago',bradesco_data_pagamento:i===2?'2026-11-24':null,...local};
+ const t={...item,seuNumero:antigo?'55976NF01':'56082-0'+i,valorTitulo:valor,valorPagamento:pago,
+  dataVencimento:Number(venc.replaceAll('/','')),dataPagamento:dt,...lista};
+ const h={id:x.id,nosso_numero:x.nosso_numero,snumero:t.seuNumero,codstatus:'61',datavencto:venc,
+  valmoeda:String(valor),vlrpagto:String(pago/100),valabat:String(valor-pago),dtpagto:String(dt),...detalhe};
+ let writes=0;
+ const result=await conciliar({banco:{...banco,conta:String(++conta630)},agora,post:async()=>pagina([t]),rest:async(_,o)=>{
+  if(o.method)writes++;
+  return o.query.includes('->>valAbat')?[h]:[x];
+ }});
+ assert.equal(writes,0);
+ return result;
+}
+test('V630: três confirmações sem escrita, com referência antiga ou abatimento exato',async()=>{
+ for(let i=0;i<3;i++){
+  const r=await simular630(i);
+  assert.equal(r.conferidos,1,JSON.stringify({i,r}));assert.equal(r.divergencias.length,0);
+  assert.equal(r.detalhes[0].abatimento,i?56.97:0);
+  assert.equal(r.detalhes[0].valor,i?865.35:183.11);
+ }
+});
+test('V630: divergências, pagamento parcial, falta de prova e títulos abertos continuam em revisão',async()=>{
+ for(const detalhe of [{valabat:null},{valabat:'5696'},{valabat:'5698'},{codstatus:'13'},{snumero:'56082-02'},
+  {datavencto:'08/11/2026'},{dtpagto:null},{valmoeda:'92231'},{vlrpagto:'865.36'},{nosso_numero:'2'}])
+  assert.equal((await simular630(1,{detalhe})).divergencias.length,1);
+ for(const i of [0,1]){
+  for(const opts of [{local:{status:'aberto',bradesco_valor_pago:null}},{lista:{tipoRegistro:2}},{lista:{seuNumero:'55976NF02'}},{lista:{dataPagamento:10112026}},{lista:{dataVencimento:11112026}}])
+   assert.equal((await simular630(i,opts)).divergencias.length,1);
+ }
+});
+test('V630: Corridas não consulta usuários sem perfil admin e não repete 403',async()=>{
+ const js=fs.readFileSync('corridas.js','utf8');
+ for(const tipo of ['financeiro','admin','entregador']){
+  const painel={},calls=[];
+  const c={usuarioLogado:{tipo,entregador_id:1},document:{getElementById:()=>painel},usuarioEhEntregador:()=>tipo==='entregador',
+   banco:{from(table){calls.push(table);return {select(){return this},eq(){return this},order(){return this},data:[],error:table==='usuarios'?{code:'403'}:null}}},
+   montarTabelaEntregadores(){},atualizarListaEntregadorCorrida(){},atualizarSelectFechamentoEntregador(){}};
+  await vm.runInNewContext(js.slice(js.indexOf('function administraAcessos630'),js.indexOf('async function carregarCorridas()'))+';carregarEntregadoresCorridas()',c);
+  assert.deepEqual(calls,tipo==='admin'?['corridas_entregadores','usuarios']:['corridas_entregadores']);
+  assert.equal(painel.hidden,tipo!=='admin');
+ }
+});

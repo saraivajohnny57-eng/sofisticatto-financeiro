@@ -2912,13 +2912,13 @@ SOFISTICATTO COSMÉTICOS</textarea>
           <div class="corridas-campo"><label><input id="entregadorAtivo" type="checkbox" checked style="width:auto;"> Entregador ativo</label></div>
         </div>
 
-        <h3 style="margin:18px 0 8px;">🔐 Acesso do Entregador</h3>
+        <div id="acessoEntregador630" hidden><h3 style="margin:18px 0 8px;">🔐 Acesso do Entregador</h3>
         <div class="corridas-grid" style="background:#faf8ff;border:1px solid #e4def6;border-radius:14px;padding:14px;">
           <div class="corridas-campo"><label><input id="entregadorAcessoAtivo" type="checkbox" style="width:auto;" onchange="atualizarCamposAcessoEntregador()"> Liberar acesso ao portal</label></div>
           <div class="corridas-campo"><label>Login</label><input id="entregadorLogin" placeholder="Ex.: joao.moto" autocomplete="off"></div>
           <div class="corridas-campo"><label>Senha</label><input id="entregadorSenha" type="password" placeholder="Nova senha" autocomplete="new-password"></div>
           <div class="corridas-campo"><label>Confirmar senha</label><input id="entregadorSenhaConfirmar" type="password" placeholder="Repita a senha" autocomplete="new-password"></div>
-          <div class="corridas-campo span2"><small id="entregadorAcessoAjuda" style="color:#706884;">Ao liberar o acesso, o Financeiro cria o login e a senha do parceiro. Ele verá somente as próprias corridas e fechamentos.</small></div>
+          <div class="corridas-campo span2"><small id="entregadorAcessoAjuda" style="color:#706884;">O administrador pode criar o login e a senha do parceiro. Ele verá somente as próprias corridas e fechamentos.</small></div></div>
         </div>
 
         <h3 style="margin:18px 0 8px;">Regras de Alerta para Fechamento</h3>
@@ -3610,7 +3610,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
 <script src="endereco-entrega-v572.js?v=611-cep"></script>
-<script src="financeiro.js?v=629-documento"></script>
+<script src="financeiro.js?v=630-conciliacao"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>
@@ -3631,7 +3631,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="etiquetas-terceirizados.js?v=333"></script>
 <script src="correios-faturas.js?v=236"></script>
 <script src="autorizacoes-corridas.js?v=208"></script>
-<script src="corridas.js?v=203-autorizacoes"></script>
+<script src="corridas.js?v=630-acessos"></script>
 <script src="clientes.js?v=603-fiscal"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="transportadoras.js?v=245-cobertura-unica-cache"></script>

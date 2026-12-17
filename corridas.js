@@ -41,16 +41,20 @@ function mostrarAbaCorridas(aba){
   if(aba==='autorizacoes') window.autInicializar?.();
 }
 
+function administraAcessos630(){return usuarioLogado?.tipo==='admin'}
 async function carregarEntregadoresCorridas(){
+  const painel=document.getElementById('acessoEntregador630');
+  if(painel)painel.hidden=!administraAcessos630();
+  if(!administraAcessos630())corridasUsuariosEntregadoresCache=[];
   if(usuarioEhEntregador() && !usuarioLogado?.entregador_id){ corridasEntregadoresCache=[]; return; }
   let q=banco.from('corridas_entregadores').select('*').order('nome',{ascending:true});
   if(usuarioEhEntregador()) q=q.eq('id',usuarioLogado.entregador_id);
   const r=await q;
   if(r.error){ console.warn('Corridas: execute o SQL V108.',r.error); mostrarAvisoCorridasBanco(r.error); return; }
   corridasEntregadoresCache=r.data||[];
-  if(usuarioPodeAdministrarCorridas()){
+  if(administraAcessos630()){
     const ru=await banco.from('usuarios').select('id,login,tipo,entregador_id,ativo').eq('tipo','entregador').order('login',{ascending:true});
-    if(ru.error){
+    if(ru.error && (ru.error.code==="42703"||/ativo.*(does not exist|schema cache)/i.test(ru.error.message||""))){
       // Compatibilidade caso a coluna "ativo" ainda não tenha sido criada.
       const ru2=await banco.from('usuarios').select('id,login,tipo,entregador_id').eq('tipo','entregador').order('login',{ascending:true});
       corridasUsuariosEntregadoresCache=ru2.error?[]:(ru2.data||[]).map(x=>({...x,ativo:true}));
@@ -152,6 +156,7 @@ async function lancarCorrida(){
 
 
 function acessoEntregadorPorId(entregadorId){
+  if(!administraAcessos630())return null;
   return corridasUsuariosEntregadoresCache.find(u=>String(u.entregador_id||'')===String(entregadorId||''))||null;
 }
 function atualizarCamposAcessoEntregador(){
@@ -229,7 +234,7 @@ async function salvarEntregadorCorridas(){
   const limite_quantidade=Math.max(1,Number(document.getElementById('alertaQuantidadeLimite').value||64));
   const alerta_valor=document.getElementById('alertaValor').checked;
   const limite_valor=valorNumeroCorridas(document.getElementById('alertaValorLimite').value);
-  const acessoAtivo=!!document.getElementById('entregadorAcessoAtivo')?.checked;
+  const acessoAtivo=administraAcessos630()&&!!document.getElementById('entregadorAcessoAtivo')?.checked;
   const login=(document.getElementById('entregadorLogin')?.value||'').trim();
   const senha=document.getElementById('entregadorSenha')?.value||'';
   const senha2=document.getElementById('entregadorSenhaConfirmar')?.value||'';
@@ -251,7 +256,7 @@ async function salvarEntregadorCorridas(){
   }
   if(r.error)return alert('Erro ao salvar entregador: '+r.error.message);
   try{
-    await salvarAcessoEntregadorCorridas(entregadorId,nome,{ativo:acessoAtivo,login,senha});
+    if(administraAcessos630())await salvarAcessoEntregadorCorridas(entregadorId,nome,{ativo:acessoAtivo,login,senha});
   }catch(e){
     return alert('Entregador salvo, mas houve erro ao configurar o acesso: '+e.message);
   }
@@ -306,7 +311,7 @@ function montarTabelaEntregadores(){
   tb.innerHTML=corridasEntregadoresCache.length?corridasEntregadoresCache.map(x=>{
     const regras=[]; if(x.alerta_mensal)regras.push('📅 Mensal');if(x.alerta_quantidade)regras.push(`🔢 ${x.limite_quantidade||64} corridas`);if(x.alerta_valor)regras.push(`💰 ${fmtMoedaCorridas(x.limite_valor)}`);
     const u=acessoEntregadorPorId(x.id);
-    const acesso=!u
+    const acesso=!administraAcessos630()? "Restrito ao administrador" : !u
       ?'<span class="corridas-status">Sem acesso</span>'
       :(u.ativo===false
         ?`<span class="corridas-status">Bloqueado</span><br><small>${escCorridas(u.login||'')}</small>`

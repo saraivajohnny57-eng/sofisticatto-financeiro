@@ -8822,6 +8822,8 @@ function linhasLiquidacoesV628(r){
  const data=s=>String(s).split('-').reverse().join('/');
  return ['Liquidações Bradesco de '+data(r.de)+' a '+data(r.ate)+' • até ontem',
   r.recebidos+' registros retornados • '+r.conferidos+' pagamentos já registrados • '+r.conciliados.length+' novos • '+r.divergencias.length+' para revisar',
+  ...(r.detalhes||[]).map(x=>'NF '+referenciaParcelaCobrancaV470(x)+' • Seu Nº '+x.documento+
+   ' • Original '+cobMoeda(x.original)+' • Abatimento '+cobMoeda(x.abatimento)+' • Pago '+cobMoeda(x.valor)+' em '+data(x.data)),
   ...r.conciliados.map(x=>'NF '+referenciaParcelaCobrancaV470(x)+' • Pago em '+data(x.data)+' • '+cobMoeda(x.valor))];
 }
 async function conciliarPagosV628(id){
