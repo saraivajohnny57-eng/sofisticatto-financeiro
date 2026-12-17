@@ -464,21 +464,7 @@ function interpretarSituacaoBoletoBb(dados={},registro={}){
 }
 
 /* V472 — plano completo por IDs estáveis, leve em Supabase e sem novas tabelas. */
-async function planejarSyncCarteiraV472(banco){
-  const ids=[];let ignorados=0,offset=0;
-  for(;;){
-    const r=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.${banco}&select=id,nosso_numero,linha_digitavel,codigo_barras&order=created_at.asc,id.asc&limit=500&offset=${offset}`});
-    if(!Array.isArray(r))throw new Error('Supabase não retornou a lista de títulos.');
-    for(const x of r){
-      const identificavel=banco==='bb'?!!String(x.nosso_numero||'').trim():!!(x.nosso_numero||x.linha_digitavel||x.codigo_barras);
-      if(identificavel)ids.push(String(x.id));else ignorados++;
-    }
-    offset+=r.length;
-    if(r.length<500)break;
-    if(offset>=20000)throw new Error('Carteira acima do limite de segurança para um único plano. Nenhum título foi alterado.');
-  }
-  return {modo:'planejar',somente_leitura:true,ids,quantidade:ids.length,sem_identificador:ignorados,total_registros:ids.length+ignorados};
-}
+const planoBancarioV625=require('../lib/portal/plano-bancario-v625');
 function idsSincronizacaoV472(entrada){
  const ids=entrada?.ids;
  if(!Array.isArray(ids)||ids.length<1||ids.length>25||ids.some(id=>! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id))))throw new Error('Lote inválido: envie de 1 a 25 IDs de boletos.');
@@ -496,9 +482,9 @@ function alteracaoStatusV472(reg,upd,campos){
 
 async function sincronizarStatusBoletosBb(amb,entrada={}){
   const modo=String(entrada.modo||'');
-  if(modo==='planejar')return planejarSyncCarteiraV472('bb');
-  const select='id,numero_nf,nosso_numero,banco,banco_nome,status,vencimento,bb_ultima_consulta,bb_codigo_estado,bb_modalidade,bb_descontado,bb_status_detalhe,bb_data_credito,bb_valor_pago,bb_valor_creditado,bb_valor_desconto_utilizado,bb_tipo_liquidacao';
-  let candidatos=[],idsSolicitados=[];
+  if(modo==='planejar')return planoBancarioV625.planejar('bb',entrada,supabaseRest);
+  const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco,banco_nome,status,vencimento,bb_ultima_consulta,bb_codigo_estado,bb_modalidade,bb_descontado,bb_status_detalhe,bb_data_credito,bb_valor_pago,bb_valor_creditado,bb_valor_desconto_utilizado,bb_tipo_liquidacao';
+  let candidatos=[],idsSolicitados=[],percorridos_rotativo=0;
   if(modo==='lote'){
     idsSolicitados=idsSincronizacaoV472(entrada);
     const rows=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.bb&id=in.(${idsSolicitados.join(',')})&select=${select}&limit=25`});
@@ -516,8 +502,10 @@ async function sincronizarStatusBoletosBb(amb,entrada={}){
     const order=rotativo?'created_at.asc,id.asc':'bb_ultima_consulta.asc.nullsfirst';
     const rows=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.bb&nosso_numero=not.is.null&select=${select}&order=${order}&limit=${limite}&offset=${offset}`});
     candidatos=Array.isArray(rows)?rows:[];
+    percorridos_rotativo=candidatos.length;
+    if(rotativo)candidatos=candidatos.filter(x=>!planoBancarioV625.preservar('bb',x));
   }
-  const resumo={consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,pagos:0,descontados:0,parciais:0,erros:[]};
+  const resumo={percorridos_rotativo,consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,novos_pagos:0,pagos:0,descontados:0,parciais:0,erros:[]};
   for(const id of idsSolicitados)if(!candidatos.some(c=>String(c.id)===id)){
     resumo.consultados++;
     resumo.erros.push({id,erro:'Registro não localizado na carteira BB. O plano foi preservado.'});
@@ -547,13 +535,14 @@ async function sincronizarStatusBoletosBb(amb,entrada={}){
       resumo.consultados++;resumo.concluidos++;
       if(mudou)resumo.atualizados++;else resumo.sem_alteracao++;
       if(sit.pago)resumo.pagos++;
+    if(reg.status!=='pago'&&upd.status==='pago')resumo.novos_pagos++;
       if(sit.descontado)resumo.descontados++;
       if(sit.parcial)resumo.parciais++;
     }catch(e){
       resumo.consultados++;
       const rejeitado=!!e.rejeicao_nosso_numero_bb;
       resumo.erros.push({
-        id:reg.id,numero_nf:reg.numero_nf||null,nosso_numero:reg.nosso_numero||null,
+        id:reg.id,numero_nf:reg.numero_nf||null,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero||null,
         categoria:rejeitado?'BB_REJEITOU_DETALHAMENTO_NOSSO_NUMERO':'ERRO_CONSULTA',
         status_anterior:rejeitado?reg.status:null,
         ultima_consulta_confirmada:rejeitado?(reg.bb_ultima_consulta||null):null,

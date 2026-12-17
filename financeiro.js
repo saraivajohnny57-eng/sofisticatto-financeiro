@@ -8680,15 +8680,19 @@ function mostrarResultadoConsultaBancariaV469(banco,titulo,linhas=[],erros=[]){
   const resumo=document.createElement('div');resumo.style.cssText='background:#f5f3fc;border:1px solid #d4ccea;border-radius:10px;padding:13px;display:grid;gap:7px';
   (Array.isArray(linhas)?linhas:[linhas]).forEach(l=>{const p=document.createElement('div');p.textContent=String(l);resumo.appendChild(p)});
   caixa.append(resumo);
-  const lista=Array.isArray(erros)?erros:[];
+  const prioridade=e=>['pago','cancelado'].includes(e.status_anterior)?2:/CBTT0929/.test(e.erro)?0:1;
+  const lista=Array.isArray(erros)?[...erros].sort((a,b)=>prioridade(a)-prioridade(b)):[];
   if(lista.length){
     const h=document.createElement('h4');h.style.cssText='color:#a02727;margin:18px 0 8px';
     h.textContent=lista.length+' ocorrência(s) que exigem conferência';caixa.append(h);
     const area=document.createElement('div');area.style.cssText='border:1px solid #edcece;background:#fffafa;border-radius:10px;padding:10px;max-height:230px;overflow:auto';
     lista.slice(0,50).forEach((e,i)=>{
       const p=document.createElement('p');p.style.cssText='padding:7px 0;margin:0;border-bottom:1px solid #f2dede;white-space:pre-wrap;overflow-wrap:anywhere';
-      const referencia=[e.numero_nf?'NF '+e.numero_nf:'',e.nosso_numero?'Nosso Nº '+e.nosso_numero:''].filter(Boolean).join(' • ');
+      const referencia=[e.numero_nf?'NF '+referenciaParcelaCobrancaV470(e):'',e.nosso_numero?'Nosso Nº '+e.nosso_numero:''].filter(Boolean).join(' • ');
       p.textContent=(i+1)+'. '+(referencia||'Título não identificado')+' — '+mensagemBancariaSeguraV469(e.erro||e.mensagem||e);
+      if(e.status_anterior)p.textContent+=' • Situação anterior: '+e.status_anterior+'.';
+      if(/CBTT0929/.test(e.erro))p.textContent+=' Conferir a sequência do título com o Bradesco. Pagamento sem confirmação nesta consulta.';
+      if(/CBTT0552/.test(e.erro))p.textContent+=' Confira o título e o contrato no Bradesco. O histórico foi preservado.';
       area.appendChild(p);
     });
     if(lista.length>50){const aviso=document.createElement('p');aviso.textContent='Exibindo as primeiras 50 ocorrências.';area.appendChild(aviso);}
@@ -8735,7 +8739,9 @@ function travaSyncBancoV472(banco){
  const liberar=()=>{try{if(JSON.parse(localStorage.getItem(chave)||'null')?.token===token)localStorage.removeItem(chave)}catch(_){}};
  return {renovar,liberar};
 }
-async function executarSincronizacaoCompletaV472(banco){
+async function executarSincronizacaoCompletaV472(banco,forcar=false){
+ const tipo=forcar?'consulta completa':'consulta inteligente';
+ const extra=document.getElementById('cobCompleta'+banco);
  if(syncCarteiraEstadoV472[banco])return;
  syncCarteiraEstadoV472[banco]=true;
  syncCarteiraCancelarV472[banco]=false;
@@ -8745,7 +8751,7 @@ async function executarSincronizacaoCompletaV472(banco){
  const textoBotao=btn?.textContent||'Atualizar todos';
  const inicio=Date.now();
  let trava=null,interrompido=false,erroFinal=null,plano=null;
- const acumulado={consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,pagos:0,descontados:0,parciais:0,recuperados_transporte:0,erros:[],lotesFalhos:0};
+ const acumulado={novos_pagos:0,consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,pagos:0,descontados:0,parciais:0,recuperados_transporte:0,erros:[],lotesFalhos:0};
  let cancelBtn=null,percorridos=0;
  const consultar=body=>bb?bbReq('sincronizar-status',{method:'POST',body}):bradescoReqProducao('sincronizar-status',body);
  const progresso=(total=0)=>{
@@ -8753,7 +8759,8 @@ async function executarSincronizacaoCompletaV472(banco){
  };
  try{
   trava=travaSyncBancoV472(banco);
-  if(btn){btn.disabled=true;btn.textContent='🔄 Consultando toda a carteira...';}
+  if(extra)extra.disabled=true;
+  if(btn){btn.disabled=true;btn.textContent='🔄 Consultando...';}
   if(info){
    cancelBtn=document.createElement('button');
    cancelBtn.type='button';cancelBtn.className='btn vermelho';
@@ -8762,7 +8769,7 @@ async function executarSincronizacaoCompletaV472(banco){
    cancelBtn.onclick=()=>{syncCarteiraCancelarV472[banco]=true;cancelBtn.disabled=true;cancelBtn.textContent='Interrompendo...'};
    info.insertAdjacentElement('afterend',cancelBtn);
   }
-  const r=await consultar({modo:'planejar'});
+  const r=await consultar({modo:'planejar',forcar});
   plano=r?.resumo;
   if(!Array.isArray(plano?.ids))throw new Error('O servidor não retornou um plano completo de títulos. Nenhuma sincronização em lote foi iniciada.');
   const ids=plano.ids, total=ids.length;
@@ -8783,7 +8790,7 @@ async function executarSincronizacaoCompletaV472(banco){
    }
    const t=j?.resumo||{};
    if(Number(t.consultados||0)>lote.length)throw new Error('Contagem de retorno bancário inconsistente. Sincronização interrompida.');
-   for(const key of ['consultados','concluidos','atualizados','sem_alteracao','pagos','descontados','parciais','recuperados_transporte'])
+   for(const key of ['novos_pagos','consultados','concluidos','atualizados','sem_alteracao','pagos','descontados','parciais','recuperados_transporte'])
     acumulado[key]+=Number(t[key]||0);
    if(Array.isArray(t.erros))acumulado.erros.push(...t.erros);
    percorridos+=lote.length;
@@ -8793,7 +8800,7 @@ async function executarSincronizacaoCompletaV472(banco){
   if(!interrompido && percorridos!==total){interrompido=true;erroFinal=new Error('Nem todos os títulos do plano foram percorridos.');}
   const hora=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   if(info){
-   info.textContent=(interrompido?'Consulta interrompida':'Última consulta completa')+' '+nome+' '+hora+
+   info.textContent=(interrompido?'Consulta interrompida':'Última '+tipo)+' '+nome+' '+hora+
     ': '+acumulado.concluidos+'/'+total+' confirmados • '+acumulado.atualizados+' alterados • '+acumulado.sem_alteracao+' sem mudanças • '+acumulado.erros.length+' falhas'+
     (plano.sem_identificador?' • '+plano.sem_identificador+' sem identificação bancária':'');
   }
@@ -8803,13 +8810,16 @@ async function executarSincronizacaoCompletaV472(banco){
    if(novo.error)throw novo.error;
    cobrancasBancarias=novo.data||[];renderHistoricoCobrancas();
   }
-  mostrarResultadoConsultaBancariaV469(banco,interrompido?'consulta parcial/interrompida':(acumulado.erros.length?'consulta completa com ressalvas':'consulta completa'),[
-   'Títulos da carteira com identificação bancária: '+total,
+  mostrarResultadoConsultaBancariaV469(banco,interrompido?'consulta parcial/interrompida':tipo+(acumulado.erros.length?' com ressalvas':''),[
+   'Títulos identificados: '+(plano.total_registros-plano.sem_identificador),
+   ...(!forcar?['Preservados sem nova consulta: '+(plano.preservados?.pagos||0)+' pagos há mais de 30 dias e '+(plano.preservados?.cancelados||0)+' cancelados']:[]),
+   'Novas confirmações de pagamento: '+acumulado.novos_pagos,
    'Títulos percorridos: '+percorridos+' / '+total,
    'Consultas confirmadas pelo banco: '+acumulado.concluidos,
    'Registros com alterações gravadas: '+acumulado.atualizados,
    'Confirmados sem alteração: '+acumulado.sem_alteracao,
-   'Falhas individuais: '+acumulado.erros.length,
+   'Falhas em títulos ativos ou a verificar: '+acumulado.erros.filter(e=>!['pago','cancelado'].includes(e.status_anterior)).length,
+   'Falhas em títulos já pagos ou cancelados: '+acumulado.erros.filter(e=>['pago','cancelado'].includes(e.status_anterior)).length,
    ...(acumulado.recuperados_transporte?['Falhas temporárias de conexão recuperadas: '+acumulado.recuperados_transporte]:[]),
    'Pagos: '+acumulado.pagos+' • Descontados: '+acumulado.descontados,
    ...(plano.sem_identificador?['Sem identificação para consultar a API: '+plano.sem_identificador]:[]),
@@ -8827,6 +8837,7 @@ async function executarSincronizacaoCompletaV472(banco){
  }finally{
   syncCarteiraEstadoV472[banco]=false;syncCarteiraCancelarV472[banco]=false;
   trava?.liberar();cancelBtn?.remove();
+  if(extra)extra.disabled=false;
   if(btn){btn.disabled=false;btn.textContent=textoBotao;}
  }
 }
@@ -8834,17 +8845,17 @@ async function executarSincronizacaoCompletaV472(banco){
 function bancoGlobalSyncV472(){return banco}
 
 
-async function sincronizarStatusBbV176(silencioso=false){
+async function sincronizarStatusBbV176(silencioso=false,forcar=false){
  if(bbStatusSyncEmAndamentoV176)return;
  bbStatusSyncEmAndamentoV176=true;
  try{
-  if(!silencioso)return await executarSincronizacaoCompletaV472('bb');
+  if(!silencioso)return await executarSincronizacaoCompletaV472('bb',forcar);
   // Consulta de manutenção leve (a abertura da página não dispara a varredura completa).
   try{
    const j=await bbReq('sincronizar-status',{method:'POST',body:{limite:12,rotativo:true,offset:bbAutoOffsetV472}});
    const r=j?.resumo||{};
    bbAutoOffsetV472+=12;
-   if(!Number(r.consultados||0))bbAutoOffsetV472=0;
+   if(!Number(r.percorridos_rotativo??r.consultados))bbAutoOffsetV472=0;
    bbStatusUltimaSyncV176=Date.now();
    if(Number(r.atualizados||0)>0){
     const q=await banco.from('cobrancas_bancarias').select('*').order('created_at',{ascending:false}).limit(1000);
@@ -8938,11 +8949,11 @@ async function limparPendenciasBradescoJaEmitidasV270(rows){
 }
 
 
-async function sincronizarStatusBradescoV277(silencioso=false){
+async function sincronizarStatusBradescoV277(silencioso=false,forcar=false){
  if(bradescoStatusSyncEmAndamentoV277)return;
  bradescoStatusSyncEmAndamentoV277=true;
  try{
-  if(!silencioso)return await executarSincronizacaoCompletaV472('bradesco');
+  if(!silencioso)return await executarSincronizacaoCompletaV472('bradesco',forcar);
   // Chamadas silenciosas legadas não iniciam varredura completa sem interação.
  }finally{bradescoStatusSyncEmAndamentoV277=false;}
 }
@@ -8974,7 +8985,7 @@ async function verificarStatusBradescoV277(id){
       'NF/parcela: '+referenciaParcelaCobrancaV470(reg),
       'Nosso Número: '+(reg.nosso_numero||'não informado'),
       'O último status salvo foi preservado. Esta tentativa não comprova mudança de situação.'
-    ],[{numero_nf:reg.numero_nf,nosso_numero:reg.nosso_numero,erro:e?.message||e}]);
+    ],[{numero_nf:reg.numero_nf,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero,erro:e?.message||e}]);
   }finally{btns.forEach(b=>b.disabled=false);}
 }
 
@@ -9246,6 +9257,11 @@ function bradescoCodigoBarras44DaLinha(linha){
 }
 // V536 — identificação visual e canhoto compartilhado, sem alteração bancária.
 function documentoBoletoBradescoV536(r){
+ if([r?.referencia,r?.seu_numero].some(v=>/^(BRADESCO-)?REL-/i.test(String(v||'').trim()))){
+  const oficial=String(r?.banco_resposta?.titulo?.snumero||'').trim();
+  if(/^[a-z0-9./_-]{1,30}$/i.test(oficial)&&!/^REL-/i.test(oficial))return oficial;
+  return referenciaParcelaCobrancaV470(r);
+ }
  const clean=v=>String(v??'').trim().replace(/^BRADESCO-/i,'');
  const ref=clean(r?.referencia),seu=clean(r?.seu_numero),nf=clean(r?.numero_nf||r?.numero_titulo);
  for(const v of [ref,seu,nf])if(/[-/]\d{1,3}$/.test(v))return v;

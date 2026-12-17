@@ -422,21 +422,7 @@ async function consultarTituloBradesco(amb,reg,contexto=null){
 }
 
 /* V472 — sincronização de carteira inteira por lote de IDs congelados. */
-async function planejarSyncCarteiraV472(banco){
- const ids=[];let ignorados=0,offset=0;
- for(;;){
-  const r=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.${banco}&select=id,nosso_numero,linha_digitavel,codigo_barras&order=created_at.asc,id.asc&limit=500&offset=${offset}`});
-  if(!Array.isArray(r))throw new Error('Supabase não retornou os títulos.');
-  for(const x of r){
-   const identificavel=banco==='bb'?!!String(x.nosso_numero||'').trim():!!(x.nosso_numero||x.linha_digitavel||x.codigo_barras);
-   if(identificavel)ids.push(String(x.id));else ignorados++;
-  }
-  offset+=r.length;
-  if(r.length<500)break;
-  if(offset>=20000)throw new Error('Carteira acima do limite seguro para um único plano. Nenhum título foi alterado.');
- }
- return {modo:'planejar',somente_leitura:true,ids,quantidade:ids.length,sem_identificador:ignorados,total_registros:ids.length+ignorados};
-}
+const planoBancarioV625=require('../lib/portal/plano-bancario-v625');
 function idsSincronizacaoV472(entrada){
  const ids=entrada?.ids;
  if(!Array.isArray(ids)||ids.length<1||ids.length>25||ids.some(id=>! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id))))throw new Error('Lote inválido: envie de 1 a 25 IDs de boletos.');
@@ -454,8 +440,8 @@ function alteracaoStatusV472(reg,upd,campos){
 
 async function sincronizarStatusBoletosBradesco(amb,entrada={}){
  const modo=String(entrada.modo||'');
- if(modo==='planejar')return planejarSyncCarteiraV472('bradesco');
- const select='id,numero_nf,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta';
+ if(modo==='planejar')return planoBancarioV625.planejar('bradesco',entrada,supabaseRest);
+ const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta';
  let candidatos=[],idsSolicitados=[];
  if(modo==='lote'){
   idsSolicitados=idsSincronizacaoV472(entrada);
@@ -472,7 +458,7 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
   const rows=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.bradesco&select=${select}&order=bradesco_ultima_consulta.asc.nullsfirst&limit=${limite}`});
   candidatos=Array.isArray(rows)?rows:[];
  }
- const resumo={consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,pagos:0,descontados:0,recuperados_transporte:0,erros:[]};
+ const resumo={consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,novos_pagos:0,pagos:0,descontados:0,recuperados_transporte:0,erros:[]};
  for(const id of idsSolicitados)if(!candidatos.some(c=>String(c.id)===id)){
   resumo.consultados++;
   resumo.erros.push({id,erro:'Registro não localizado na carteira Bradesco. O plano foi preservado.'});
@@ -502,8 +488,9 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
    if(mudou)await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:`?id=eq.${encodeURIComponent(reg.id)}`,body:{...upd,bradesco_ultima_consulta:agora,banco_resposta:q.data,atualizado_em:agora}});
    resumo.consultados++;resumo.concluidos++;if(q.retentativas_transporte>0)resumo.recuperados_transporte++;if(mudou)resumo.atualizados++;else resumo.sem_alteracao++;
    if(sit.pago)resumo.pagos++;
+    if(reg.status!=='pago'&&upd.status==='pago')resumo.novos_pagos++;
    if(sit.descontado)resumo.descontados++;
-  }catch(e){resumo.consultados++;resumo.erros.push({id:reg.id,numero_nf:reg.numero_nf||null,nosso_numero:reg.nosso_numero||null,erro:String(e.message||e).slice(0,300)});}
+  }catch(e){resumo.consultados++;resumo.erros.push({id:reg.id,numero_nf:reg.numero_nf||null,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero||null,erro:String(e.message||e).slice(0,300)});}
  };
  for(let i=0;i<candidatos.length;i+=4)await Promise.all(candidatos.slice(i,i+4).map(processar));
  return resumo;
