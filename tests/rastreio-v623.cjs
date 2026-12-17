@@ -36,3 +36,11 @@ assert.equal(bp('MERCADORIA NÃO ENTREGUE'),'ocorrencia');
  }
  console.log('Rastreios V623 OK');
 })().catch(e=>{console.error(e);process.exitCode=1});
+const pre=get('atualizar-rastreios-geral','statusPrepost');
+assert.equal(pre({statusAtual:3,descStatusAtual:'Postado'}),'POSTADO');
+const preferir=vm.runInNewContext(ui.slice(ui.indexOf('function preferirRastroCorreiosV624'),ui.indexOf('async function carregarRastreamentosEntregues(){'))+';preferirRastroCorreiosV624',{rastreioEhCorreios:()=>true});
+const registros=[{protocolo_rastreio:'AB123456789BR'},{protocolo_rastreio:'AB123456789BR',metodo_consulta:'Correios API Rastro'},{protocolo_rastreio:'SSW'},{protocolo_rastreio:'SSW'}];
+assert.equal(preferir(registros).length,3);
+assert.equal(preferir(registros)[0],registros[1]);
+const ciclo=get('atualizar-rastreios-geral','selecionarRastreiosParaCicloV475');
+assert.equal(ciclo(registros.map(x=>({...x,frete_transportadoras:{nome:'COREIOS PAC'}})),[]).length,3);

@@ -2656,6 +2656,7 @@ async function carregarRastreamentosLogistica(sentido){
         unicos.set(key,x);
       }else{
         const score=v=>
+          (correios&&v.metodo_consulta==='Correios API Rastro'?50:0)+
           (v.coleta_agendamento_id?20:0)+
           (v.numero_nfe?4:0)+(v.chave_nfe?4:0)+(v.numero_cte?3:0)+(v.protocolo_rastreio?5:0)+
           (/correios/i.test(String(v.frete_transportadoras?.nome||''))?1:0);
@@ -2823,6 +2824,19 @@ async function salvarIdentificadoresERastrearColeta(){
   }
 }
 
+function preferirRastroCorreiosV624(lista){
+  const mapa=new Map();
+  for(const r of lista){
+    const codigo=String(r.protocolo_rastreio||'').trim().toUpperCase();
+    if(!rastreioEhCorreios(r)||!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(codigo))continue;
+    const atual=mapa.get(codigo);
+    if(!atual||r.metodo_consulta==='Correios API Rastro'&&atual.metodo_consulta!=='Correios API Rastro')mapa.set(codigo,r);
+  }
+  return lista.filter(r=>{
+    const preferido=mapa.get(String(r.protocolo_rastreio||'').trim().toUpperCase());
+    return !preferido||preferido===r||!rastreioEhCorreios(r);
+  });
+}
 async function carregarRastreamentosEntregues(){
   await carregarTransportadorasRastreamentoIntegrado();
   const r=await banco.from("logistica_rastreamentos")
@@ -2837,6 +2851,7 @@ async function carregarRastreamentosEntregues(){
     const agIds=new Set((coletaAgendamentos||[]).map(a=>String(a.id)));
     rastreamentosEntregues=rastreamentosEntregues.filter(x=>(x.coleta_agendamento_id&&agIds.has(String(x.coleta_agendamento_id)))||registroPermitidoVendedora(null,x.parceiro_nome));
   }
+  rastreamentosEntregues=preferirRastroCorreiosV624(rastreamentosEntregues);
   await carregarClientesRastreioV415();
   if(typeof carregarVendedorasEmail==='function'&&(typeof emailVendedoras==='undefined'||!emailVendedoras.length))await carregarVendedorasEmail();
   await rastRecuperarVendedorasV589(rastreamentosEntregues).catch(e=>console.warn("V589 vínculo visual:",e.message));
