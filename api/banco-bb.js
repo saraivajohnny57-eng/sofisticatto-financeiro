@@ -551,7 +551,6 @@ async function sincronizarStatusBoletosBb(amb,entrada={}){
       resumo.erros.push({
         id:reg.id,numero_nf:reg.numero_nf||null,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero||null,
         categoria:rejeitado?'BB_REJEITOU_DETALHAMENTO_NOSSO_NUMERO':'ERRO_CONSULTA',
-        status_anterior:rejeitado?reg.status:null,
         ultima_consulta_confirmada:rejeitado?(reg.bb_ultima_consulta||null):null,
         erro:rejeitado
           ? 'BB HTTP 400, código 4678420.1: serviço recusou o Nosso Número nesta consulta. O número de 20 dígitos NÃO foi alterado. '+(reg.bb_ultima_consulta?'Último status bancário registrado em '+String(reg.bb_ultima_consulta).slice(0,10)+' permanece preservado.':'Não há consulta anterior registrada; situação pendente de conferência.')+' Consulte no canal oficial do BB se a rejeição persistir.'

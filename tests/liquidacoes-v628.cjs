@@ -181,3 +181,42 @@ test('V630: Corridas não consulta usuários sem perfil admin e não repete 403'
   assert.equal(painel.hidden,tipo!=='admin');
  }
 });
+test('V631: histórico confirmado pela lista mantém código sem duplicar pagamento',async()=>{
+ const src=fs.readFileSync(__dirname+'/../financeiro.js','utf8');
+ const pegar=nome=>{const i=src.search(new RegExp('(?:async )?function '+nome+'\\('));return src.slice(i,src.indexOf('\n}',i)+2)};
+ for(const match of [true,false]){
+  const hist={...reg,banco:'bradesco',status:'pago'},pedidos=[];
+  const ctx={cobrancasBancarias:[hist],syncCarteiraEstadoV472:{},syncCarteiraCancelarV472:{},travaSyncBancoV472:()=>null,
+   document:{getElementById:()=>null,querySelectorAll:()=>[]},mensagemBancariaSeguraV469:String,
+   mostrarResultadoConsultaBancariaV469:(b,t,l,e)=>pedidos.push({t,l,e}),
+   bradescoReqProducao:async (a,b)=>{
+    if(a==='consultar-status-titulo')throw Error('CBTT0929');
+    if(b.modo==='planejar')return {resumo:{ids:[reg.id],total_registros:1,sem_identificador:0}};
+    if(b.modo==='lote')return {resumo:{consultados:1,erros:[{id:reg.id,status_anterior:'pago',erro:'CBTT0929'}]}};
+    if(b.modo==='liquidacoes')return {resumo:{...janela,conciliados:[],idsConfirmados:match?[reg.id]:['outro'],conferidos:1,recebidos:1,divergencias:[]}};
+   }};
+  vm.runInNewContext(['solicitarLiquidacoesV628','linhasLiquidacoesV628','verificarStatusBradescoV277','executarSincronizacaoCompletaV472'].map(pegar).join('\n'),ctx);
+  await ctx.executarSincronizacaoCompletaV472('bradesco',true);
+  assert.equal(pedidos[0].e[0].erro,'CBTT0929');
+  assert.equal(!!pedidos[0].e[0].viaLista,match);
+  assert.ok(pedidos[0].l.includes('Consultas confirmadas pelo banco: '+Number(match)));
+  assert.ok(pedidos[0].l.includes('Novas confirmações de pagamento: 0'));
+  if(match){await ctx.verificarStatusBradescoV277(reg.id);assert.equal(pedidos[1].e[0].viaLista,true)}
+ }
+});
+test('V631: não registrar pagamento sem data ou abaixo do nominal',()=>{
+ const src=fs.readFileSync(__dirname+'/../api/banco-bradesco.js','utf8'),ctx={};
+ vm.runInNewContext(src.slice(src.indexOf('function protegerHistoricoV628'),src.indexOf('function filtroStatusV628')),ctx);
+ assert.throws(()=>ctx.protegerHistoricoV628(reg,{pago:true,codStatus:61,valorPago:0}),/data de pagamento.*zerado/);
+ assert.throws(()=>ctx.protegerHistoricoV628(reg,{pago:true,codStatus:61,dataPagamento:'2026-12-05',valorPago:2368.82}),/2368,82.*parcial/);
+});
+test('V631: distinguir cancelados e preservar só abatimentos comprovados e antigos',async()=>{
+ const {planejar}=require('../lib/portal/plano-bancario-v625');
+ const p=await planejar('bb',{},async()=>[{status:'aberto'},{status:'cancelado'},{status:'pago'}],agora);
+ assert.deepEqual(p.sem_id_por_status,{verificar:1,cancelados:1,pagos:1});
+ const x={...reg,status:'pago',valor:'922.32',bradesco_valor_pago:865.35,bradesco_ultima_consulta:'2026-11-17',bradesco_status_detalhe:'PAGO',pagamento_original:'9112026',cod:'61',nominal:'92232',liquidado:'865.35',abat:'5697'};
+ assert.equal(preservar('bradesco',x,agora),'pagos');
+ for(const diff of [{abat:'5696'},{cod:'13'},{liquidado:null},{pagamento_original:null},{status:'aberto'}])
+  assert.equal(preservar('bradesco',{...x,...diff},agora),'');
+ assert.deepEqual((await planejar('bradesco',{forcar:true},async()=>[x],agora)).ids,[x.id]);
+});

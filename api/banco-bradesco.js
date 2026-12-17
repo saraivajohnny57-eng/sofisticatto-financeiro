@@ -443,7 +443,20 @@ function protegerHistoricoV628(reg,sit){
   throw Error('Retorno divergente. Pagamento anterior preservado para conferência.');
  if(reg.status==='cancelado'&&sit.statusNovo!=='cancelado')throw Error('Retorno divergente. Cancelamento preservado para conferência.');
  if(reg.status!=='pago'&&sit.pago&&(![13,61,62].includes(sit.codStatus)||!sit.dataPagamento||!(sit.valorPago>0)||sit.valorPago<Number(reg.valor)))
-  throw Error('Pagamento parcial ou sem comprovação completa. Confira a lista de liquidações.');
+ {
+  const motivos=[];
+  if(![13,61,62].includes(sit.codStatus))motivos.push('situação bancária sem confirmação de liquidação');
+  if(!sit.dataPagamento)motivos.push('data de pagamento ausente ou inválida');
+  if(!(sit.valorPago>0))motivos.push('valor pago ausente ou zerado');
+  else if(sit.valorPago<Number(reg.valor)){
+   const reais=v=>'R$ '+Number(v).toFixed(2).replace('.',',');
+   motivos.push('valor informado '+reais(sit.valorPago)+' de '+reais(reg.valor));
+   const abat=String(sit.titulo?.valAbat??'');
+   if(/^\d+$/.test(abat)&&Number(abat)>0)motivos.push('abatimento informado '+reais(Number(abat)/100));
+   motivos.push('verifique abatimento, desconto ou pagamento parcial');
+  }
+  throw Error('Pagamento não confirmado. '+motivos.join(' • ')+'. Histórico preservado.');
+ }
 }
 function filtroStatusV628(reg){
  return '?id=eq.'+encodeURIComponent(reg.id)+'&banco=eq.bradesco&status=eq.'+encodeURIComponent(reg.status)+
