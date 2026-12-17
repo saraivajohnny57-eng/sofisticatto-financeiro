@@ -8573,7 +8573,8 @@ async function emitirCobrancaBancaria(){
  if(conf.parcelas.length>1&&/-\d{1,3}$/.test(numeroNf))return alert('Informe a NF sem o sufixo da parcela. O sistema acrescentará -01, -02... automaticamente.');
  if(numeroNf.length>(d.banco==='bradesco'?(conf.parcelas.length>1?7:10):(conf.parcelas.length>1?12:15)))
   return alert('O Nº da NF é longo para esta condição e carteira. Reduza a referência antes da emissão para evitar truncamento de identificadores.');
- const resumo=conf.parcelas.map(p=>p.numero+'/'+p.total+' • '+p.vencimento+' • '+cobMoeda(p.valor)).join('\n');
+ const resumo=conf.parcelas.map(p=>p.numero+'/'+p.total+' • '+p.vencimento+' • '+cobMoeda(p.valor)
+  +(d.banco==='bradesco'?' • Seu Nº Bradesco: '+seuNumeroBradescoOperacional(numeroNf,p.numero,p.total):'')).join('\n');
  if(!confirm('EMISSÃO BANCÁRIA REAL\n\nBanco: '+(d.banco==='bb'?'Banco do Brasil':'Bradesco')+'\nCliente: '+d.cliente_nome+'\nNF: '+numeroNf+'\nCondição: '+conf.condicao+'\nTotal: '+cobMoeda(d.valor)+'\n\n'+resumo+'\n\nConfirma emissão sequencial das '+conf.parcelas.length+' parcela(s)?'))return;
  cobrancaManualEmissaoEmAndamentoV471=true;
  if(btn){btn.disabled=true;btn.textContent='Conferindo e emitindo parcelas...';}
@@ -11545,7 +11546,7 @@ function renderFilaCobrancaMassa(){
     const cond=g.parcelas.length?`${escaparHtmlEmail(g.condicao||"Personalizado")} • ${g.parcelas.length} boleto(s)`:'—';
     const acao=g.rel.banco&&bancoSuportaCobrancaIntegrada(g.rel.banco)
       ?`<button class="btn azul" onclick="abrirEmissaoBoletoRelatorio('${g.rel.id}')">${g.parcelas.length?'Editar parcelas':'Definir parcelas'}</button>`:'—';
-    return `<tr><td>${g.pronto?`<input type="checkbox" class="cob-massa-check" data-id="${g.rel.id}" onchange="atualizarResumoCobrancaMassa()">`:''}</td><td><b>${escaparHtmlEmail(g.rel.nome||'')}</b></td><td>${escaparHtmlEmail(g.rel.banco||'—')}</td><td>${cobMoeda(g.valorTotal)}</td><td>${cond}</td><td>${situacao}</td><td>${acao}</td></tr>`;
+    return `<tr><td>${g.pronto?`<input type="checkbox" class="cob-massa-check" data-id="${g.rel.id}" onchange="atualizarResumoCobrancaMassa()">`:''}</td><td><b>${escaparHtmlEmail(g.rel.nome||'')}</b></td><td>${escaparHtmlEmail(g.rel.banco||'—')}${codigoBancoCobranca(g.rel.banco)==='bradesco'&&g.pronto?`<br><small>Seu Nº Bradesco: ${g.parcelas.map(p=>seuNumeroBradescoOperacional(p.numero_nf,p.parcela_numero,p.parcela_total)).join(' · ')}</small>`:''}</td><td>${cobMoeda(g.valorTotal)}</td><td>${cond}</td><td>${situacao}</td><td>${acao}</td></tr>`;
   }).join(''):'<tr><td colspan="7">Nenhum lançamento em andamento no relatório.</td></tr>';
   atualizarResumoCobrancaMassa();
 }

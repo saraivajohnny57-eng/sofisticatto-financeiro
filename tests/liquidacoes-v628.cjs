@@ -96,3 +96,40 @@ test('lista exige sessão, origem do portal e operação limitada ao Bradesco',(
   assert(!ok({body:{...valid.body,valor:1}}));
  }
 });
+test('V629: referências geradas na emissão e histórico com pontuação',async()=>{
+ const js=fs.readFileSync('financeiro.js','utf8');
+ const gerar=vm.runInNewContext('('+js.match(/function seuNumeroBradescoOperacional\([^]*?\n\}/)[0]+')');
+ for(const [nf,total] of [['605,84',4],['AB/123',1],['x-ab',2],['55985',3]]){
+  for(let n=1;n<=total;n++){
+   const x={...reg,numero_nf:nf,parcela_numero:n,parcela_total:total};
+   const t={...item,seuNumero:gerar(nf,n,total)};
+   assert.deepEqual(conferir(x,t,janela),{data:'2026-12-05',valor:2368.83});
+   assert.equal(conferir({...x,status:'pago'},t,janela),null);
+   assert.equal(x.numero_nf,nf);
+  }
+ }
+ const x={...reg,numero_nf:'605,84',parcela_total:4,status:'pago'};
+ const t={...item,seuNumero:'60584-03'};
+ for(const diff of [{seuNumero:'60584-04'},{seuNumero:'6058403'},{seuNumero:'60584'},{nossoNumero:1},{valorTitulo:1},{valorPagamento:1},{dataVencimento:3122026}])
+  assert.equal(typeof conferir(x,{...t,...diff},janela),'string');
+ for(const nf of ['60584-02','60584-3','605840009','...',null])
+  assert.equal(typeof conferir({...x,numero_nf:nf},t,janela),'string');
+ assert.equal(conferir({...x,numero_nf:'ABC-5'},{...t,seuNumero:'ABC-5-03'},janela),null);
+ const result=await conciliar({banco,agora,post:async()=>pagina([t]),rest:async(_,o)=>{assert.ok(!o.method);return [x]}});
+ assert.equal(result.conferidos,1);
+ assert.equal(result.divergencias.length,0);
+ assert.equal(result.conciliados.length,0);
+});
+test('V629: sufixo numérico ambíguo e base truncada exigem revisão',()=>{
+ for(const [numero_nf,seuNumero] of [['X-5','X5-03'],['12345678','1234567-03']])
+  assert.equal(typeof conferir({...reg,numero_nf},{...item,seuNumero},janela),'string');
+});
+test('V629: confirmação individual mostra o documento só para Bradesco',()=>{
+ const js=fs.readFileSync('financeiro.js','utf8');
+ const fn=js.match(/function seuNumeroBradescoOperacional\([^]*?\n\}/)[0];
+ const resumo=js.slice(js.indexOf('const resumo=conf.parcelas.map(p=>p.numero'),js.indexOf("if(!confirm('EMISSÃO BANCÁRIA REAL"));
+ for(const banco of ['bb','bradesco']){
+  const out=vm.runInNewContext(fn+'\n'+resumo+'\nresumo',{d:{banco},numeroNf:'605,84',conf:{parcelas:[{numero:3,total:4}]},cobMoeda:String});
+  assert.equal(out.includes('Seu Nº Bradesco: 60584-03'),banco==='bradesco');
+ }
+});
