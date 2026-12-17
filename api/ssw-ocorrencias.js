@@ -81,9 +81,9 @@ module.exports=async function(req,res){
         const refAntiga=Date.parse(antigo.ultima_ocorrencia_em||'');
         const refNova=Date.parse(patch.ultima_ocorrencia_em);
         // Eventos antigos ou de remessas efetivamente encerradas não retrocedem o estado.
-        if(!((antigo.status==='entregue'&&antigo.finalizado_em)||
+        if(!(['entregue','recebido','cancelado'].includes(antigo.status)||
           (Number.isFinite(refAntiga)&&refNova<refAntiga))){
-        await supabaseRest('logistica_rastreamentos',{method:'PATCH',query:`?id=eq.${encodeURIComponent(rast[0].id)}`,body:{...patch,finalizado_em:status==='entregue'?patch.ultima_ocorrencia_em:null}});
+        await supabaseRest('logistica_rastreamentos',{method:'PATCH',query:`?id=eq.${encodeURIComponent(rast[0].id)}&status=not.in.(entregue,recebido,cancelado)`,body:{...patch,finalizado_em:status==='entregue'?patch.ultima_ocorrencia_em:null}});
         }
       }else if(!rast?.[0]?.id && status && (numeroNfe||chaveNfe)){
         const novo={sentido:'saida',parceiro_nome:nomeTransportadora,transportadora_id:transportadoraId,numero_nfe:numeroNfe||null,chave_nfe:chaveNfe||null,numero_cte:numeroCte||null,protocolo_rastreio:protocolo||null,volumes:null,status,observacao:complemento||descricao,finalizado_em:status==='entregue'?agora:null,atualizado_em:agora,atualizado_por:'ssw_webservice_ocorrencias'};

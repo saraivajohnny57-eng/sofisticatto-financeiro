@@ -3013,9 +3013,9 @@ function normalizarStatusOcorrenciaSSWCliente(desc,codigo){
   const d=String(codigo||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const all=(t+" "+d);
   // Evita interpretar "previsão de entrega" ou "saiu para entrega" como entregue.
-  if(/nao entregue|entrega nao realizada|tentativa de entrega|insucesso|recusa|devolu/.test(all))return "ocorrencia";
-  if(/saiu.*entrega|saida.*entrega|em rota|rota de entrega/.test(all))return "saiu_entrega";
-  if(/\bentregue\b|\bentregues\b|entrega realizada|mercadoria entregue|baixa realizada|recebido pelo destinatario/.test(all)&&!/previsao.*entrega/.test(all))return "entregue";
+  if(/nao entregue|entrega nao realizada|entrega nao finalizada|tentativa de entrega|insucesso|recusa|devolu/.test(all))return "ocorrencia";
+  if(/saiu.*entrega|saida (?:para |p )?entrega|em rota|rota de entrega/.test(all))return "saiu_entrega";
+  if(/\bentregue\b|\bentregues\b|entrega realizada|entrega finalizada|entrega efetuada|entrega concluida|mercadoria entregue|baixa realizada|recebido pelo destinatario/.test(all)&&!/previsao.*entrega/.test(all))return "entregue";
   // SAÍDA DE UNIDADE é transferência, não permanência em filial.
   if(/saida de unidade|saida da unidade|transferencia|em transito|em viagem|carregada no veiculo|coleta realizada/.test(all))return "em_transito";
   if(/chegada.*unidade|entrada.*unidade|na filial|centro de distribuicao/.test(all))return "na_filial";
@@ -3247,7 +3247,11 @@ async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarre
      update.ultima_ocorrencia_em=new Date(nov).toISOString();
      update.status_api=descricao||rastro.status_api;
      const t=normalizarTransportadoraV436(descricao);
-     if(rastro.sentido==='entrada'&&eventoRedespachoV523(ultimo)){
+     if(rastro.sentido==='saida'){
+       const st=normalizarStatusOcorrenciaSSWCliente(ultimo.ocorrencia,ultimo.descricao);
+       if(st!=='aguardando_coleta')update.status=st;
+       if(st==='entregue')update.finalizado_em=update.ultima_ocorrencia_em;
+     }else if(rastro.sentido==='entrada'&&eventoRedespachoV523(ultimo)){
        update.status='em_transito';
      }else if(rastro.sentido==='entrada'&&estadoRedespachoV523({...rastro,consulta_api:update.consulta_api,ultima_ocorrencia:descricao,ultima_ocorrencia_em:new Date(nov).toISOString()})&&!entregaFinalRedespachoV523(ultimo)){
        update.status=normalizarStatusOcorrenciaSSWCliente(ultimo.ocorrencia,ultimo.descricao);
@@ -3261,7 +3265,7 @@ async function atualizarRastreioDanfeV440(rastro,botao,{silencioso=false,recarre
      else if(/RECEBIDO NA FILIAL|CHEGADA A FILIAL|MERCADORIA NA FILIAL/.test(t))update.status='na_filial';
    }
   }
-  const gravar=await banco.from('logistica_rastreamentos').update(update).eq('id',rastro.id).select('id').maybeSingle();
+  const gravar=await banco.from('logistica_rastreamentos').update(update).eq('id',rastro.id).eq('status',rastro.status).select('id').maybeSingle();
   if(gravar.error||!gravar.data)throw new Error(gravar.error?.message||'Não foi possível confirmar a gravação.');
   if(recarregar){await carregarRastreamentosLogistica(rastro.sentido||'saida');
   if(typeof carregarRastreamentosEntregues==='function')await carregarRastreamentosEntregues();}
@@ -3618,7 +3622,7 @@ async function localizarRastreamentoExistente({id=null,sentido="saida",transport
       .eq("coleta_agendamento_id",coletaAgendamentoId)
       .limit(1)
       .maybeSingle();
-    if(!r.error&&r.data)return r.data;
+    if(!r.error&&r.data&&String(r.data.id)!==String(id))return r.data;
   }
 
   const tentativas=[
@@ -3626,7 +3630,7 @@ async function localizarRastreamentoExistente({id=null,sentido="saida",transport
     ["numero_cte",String(numeroCte||"").trim()],
     ["numero_nfe",String(numeroNfe||"").trim()],
     ["protocolo_rastreio",String(protocolo||"").trim()]
-  ].filter(x=>x[1]);
+  ].filter(([campo,v])=>v && !(campo==="protocolo_rastreio" && /^ssw$/i.test(v)));
 
   for(const [campo,valor] of tentativas){
     let q=banco.from("logistica_rastreamentos")
@@ -3639,7 +3643,12 @@ async function localizarRastreamentoExistente({id=null,sentido="saida",transport
       .order("created_at",{ascending:false})
       .limit(1)
       .maybeSingle();
-    if(!r.error&&r.data)return r.data;
+    if(!r.error&&r.data){
+      const outro=r.data;
+      if(coletaAgendamentoId&&outro.coleta_agendamento_id&&String(coletaAgendamentoId)!==String(outro.coleta_agendamento_id))continue;
+      if(tentativas.some(([k,v])=>outro[k]&&String(outro[k]).trim().toUpperCase()!=='SSW'&&String(outro[k]).trim()!==v))continue;
+      return outro;
+    }
   }
   return null;
 }
@@ -3652,7 +3661,7 @@ async function criarOuVincularRastreioDaColeta(agendamentoId,payload,origemExter
   );
   const protocoloInformado=payload.protocolo_rastreio||payload?.dados?.protocolo_rastreio||null;
   const protocoloCotacao=payload.protocolo_cotacao||null;
-  const protocolo=protocoloInformado||protocoloCotacao||null;
+  const protocolo=[protocoloInformado,protocoloCotacao].find(p=>p&&!/^ssw$/i.test(String(p).trim()))||null;
   const numeroNfe=payload.numero_nf||payload.numero_nfe||
     payload?.dados?.numero_nf||payload?.dados?.numero_nfe||null;
   const numeroCte=payload.numero_cte||payload?.dados?.numero_cte||null;
@@ -3675,6 +3684,7 @@ async function criarOuVincularRastreioDaColeta(agendamentoId,payload,origemExter
     coletaAgendamentoId:agendamentoId
   });
 
+  if(existente&&['entregue','recebido','cancelado'].includes(existente.status))return;
   let clienteColeta=null;
   if(payload.cliente_id){const q=await banco.from("email_clientes").select("id,vendedora_id").eq("id",payload.cliente_id).maybeSingle();if(!q.error)clienteColeta=q.data;}
   const vinculoV589=clienteColeta&&(!existente?.cliente_id||String(existente.cliente_id)===String(clienteColeta.id))?{...(!existente?.cliente_id?{cliente_id:clienteColeta.id}:{}),...(!existente?.vendedora_id&&clienteColeta.vendedora_id?{vendedora_id:clienteColeta.vendedora_id}:{})}:{};
@@ -3693,8 +3703,8 @@ async function criarOuVincularRastreioDaColeta(agendamentoId,payload,origemExter
       ?String(payload.coletado_em||payload.data_programada||new Date().toISOString()).slice(0,10)
       :(payload.data_programada?String(payload.data_programada).slice(0,10):existente?.data_postagem||null),
     volumes:payload.volumes||existente?.volumes||null,
-    status:coletada
-      ?(["entregue","recebido"].includes(existente?.status)?existente.status:"em_transito")
+    status:coletada&&(!existente||existente.status==="aguardando_coleta")
+      ?"em_transito"
       :(existente?.status||"aguardando_coleta"),
     observacao:`Origem da coleta: ${origemExterna||payload.origem||"sistema"}`,
     coleta_agendamento_id:agendamentoId,
@@ -3704,7 +3714,7 @@ async function criarOuVincularRastreioDaColeta(agendamentoId,payload,origemExter
   };
 
   const resultado=existente?.id
-    ?await banco.from("logistica_rastreamentos").update(rastreioPayload).eq("id",existente.id)
+    ?await banco.from("logistica_rastreamentos").update(rastreioPayload).eq("id",existente.id).eq("status",existente.status)
     :await banco.from("logistica_rastreamentos").insert([rastreioPayload]);
 
   if(resultado.error){
@@ -3993,6 +4003,7 @@ function statusVisualRastreamento(x){
   if(estadoRedespachoV523(x))return 'redespacho';
   if(!rastreioEhCorreios(x))return x?.status||'';
   if(correiosCanceladoV466(x))return 'cancelado';
+  if(['entregue','recebido','ocorrencia','saiu_entrega','na_filial','em_transito'].includes(x.status)&&x.metodo_consulta==='Correios API Rastro')return x.status;
   const t=textoStatusCorreiosRastreamento(x);
   if(/objeto entregue|entrega realizada|recebido pelo destinatario/.test(t))return'entregue';
   if(/saiu.*para.*entrega|carteiro saiu|em rota de entrega/.test(t))return'saiu_entrega';
@@ -4687,7 +4698,7 @@ function indiceEtapaBraspressReal(eventos,statusAtual){
     if(/coleta realizada|mercadoria coletada|coletad[ao]|recebid.*braspress|recebid.*transport/.test(t))idx=Math.max(idx,1);
     if(/transferencia|transferido|saida de unidade|encaminhad.*unidade|viagem entre unidades/.test(t))idx=Math.max(idx,2);
     if(/chegada.*unidade|chegada.*destino|entrada.*unidade|unidade de destino|filial de destino|terminal de destino/.test(t))idx=Math.max(idx,3);
-    if(/saiu.*entrega|rota.*entrega|em entrega|veiculo.*entrega/.test(t))idx=Math.max(idx,4);
+    if(/saiu.*entrega|saida para entrega|rota.*entrega|em entrega|veiculo.*entrega/.test(t))idx=Math.max(idx,4);
     if(/entregue|entrega realizada|mercadoria entregue|recebido pelo destinatario/.test(t))idx=Math.max(idx,5);
   }
   if(!eventos.length && textoNormalizadoTimeline(statusAtual)==="entregue")idx=5;
@@ -5478,8 +5489,7 @@ async function cadastrarLocalizadasXmlV436(){
   if((mesmoNumero.data||[]).some(x=>nomeNorm(x.parceiro_nome)===nomeNorm(n.nome))){ignoradas++;continue;}
   const ultimo=n.ocorrencias[n.ocorrencias.length-1]||{};
   const descricao=[ultimo.titulo,ultimo.descricao].filter(Boolean).join(' — ');
-  const txt=normalizarTransportadoraV436(descricao);
-  const status=/\bENTREGUE\b|ENTREGA REALIZADA|RECEBIDO PELO DESTINATARIO/.test(txt)?'entregue':/SAIU.*ENTREGA|ROTA DE ENTREGA/.test(txt)?'saiu_entrega':/OCORRENCIA|DEVOLUCAO|EXTRAVIO/.test(txt)?'ocorrencia':'em_transito';
+  const status=normalizarStatusOcorrenciaSSWCliente(ultimo.titulo,ultimo.descricao);
   const payload={sentido:'saida',parceiro_nome:n.nome,transportadora_id:n.transportadoraIdConfirmada,numero_nfe:n.nf,chave_nfe:n.chave,status,status_api:descricao||null,ultima_ocorrencia:descricao||null,ultima_ocorrencia_em:ultimo.data||null,consulta_api:{tracking:n.ocorrencias.map(e=>({ocorrencia:e.titulo,descricao:e.descricao,data_hora:e.data,cidade:e.local}))},metodo_consulta:'SSW Tracking DANFE',origem:'importacao_xml_ssw_v439',observacao:n.confirmacaoManualV437?'Ocorrências localizadas no SSW; transportadora escolhida manualmente pelo usuário, não identificada pela API.':'Localizada no SSW por chave NF-e; transportadora identificada no retorno. Dados sujeitos a novas consultas.',atualizado_em:new Date().toISOString()};
   const r=await banco.from('logistica_rastreamentos').insert([payload]).select('id').single();
   if(r.error){erros.push(`NF ${n.nf}: ${r.error.message}`);continue;}
@@ -5739,7 +5749,7 @@ function indiceCorreiosV594(eventos,status){
   const t=textoNormalizadoTimeline((e.titulo||'')+' '+(e.descricao||''));
   if(/etiqueta emitida|aguardando postagem|pre[- ]?postag|prepostad|pre[- ]?atendid/.test(t))continue;
   if(/nao entregue|entrega nao realizada|tentativa de entrega|devolu|cancelad/.test(t))continue;
-  if(/objeto entregue|entregue ao destinatario|entrega realizada|recebido pelo destinatario/.test(t)){idx=5;continue;}
+  if(/objeto entregue|entregue ao destinatario|entrega realizada|recebido pelo destinatario/.test(t)){if(status==='entregue'||status==='recebido')idx=5;continue;}
   if(/saiu.*para.*entrega|saida.*para.*entrega|em rota de entrega/.test(t)){idx=Math.max(idx,4);continue;}
   if(/objeto em transferencia|em transferencia|encaminhad|objeto em transito/.test(t)){idx=Math.max(idx,2);continue;}
   if(/unidade de destino|unidade de distribuicao.*destino|chegou.*destino/.test(t)){idx=Math.max(idx,3);continue;}
