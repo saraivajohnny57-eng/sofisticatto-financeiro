@@ -8812,6 +8812,43 @@ function travaSyncBancoV472(banco){
  const liberar=()=>{try{if(JSON.parse(localStorage.getItem(chave)||'null')?.token===token)localStorage.removeItem(chave)}catch(_){}};
  return {renovar,liberar};
 }
+async function solicitarLiquidacoesV628(id){
+ const {resumo:r}=await bradescoReqProducao('sincronizar-status',{modo:'liquidacoes',...(id?{id}:{})});
+ if(!Array.isArray(r?.conciliados)||!Array.isArray(r?.divergencias))throw Error('O serviço não confirmou a consulta de liquidações.');
+ return r;
+}
+function linhasLiquidacoesV628(r){
+ const data=s=>String(s).split('-').reverse().join('/');
+ return ['Liquidações Bradesco de '+data(r.de)+' a '+data(r.ate)+' • até ontem',
+  r.recebidos+' registros retornados • '+r.conferidos+' pagamentos já registrados • '+r.conciliados.length+' novos • '+r.divergencias.length+' para revisar',
+  ...r.conciliados.map(x=>'NF '+referenciaParcelaCobrancaV470(x)+' • Pago em '+data(x.data)+' • '+cobMoeda(x.valor))];
+}
+async function conciliarPagosV628(id){
+ if(syncCarteiraEstadoV472.bradesco)return;
+ syncCarteiraEstadoV472.bradesco=true;
+ const btn=document.getElementById('conciliarBradesco628');
+ let trava;
+ try{
+  trava=travaSyncBancoV472('bradesco');
+  if(btn){btn.disabled=true;btn.textContent='Conferindo pagamentos…'}
+  const r=await solicitarLiquidacoesV628(id);
+  const linhas=linhasLiquidacoesV628(r);
+  if(r.conciliados.length){
+   try{
+    const q=await banco.from('cobrancas_bancarias').select('*').order('created_at',{ascending:false}).limit(2000);
+    if(q.error)throw q.error;
+    cobrancasBancarias=q.data||[];renderHistoricoCobrancas();
+   }catch{linhas.push('Pagamento gravado. Recarregue o Histórico para atualizar a tela.')}
+  }
+  mostrarResultadoConsultaBancariaV469('bradesco',r.divergencias.length?'conciliação com ressalvas':'conciliação de pagamentos',linhas,r.divergencias);
+ }catch(e){
+  mostrarResultadoConsultaBancariaV469('bradesco','conciliação não confirmada',['Recarregue o Histórico antes de repetir. Nenhuma cobrança foi enviada ao banco.'],[{erro:e.message}]);
+ }finally{
+  trava?.liberar();syncCarteiraEstadoV472.bradesco=false;
+  if(btn){btn.disabled=false;btn.textContent='Conciliar pagos Bradesco'}
+ }
+}
+
 async function executarSincronizacaoCompletaV472(banco,forcar=false){
  const tipo=forcar?'consulta completa':'consulta inteligente';
  const extra=document.getElementById('cobCompleta'+banco);
@@ -8833,6 +8870,7 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false){
  try{
   trava=travaSyncBancoV472(banco);
   if(extra)extra.disabled=true;
+  if(!bb&&document.getElementById('conciliarBradesco628'))document.getElementById('conciliarBradesco628').disabled=true;
   if(btn){btn.disabled=true;btn.textContent='🔄 Consultando...';}
   if(info){
    cancelBtn=document.createElement('button');
@@ -8871,11 +8909,32 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false){
    if(acumulado.erros.length>=10 && acumulado.concluidos===0){interrompido=true;erroFinal=new Error('O banco rejeitou as primeiras consultas. Processo interrompido para evitar repetição de erros.');break;}
   }
   if(!interrompido && percorridos!==total){interrompido=true;erroFinal=new Error('Nem todos os títulos do plano foram percorridos.');}
+  const linhasLista=[],revisaoLista=[];
+  if(!bb&&!interrompido&&!syncCarteiraCancelarV472[banco]&&(acumulado.descontados||acumulado.erros.some(e=>['aberto','vencido'].includes(e.status_anterior)))){
+   if(info)info.textContent='Conferindo pagamentos na lista de liquidações do Bradesco…';
+   trava?.renovar();
+   try{
+    const r=await solicitarLiquidacoesV628();
+    const idsPagos=new Set(r.conciliados.map(x=>x.id));
+    const anteriores=acumulado.erros.length;
+    acumulado.erros=acumulado.erros.filter(e=>!idsPagos.has(e.id));
+    const recuperados=anteriores-acumulado.erros.length;
+    acumulado.concluidos+=recuperados;
+    acumulado.atualizados+=r.conciliados.length;
+    acumulado.novos_pagos+=r.conciliados.length;
+    acumulado.pagos+=r.conciliados.length;
+    linhasLista.push(...linhasLiquidacoesV628(r));
+    revisaoLista.push(...r.divergencias);
+   }catch(e){
+    linhasLista.push('A consulta complementar de liquidações não foi confirmada.');
+    revisaoLista.push({erro:mensagemBancariaSeguraV469(e.message)});
+   }
+  }
   const hora=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   if(info){
    info.textContent=(interrompido?'Consulta interrompida':'Última '+tipo)+' '+nome+' '+hora+
     ': '+acumulado.concluidos+'/'+total+' confirmados • '+acumulado.atualizados+' alterados • '+acumulado.sem_alteracao+' sem mudanças • '+acumulado.erros.length+' falhas'+
-    (plano.sem_identificador?' • '+plano.sem_identificador+' sem identificação bancária':'');
+    (plano.sem_identificador?' • '+plano.sem_identificador+' sem identificação bancária':'')+(revisaoLista.length?' • '+revisaoLista.length+' ressalva(s) da lista':'');
   }
   if(bb)bbStatusUltimaSyncV176=Date.now();
   if(acumulado.atualizados>0){
@@ -8883,9 +8942,11 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false){
    if(novo.error)throw novo.error;
    cobrancasBancarias=novo.data||[];renderHistoricoCobrancas();
   }
-  mostrarResultadoConsultaBancariaV469(banco,interrompido?'consulta parcial/interrompida':tipo+(acumulado.erros.length?' com ressalvas':''),[
+  mostrarResultadoConsultaBancariaV469(banco,interrompido?'consulta parcial/interrompida':tipo+(acumulado.erros.length||revisaoLista.length?' com ressalvas':''),[
+   ...linhasLista,
    'Títulos identificados: '+(plano.total_registros-plano.sem_identificador),
    ...(!forcar?['Preservados sem nova consulta: '+(plano.preservados?.pagos||0)+' pagos há mais de 30 dias e '+(plano.preservados?.cancelados||0)+' cancelados']:[]),
+   ...(plano.preservados?.conciliados?['Já conciliados pela lista: '+plano.preservados.conciliados]:[]),
    'Novas confirmações de pagamento: '+acumulado.novos_pagos,
    'Títulos percorridos: '+percorridos+' / '+total,
    'Consultas confirmadas pelo banco: '+acumulado.concluidos,
@@ -8898,7 +8959,7 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false){
    ...(plano.sem_identificador?['Sem identificação para consultar a API: '+plano.sem_identificador]:[]),
    ...(interrompido?['Atenção: a carteira NÃO foi integralmente verificada nesta execução.']:[]),
    'Tempo decorrido: '+((Date.now()-inicio)/1000).toFixed(1)+' segundos'
-  ],acumulado.erros);
+  ],[...acumulado.erros,...revisaoLista]);
  }catch(e){
   erroFinal=e;interrompido=true;
   if(info)info.textContent='Falha na sincronização completa '+nome+': '+mensagemBancariaSeguraV469(e?.message||e);
@@ -8911,6 +8972,7 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false){
   syncCarteiraEstadoV472[banco]=false;syncCarteiraCancelarV472[banco]=false;
   trava?.liberar();cancelBtn?.remove();
   if(extra)extra.disabled=false;
+  if(!bb&&document.getElementById('conciliarBradesco628'))document.getElementById('conciliarBradesco628').disabled=false;
   if(btn){btn.disabled=false;btn.textContent=textoBotao;}
  }
 }
@@ -9038,7 +9100,20 @@ async function verificarStatusBradescoV277(id){
   const btns=document.querySelectorAll('[data-verifica-bradesco="'+String(id).replace(/"/g,'')+'"]');
   btns.forEach(b=>b.disabled=true);
   try{
-    const j=await bradescoReqProducao('consultar-status-titulo',{id:String(id)}),c=j?.consulta||{};
+    let c={},falha=null,nota='';
+    try{c=(await bradescoReqProducao('consultar-status-titulo',{id:String(id)}))?.consulta||{}}
+    catch(e){falha=e}
+    if(['aberto','vencido'].includes(reg.status)&&(falha||c.descontado&&['aberto','vencido'].includes(c.status_local))){
+     try{
+      const r=await solicitarLiquidacoesV628(String(id)),ok=r.conciliados.find(x=>x.id===id);
+      if(ok){
+       nota='Pagamento confirmado pela lista de liquidações do Bradesco.';
+       c={status:'Pago',descontado:reg.bradesco_descontado,data_pagamento:ok.data,valor_pago:ok.valor,viaLista:true};
+       falha=null;
+      }else nota=r.divergencias[0]?.erro||'Sem correspondência de pagamento nos 60 dias até ontem.';
+     }catch(e){nota='Lista de liquidações não confirmada. '+mensagemBancariaSeguraV469(e.message)}
+    }
+    if(falha)throw Error((falha.message||'Consulta não confirmada.')+' '+nota);
     const novo=await banco.from('cobrancas_bancarias').select('*').order('created_at',{ascending:false}).limit(2000);
     if(!novo.error)cobrancasBancarias=novo.data||[];
     renderHistoricoCobrancas();
@@ -9047,9 +9122,9 @@ async function verificarStatusBradescoV277(id){
       'NF/parcela: '+referenciaParcelaCobrancaV470(atual),
       'Nosso Número: '+(atual.nosso_numero||'não informado'),
       'Status atual: '+(c.status||'não informado'),
-      'Status registrado no Histórico: '+cobStatus(atual.status)+(atual.bradesco_descontado?' / Descontado':''),
-      'Código bancário: '+(c.codStatus??'não informado'),
-      resumoEncargosV627({...atual,banco_resposta:c.resposta})[1],
+      novo.error?'Recarregue o histórico para conferir.':'Status registrado no Histórico: '+cobStatus(atual.status)+(atual.bradesco_descontado?' / Descontado':''),
+      ...(nota?[nota]:[]),
+      ...(c.viaLista?[]:['Código bancário: '+(c.codStatus??'não informado'),resumoEncargosV627({...atual,banco_resposta:c.resposta})[1]]),
       ...(c.data_pagamento?['Data do pagamento: '+new Date(c.data_pagamento+'T12:00:00').toLocaleDateString('pt-BR')]:[]),
       ...(Number(c.valor_pago)>0?['Valor pago: '+cobMoeda(c.valor_pago)]:[]),
       ...(c.consulta_recuperada?['A primeira conexão foi interrompida; consulta recuperada na segunda tentativa.']:[])

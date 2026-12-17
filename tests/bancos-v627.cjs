@@ -65,7 +65,7 @@ test('distingue juros diários, código ambíguo, ausência e valores zerados',(
 test('sync Bradesco preserva rejeições e grava alteração isolada de encargos uma única vez',async()=>{
  const escritas=[];let resposta;
  const ctx={conferenciaV627:v,obter:async()=>({}),idRegistro:()=>'',descriptografar:()=>({}),validarParMtls:()=>{},solicitarTokenMtls:async()=>({}),endpointToken:()=>'',consultarTituloBradescoComRetentativaV473:async()=>resposta,detalheRespostaBradesco:d=>d.codigo,
- supabaseRest:async(_,o)=>{if(o.method){assert.equal(o.method,'PATCH');escritas.push(o.body);return []}return [{...reg}]}};
+ supabaseRest:async(_,o)=>{if(o.method){assert.equal(o.method,'PATCH');escritas.push(o.body);return [{id}]}return [{...reg}]}};
  vm.runInNewContext(parse+trecho(br,'function idsSincronizacaoV472','function criarPfxTemporario'),ctx);
  const sync=()=>ctx.sincronizarStatusBoletosBradesco('teste',{modo:'lote',ids:[id]});
  for(const codigo of ['CBTT0929','CBTT0552']){

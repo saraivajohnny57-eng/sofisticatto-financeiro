@@ -436,10 +436,23 @@ function alteracaoStatusV472(reg,upd,campos){
  return campos.some(c=>chave(reg[c])!==chave(upd[c]));
 }
 
+function protegerHistoricoV628(reg,sit){
+ if(reg.status==='pago'&&(!sit.pago||
+    reg.bradesco_data_pagamento&&reg.bradesco_data_pagamento!==sit.dataPagamento||
+    Number(reg.bradesco_valor_pago)>0&&Number(reg.bradesco_valor_pago)!==Number(sit.valorPago)))
+  throw Error('Retorno divergente. Pagamento anterior preservado para conferência.');
+ if(reg.status==='cancelado'&&sit.statusNovo!=='cancelado')throw Error('Retorno divergente. Cancelamento preservado para conferência.');
+ if(reg.status!=='pago'&&sit.pago&&(![13,61,62].includes(sit.codStatus)||!sit.dataPagamento||!(sit.valorPago>0)||sit.valorPago<Number(reg.valor)))
+  throw Error('Pagamento parcial ou sem comprovação completa. Confira a lista de liquidações.');
+}
+function filtroStatusV628(reg){
+ return '?id=eq.'+encodeURIComponent(reg.id)+'&banco=eq.bradesco&status=eq.'+encodeURIComponent(reg.status)+
+  (reg.atualizado_em?'&atualizado_em=eq.'+encodeURIComponent(reg.atualizado_em):'')+'&select=id';
+}
 async function sincronizarStatusBoletosBradesco(amb,entrada={}){
  const modo=String(entrada.modo||'');
  if(modo==='planejar')return planoBancarioV625.planejar('bradesco',entrada,supabaseRest);
- const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta,j627:banco_resposta->titulo->>valPerm,m627:banco_resposta->titulo->>valMulta,c627:banco_resposta->titulo->>codComisPerm,dj627:banco_resposta->titulo->>diasJuros,dm627:banco_resposta->titulo->>diasMulta,cm627:banco_resposta->titulo->>codValMul';
+ const select='id,atualizado_em,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta,j627:banco_resposta->titulo->>valPerm,m627:banco_resposta->titulo->>valMulta,c627:banco_resposta->titulo->>codComisPerm,dj627:banco_resposta->titulo->>diasJuros,dm627:banco_resposta->titulo->>diasMulta,cm627:banco_resposta->titulo->>codValMul';
  // Projetar somente campos de encargos. Em instalações sem projeção JSON, manter a consulta de status.
  let projecao=true;
  const ler=async query=>{
@@ -486,6 +499,7 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
    const q=await consultarTituloBradescoComRetentativaV473(amb,reg,contexto);
    if(q.http_status<200||q.http_status>=300)throw new Error(detalheRespostaBradesco(q.data)||`Bradesco respondeu HTTP ${q.http_status}`);
    const sit=interpretarConsultaBradesco(q.data,reg);
+   protegerHistoricoV628(reg,sit);
    const upd={status:sit.statusNovo||reg.status,
     nosso_numero:reg.nosso_numero||recuperado,
     bradesco_descontado:!!sit.descontado,
@@ -496,7 +510,10 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
    const encargoMudou=projecao&&t&&[['j627','valPerm'],['m627','valMulta'],['c627','codComisPerm'],['dj627','diasJuros'],['dm627','diasMulta'],['cm627','codValMul']]
     .some(([alias,k])=>t[k]!=null&&String(reg[alias]??'')!==String(t[k]));
    const mudou=alteracaoStatusV472(reg,upd,campos)||encargoMudou;
-   if(mudou)await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:`?id=eq.${encodeURIComponent(reg.id)}`,body:{...upd,bradesco_ultima_consulta:agora,banco_resposta:q.data,atualizado_em:agora}});
+   if(mudou){
+    const saved=await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:filtroStatusV628(reg),body:{...upd,bradesco_ultima_consulta:agora,banco_resposta:q.data,atualizado_em:agora}});
+    if(!Array.isArray(saved)||saved.length!==1)throw Error('Histórico mudou durante a consulta. Recarregue para conferir.');
+   }
    resumo.consultados++;resumo.concluidos++;if(q.retentativas_transporte>0)resumo.recuperados_transporte++;if(mudou)resumo.atualizados++;else resumo.sem_alteracao++;
    if(sit.pago)resumo.pagos++;
     if(reg.status!=='pago'&&upd.status==='pago')resumo.novos_pagos++;
@@ -2977,17 +2994,41 @@ function prepararRegularizacaoV530(banco,ret,local){
       let reg=null;
       if(id){const rows=await supabaseRest('cobrancas_bancarias',{query:`?id=eq.${encodeURIComponent(id)}&select=*&limit=1`});reg=Array.isArray(rows)?rows[0]:null;}
       else if(req.body?.nosso_numero){const nn=nossoNumeroConsultaBradesco(req.body.nosso_numero);const rows=await supabaseRest('cobrancas_bancarias',{query:'?banco=eq.bradesco&nosso_numero=not.is.null&select=*&limit=2000'});const matches=(Array.isArray(rows)?rows:[]).filter(x=>{try{return nossoNumeroConsultaBradesco(x.nosso_numero)===nn}catch(_){return false}});if(matches.length>1)throw new Error('Nosso Número ambíguo: há mais de um título correspondente. Consulte pelo ID.');reg=matches[0]||null;}
-      if(!reg)throw new Error('Boleto Bradesco não encontrado no Histórico.');
+      if(!reg||reg.banco!=='bradesco')throw new Error('Boleto Bradesco não encontrado no Histórico.');
       const recuperado=nossoNumeroRegistroBradesco(reg);const q=await consultarTituloBradescoComRetentativaV473(amb,reg);
       if(q.http_status<200||q.http_status>=300)throw new Error(detalheRespostaBradesco(q.data)||`Bradesco respondeu HTTP ${q.http_status}`);
       const sit=interpretarConsultaBradesco(q.data,reg),agora=new Date().toISOString();
       const upd={...(reg.nosso_numero?{}:{nosso_numero:recuperado}),bradesco_descontado:!!sit.descontado,bradesco_status_detalhe:sit.descricao||bradescoStatusDescricao(sit.codStatus)||null,bradesco_data_pagamento:sit.dataPagamento,bradesco_valor_pago:sit.valorPago,bradesco_valor_creditado:null,bradesco_ultima_consulta:agora,banco_resposta:q.data,atualizado_em:agora};
+      protegerHistoricoV628(reg,sit);
       if(sit.statusNovo&&sit.statusNovo!==reg.status)upd.status=sit.statusNovo;
-      await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:`?id=eq.${encodeURIComponent(reg.id)}`,body:upd});
+      const gravado=await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:filtroStatusV628(reg),body:upd});
+      if(!Array.isArray(gravado)||gravado.length!==1)throw Error('Histórico mudou durante a consulta. Recarregue para conferir.');
       return json(res,200,{ok:true,consulta:{id:reg.id,http_status:q.http_status,codStatus:sit.codStatus,status:sit.descricao,descontado:sit.descontado,status_local:sit.statusNovo,data_pagamento:sit.dataPagamento,valor_pago:sit.valorPago,consulta_recuperada:!!q.retentativas_transporte,resposta:q.data}});
     }
     if(action==='sincronizar-status'){
       if(amb!=='producao')throw new Error('A sincronização de status Bradesco está liberada para Produção.');
+      if(req.body?.modo==='liquidacoes'){
+        const id=req.body.id;
+        if(req.method!=='POST'||id!==undefined&&(typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)))
+         return json(res,400,{ok:false,erro:'Consulta de liquidações inválida.'});
+        const reg=await obter(idRegistro(amb,'dados-bancarios'));
+        if(!reg)throw Error('Contrato Bradesco ausente.');
+        const banco=descriptografar(reg);
+        let contexto;
+        const post=async(url,body)=>{
+         if(!contexto){
+          const [c,m]=await Promise.all(['credenciais','mtls'].map(k=>obter(idRegistro(amb,k))));
+          if(!c||!m)throw Error('Configuração do Bradesco incompleta.');
+          const mtls=descriptografar(m);
+          validarParMtls(mtls.cert_pem,mtls.key_pem);
+          const auth=await solicitarTokenMtls(endpointToken(amb),descriptografar(c),mtls);
+          contexto={mtls,token:auth.access_token};
+         }
+         return requestBradescoJson({...contexto,url,body});
+        };
+        const resumo=await require('../lib/portal/liquidacoes-bradesco-v628').conciliar({banco,post,rest:supabaseRest,id});
+        return json(res,200,{ok:true,resumo});
+      }
       const resumo=await sincronizarStatusBoletosBradesco(amb,req.body||{});
       return json(res,200,{ok:true,resumo});
     }
