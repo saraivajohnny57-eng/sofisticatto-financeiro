@@ -53,7 +53,7 @@ test('Cobrança sincroniza status individual e lotes de ambos os bancos, nunca m
 test('Interface libera Emissão e preserva restrição de massa, configurações e cancelamento',()=>{
  const src=fs.readFileSync(path.join(repo,'financeiro.js'),'utf8');
  assert.match(src,/abaEmissao\.style\.display='inline-flex'/);
- assert.match(src,/\['cobTabMassa','cobTabCredenciais'\]/);
+ assert.match(src,/\['cobTabMassa','cobTabCredenciais','cobTabRegularizacao'\]/);
  assert.match(src,/\['historico','emissao','remessas'\]/);
  assert.match(src,/if\(negarOperacaoCobrancaV293\(\)\) return;/);
  assert.match(src,/const ret=await emitirParcelaBbReal\(registroParcela\)/);
@@ -100,3 +100,4 @@ test('Perfil Banco pode emitir individualmente, sem credenciais ou baixa',()=>{
   assert.equal(permitir(req('banco',action,{anonymous:true}),b,action,'producao'),false);
  }
 });
+

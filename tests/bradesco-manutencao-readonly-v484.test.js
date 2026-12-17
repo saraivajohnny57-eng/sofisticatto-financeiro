@@ -22,7 +22,8 @@ test('Divergência de identidade bloqueia pré-conferência',()=>{
  assert.equal(v.origem.seu_numero,false);assert.equal(v.contrato_put_liberado,false);
 });
 test('Endpoint de manutenção não transmite PUT',()=>{
- const part=b.slice(b.indexOf("if(action==='preparar-manutencao-encargos-v433')"),b.indexOf("if(action==='consultar-status-titulo')"));
+ const part=b.slice(b.indexOf("if(action==='preparar-manutencao-encargos-v433'||action==='teste-unico-encargos-v508')"),b.indexOf("if(action==='consultar-status-titulo')"));
  assert.ok(part.includes('consultarTituloBradesco('));assert.ok(!part.includes('requestBradescoJson('));assert.ok(!part.includes("method:'PUT'"));
- assert.ok(ui.includes('Conferir 56078-02 no Bradesco (sem alterar)'));
+ assert.ok(ui.includes('Conferência consolidada 56078-03 (sem alterar)'));
 });
+

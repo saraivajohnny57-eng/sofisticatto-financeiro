@@ -1,3 +1,4 @@
+const conferenciaV627=require('../lib/portal/conferencia-v627');
 const https=require('https');
 const forge=require('node-forge');
 const {exigirAdmin,supabaseRest,criptografar,descriptografar}=require('../lib/integracoes/_utils');
@@ -483,7 +484,7 @@ function alteracaoStatusV472(reg,upd,campos){
 async function sincronizarStatusBoletosBb(amb,entrada={}){
   const modo=String(entrada.modo||'');
   if(modo==='planejar')return planoBancarioV625.planejar('bb',entrada,supabaseRest);
-  const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco,banco_nome,status,vencimento,bb_ultima_consulta,bb_codigo_estado,bb_modalidade,bb_descontado,bb_status_detalhe,bb_data_credito,bb_valor_pago,bb_valor_creditado,bb_valor_desconto_utilizado,bb_tipo_liquidacao';
+  const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco,banco_nome,status,vencimento,bb_ultima_consulta,bb_codigo_estado,bb_modalidade,bb_descontado,bb_status_detalhe,bb_data_credito,bb_valor_pago,bb_valor_creditado,bb_valor_desconto_utilizado,bb_tipo_liquidacao,banco_resposta';
   let candidatos=[],idsSolicitados=[],percorridos_rotativo=0;
   if(modo==='lote'){
     idsSolicitados=idsSincronizacaoV472(entrada);
@@ -530,7 +531,13 @@ async function sincronizarStatusBoletosBb(amb,entrada={}){
         bb_valor_desconto_utilizado:sit.valorDesconto,
         bb_tipo_liquidacao:sit.tipoLiquidacao
       };
-      const mudou=alteracaoStatusV472(reg,upd,campos);
+      const ev=conferenciaV627.evidenciaBB(q.data);
+      if(entrada.id)resumo.encargosAtuais=ev;
+      const anterior=reg.banco_resposta?.encargosBB;
+      if(ev&&(ev.juros!==anterior?.juros||ev.multa!==anterior?.multa)&&
+         (!reg.banco_resposta||typeof reg.banco_resposta==='object'&&!Array.isArray(reg.banco_resposta)))
+        upd.banco_resposta={...reg.banco_resposta,encargosBB:ev};
+      const mudou=!!upd.banco_resposta||alteracaoStatusV472(reg,upd,campos);
       if(mudou)await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:`?id=eq.${encodeURIComponent(reg.id)}`,body:{...upd,bb_ultima_consulta:agora,atualizado_em:agora}});
       resumo.consultados++;resumo.concluidos++;
       if(mudou)resumo.atualizados++;else resumo.sem_alteracao++;
@@ -557,6 +564,7 @@ async function sincronizarStatusBoletosBb(amb,entrada={}){
 }
 
 async function emitirBoletoPiloto(amb,entrada={}){
+  conferenciaV627.validarEmissao(entrada,'bb');
   const preparoInicial=await prepararBoletoPiloto(amb,entrada);
 
   // V175: trava atômica do Nº do Título / NF ANTES de reservar Nosso Número e ANTES
@@ -604,7 +612,7 @@ async function emitirBoletoPiloto(amb,entrada={}){
   const urlImagemBoleto=acharCampoBb(conjunto,['urlImagemBoleto','url_imagem_boleto','urlBoleto','linkBoleto']);
   const numeroBoletoBB=acharCampoBb(conjunto,['numero','numeroBoletoBB','numeroTituloCliente','nossoNumero'])||nossoNumero;
   return {
-    ok:true,status:r.status,emitido:true,numeroTituloCliente:nossoNumero,numeroTituloBeneficiario:seuNumero,
+    ok:true,status:r.status,emitido:true,encargosRetornados:conferenciaV627.evidenciaBB(consulta?.data),numeroTituloCliente:nossoNumero,numeroTituloBeneficiario:seuNumero,
     numeroBoletoBB,linhaDigitavel:linhaDigitavel||null,codigoBarraNumerico:codigoBarraNumerico||null,urlImagemBoleto:urlImagemBoleto||null,
     sequencialReservado:reserva.sequencial,proximoSequencialNossoNumero:reserva.proximo,
     controleSequencial:{reservadoAntesDoEnvio:true,auditoriaConfirmada:auditoriaOk},

@@ -46,8 +46,8 @@ test('Nenhum documento completo é devolvido ao navegador no diagnóstico',()=>{
  assert.equal(r.documento_pagador.sem_documento_completo,true);
 });
 test('Mudança visual publicada sem alterar fluxo PUT',()=>{
- assert.ok(index.includes('bradesco-piloto-v438.js?v=487-cpf-bancario-9-4-2'));
- const sec=backend.slice(backend.indexOf("if(action==='preparar-manutencao-encargos-v433')"),backend.indexOf("if(action==='consultar-status-titulo')"));
+ assert.ok(index.includes('bradesco-piloto-v438.js?v=530-arquivo'));
+ const sec=backend.slice(backend.indexOf("if(action==='preparar-manutencao-encargos-v433'||action==='teste-unico-encargos-v508')"),backend.indexOf("if(action==='consultar-status-titulo')"));
  assert.match(sec,/transmissao_autorizada:false/);
  assert.doesNotMatch(sec,/method:\s*['"]PUT['"]/);
 });

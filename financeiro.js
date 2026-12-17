@@ -8474,11 +8474,82 @@ function payloadBradescoDeCobranca(p,seuNumero){
 async function emitirBradescoOperacional(p,{confirmar=true}={}){
   const seuNumero=seuNumeroBradescoOperacional(p.numero_nf,p.parcela_numero,p.parcela_total);
   if(!seuNumero)throw new Error('Informe a NF/pedido para gerar o Seu Nº do Bradesco.');
+  const aviso627=alertaEncargosV627(p,'bradesco');if(aviso627)throw Error(aviso627);
   const body=payloadBradescoDeCobranca(p,seuNumero);
   const prev=await bradescoReqProducao('preparar-emissao-producao-v248',body),hash=prev?.preparacao?.hash;
   if(!hash)throw new Error('O Bradesco não retornou a confirmação da prévia. Nenhum boleto foi enviado.');
   if(confirmar){const ok=confirm(`EMISSÃO REAL BRADESCO\n\nCliente: ${body.nome}\nNF/Pedido: ${p.numero_nf}\nParcela: ${body.parcela_numero}/${body.parcela_total}\nSeu Nº: ${body.seuNumero}\nValor: ${cobMoeda(body.valor)}\nVencimento: ${body.vencimento}\n\nConfirma UMA tentativa de emissão?`);if(!ok)throw new Error('Emissão cancelada pelo usuário.');}
   return bradescoReqProducao('emitir-cobranca-producao-v248',{...body,preview_hash:hash,confirmacao:'EMITIR_PRODUCAO'});
+}
+
+function alertaEncargosV627(p,banco){
+ const br=banco==='bradesco';
+ for(const campo of ['juros','multa']){
+  const s=String(p[campo+'_percentual']??'').trim().replace(',','.');
+  if(!/^\d+(?:\.\d{1,4})?$/.test(s)||!(Number(s)>0)||Number(s)>(campo==='multa'?2:100)||(br&&/\.\d{2}\d*[1-9]/.test(s)))
+   return 'Confira '+campo+' da NF '+(p.numero_nf||'em preparação')+'. Informe um percentual maior que zero, até '+(campo==='multa'?2:100)+'%'+(br?' com até duas casas decimais.':'.');
+ }
+ return '';
+}
+function pagamentoSalvoV627(r){
+ if(r.bradesco_data_pagamento)return r.bradesco_data_pagamento;
+ if(r.banco!=='bradesco'||r.status!=='pago'||!(Number(r.bradesco_valor_pago)>0))return null;
+ const s=String(r.banco_resposta?.titulo?.dtPagto??'').padStart(8,'0');
+ if(!/^\d{4}20\d{2}$/.test(s))return null;
+ const d=s.slice(4)+'-'+s.slice(2,4)+'-'+s.slice(0,2),v=Date.parse(d+'T12:00:00Z');
+ return Number.isFinite(v)&&new Date(v).toISOString().slice(0,10)===d&&d<=String(r.bradesco_ultima_consulta||'').slice(0,10)?d:null;
+}
+function resumoEncargosV627(x){
+ const local=Number(x.juros_percentual)>0&&Number(x.multa_percentual)>0;
+ const parcial=[3,'Retorno incompleto. Conferir no banco.'];
+ if(x.banco==='bb'){
+  const e=x.banco_resposta?.encargosBB;
+  if(e?.juros==null||e?.multa==null)return [3,'BB sem confirmação dos dois percentuais.'];
+  const ok=local&&e.juros===Number(x.juros_percentual)&&e.multa===Number(x.multa_percentual);
+  return [ok?4:1,(ok?'Percentuais conferem. ':'Revisar percentuais. ')+'Juros '+e.juros+'% e multa '+e.multa+'%.'];
+ }
+ const t=x.banco_resposta?.titulo;
+ if(!t||['valPerm','valMulta','codComisPerm','codValMul','diasJuros','diasMulta'].some(k=>t[k]==null||!/^\d+$/.test(String(t[k]))))return parcial;
+ const j=Number(t.valPerm),m=Number(t.valMulta);
+ if(!j||!m)return [local?1:0,local?'Retorno zerado. Reconsultar antes de concluir.':'Encargos zerados no cadastro e no retorno.'];
+ if(!local)return [1,'Banco informa encargos, cadastro local zerado ou incompleto.'];
+ if(Number(t.diasJuros)!==1||Number(t.diasMulta)!==1||Number(t.codValMul)!==2||Number(t.qtdeCasMul)!==2||Number(t.qtdeCas)!==2||m!==Math.round(Number(x.multa_percentual)*100))
+  return [1,'Conferir multa, casas decimais e início da cobrança.'];
+ const taxa=Number(x.juros_percentual);
+ const diario=Math.floor(Math.round(Number(x.valor)*100)*taxa/3000+1e-8);
+ if(Number(t.codComisPerm)===1&&j===diario)return [4,'Valor diário compatível e multa conferida.'];
+ if(Number(t.codComisPerm)===2&&j===Math.round(taxa*100)&&j!==diario)return [4,'Percentuais compatíveis com o cadastro.'];
+ return [2,'Conferir modalidade dos juros com o Bradesco.'];
+}
+function conferirHistoricoV627(){
+ const alvo=document.getElementById('resultadoEncargos627');
+ if(!alvo)return;
+ alvo.replaceChildren();
+ const itens=(cobrancasBancarias||[]).filter(x=>['bradesco','bb'].includes(x.banco)&&x.emitido_em&&['aberto','vencido'].includes(x.status))
+  .map(x=>({x,r:resumoEncargosV627(x)})).sort((a,b)=>a.r[0]-b.r[0]||String(a.x.vencimento).localeCompare(String(b.x.vencimento)));
+ const legenda=document.createElement('p');
+ legenda.textContent='Histórico carregado • '+itens.length+' ativos • '+itens.filter(i=>i.r[0]<3).length+' para revisar • '+itens.filter(i=>i.r[0]===3).length+' sem confirmação completa. Os retornos salvos podem ser anteriores à regularização. Verificar consulta apenas o título escolhido e atualiza o histórico local.';
+ alvo.append(legenda);
+ const tab=document.createElement('table');
+ tab.style.cssText='width:100%;font-size:13px;text-align:left';
+ const h=tab.createTHead().insertRow();
+ for(const nome of ['Banco','NF / parcela','Vencimento','Última consulta salva','Encargos','Ação']){
+  const th=document.createElement('th');th.textContent=nome;h.append(th);
+ }
+ const corpo=tab.createTBody();
+ for(const {x,r} of itens){
+  const linha=corpo.insertRow(),bb=x.banco==='bb',data=x[x.banco+'_ultima_consulta'];
+  for(const v of [bb?'BB':'Bradesco',referenciaParcelaCobrancaV470(x),String(x.vencimento||'').slice(0,10).split('-').reverse().join('/'),data?new Date(data).toLocaleDateString('pt-BR'):'—',r[1]]){
+   const td=linha.insertCell();td.textContent=v;td.style.padding='6px';
+  }
+  linha.cells[4].style.color=r[0]<3?'#992c1b':r[0]===4?'#006443':'#574d74';
+  const btn=document.createElement('button');btn.type='button';btn.className='btn';btn.textContent='Verificar';
+  btn.style.cssText=bb?'background:#ffeb00;color:#003399':'background:#cc092f;color:white';
+  btn.setAttribute('data-verifica-'+x.banco,x.id);
+  btn.onclick=async()=>{try{await (bb?verificarStatusBbV380:verificarStatusBradescoV277)(x.id)}finally{conferirHistoricoV627()}};
+  linha.insertCell().append(btn);
+ }
+ alvo.append(tab);
 }
 
 async function emitirCobrancaBancaria(){
@@ -8495,6 +8566,7 @@ async function emitirCobrancaBancaria(){
  if(!(d.valor>0))return alert('Informe um valor válido.');
  const conf=validarParcelasManualCobrancaV471();
  if(!conf.ok)return alert(conf.erro);
+ if(["bb","bradesco"].includes(d.banco)){const aviso=alertaEncargosV627(d,d.banco);if(aviso)return alert(aviso);}
  const numeroNf=String(d.numero_nf||'').trim();
  const riscoV562=SegurancaEmissaoV562.motivo(d.valor,[numeroNf,d.referencia],conf.parcelas);if(riscoV562)return alert(riscoV562);
  if(!numeroNf)return alert('Informe o Nº NF/Título para emitir as parcelas com segurança.');
@@ -8634,6 +8706,7 @@ async function verificarStatusBbV380(id){
    'NF/parcela: '+referenciaParcelaCobrancaV470(atual||reg),
    'Nosso Número: '+(atual?.nosso_numero||reg.nosso_numero||'não informado'),
    'Situação retornada: '+statusVisualCobrancaV470(atual)+(atual?.bb_descontado?' / Descontado':''),
+   resumoEncargosV627({...reg,banco_resposta:{encargosBB:r.encargosAtuais}})[1],
    'Consulta individual autenticada e sincronizada no Histórico.'
   ]);
  }catch(e){
@@ -8976,6 +9049,7 @@ async function verificarStatusBradescoV277(id){
       'Status atual: '+(c.status||'não informado'),
       'Status registrado no Histórico: '+cobStatus(atual.status)+(atual.bradesco_descontado?' / Descontado':''),
       'Código bancário: '+(c.codStatus??'não informado'),
+      resumoEncargosV627({...atual,banco_resposta:c.resposta})[1],
       ...(c.data_pagamento?['Data do pagamento: '+new Date(c.data_pagamento+'T12:00:00').toLocaleDateString('pt-BR')]:[]),
       ...(Number(c.valor_pago)>0?['Valor pago: '+cobMoeda(c.valor_pago)]:[]),
       ...(c.consulta_recuperada?['A primeira conexão foi interrompida; consulta recuperada na segunda tentativa.']:[])
@@ -9825,6 +9899,7 @@ function dataCreditoBancoValidaV470(data){
 }
 
 function renderHistoricoCobrancas(){
+  if(document.getElementById('conferencia627')?.open)conferirHistoricoV627();
   const tb=document.getElementById('cobHistoricoTabela'); if(!tb)return;
   const lista=cobrancasFiltradasHistoricoV178();
   const boletosPorParcela=mapearBoletosPorParcelaV470(cobrancasBancarias||[]);
@@ -9853,7 +9928,7 @@ function renderHistoricoCobrancas(){
         :(x.banco==='bb'&&x.status==='pendente_integracao'
           ?`<button class="btn verde" onclick="verificarConciliarTituloBb('${x.id}')">🔎 Verificar no BB</button> <button class="btn azul" onclick="editarCobrancaBancaria('${x.id}')">Editar</button>`
           :`<button class="btn azul" onclick="editarCobrancaBancaria('${x.id}')">Editar</button> <button class="btn vermelho" onclick="cancelarCobrancaBancaria('${x.id}')">Cancelar</button>`)));
-    return `<tr><td>${escaparHtmlEmail(x.cliente_nome||'')}</td><td>${nfVisual}</td><td>${x.banco==='bb'?'Banco do Brasil':'Bradesco'}</td><td>${cobMoeda(x.valor)}</td><td>${dataEmissaoCobrancaV177(x)?new Date(dataEmissaoCobrancaV177(x)+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</td><td>${x.vencimento?new Date(x.vencimento+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</td><td><span class="cobranca-status-tag ${x.status}">${((x.status==='aberto'||x.status==='vencido')&&dataVencidaV314(x.vencimento))?'Vencido / Em aberto':statusVisualCobrancaV470(x)}</span> ${bbStatusExtraHtml(x)} ${bradescoStatusExtraHtml(x)}${creditoHtml}${x.bradesco_data_pagamento?`<div class="bb-status-meta">Pagamento: ${new Date(x.bradesco_data_pagamento+'T12:00:00').toLocaleDateString('pt-BR')}${x.bradesco_valor_pago!=null?' • Pago '+cobMoeda(x.bradesco_valor_pago):''}</div>`:''}</td><td>${acoes}</td></tr>`;
+    return `<tr><td>${escaparHtmlEmail(x.cliente_nome||'')}</td><td>${nfVisual}</td><td>${x.banco==='bb'?'Banco do Brasil':'Bradesco'}</td><td>${cobMoeda(x.valor)}</td><td>${dataEmissaoCobrancaV177(x)?new Date(dataEmissaoCobrancaV177(x)+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</td><td>${x.vencimento?new Date(x.vencimento+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</td><td><span class="cobranca-status-tag ${x.status}">${((x.status==='aberto'||x.status==='vencido')&&dataVencidaV314(x.vencimento))?'Vencido / Em aberto':statusVisualCobrancaV470(x)}</span> ${bbStatusExtraHtml(x)} ${bradescoStatusExtraHtml(x)}${creditoHtml}${pagamentoSalvoV627(x)?`<div class="bb-status-meta">Pagamento: ${new Date(pagamentoSalvoV627(x)+'T12:00:00').toLocaleDateString('pt-BR')}${x.bradesco_valor_pago!=null?' • Pago '+cobMoeda(x.bradesco_valor_pago):''}</div>`:''}</td><td>${acoes}</td></tr>`;
   }).join(''):'<tr><td colspan="8">Nenhuma cobrança encontrada.</td></tr>';
 }
 
@@ -10465,6 +10540,9 @@ async function salvarPreparacaoBoletoRelatorioV175(){
     atualizado_em:new Date().toISOString()
   };
 
+  if(['bb','bradesco'].includes(codigoBancoAtual)){
+    const aviso=alertaEncargosV627(comuns,codigoBancoAtual);if(aviso)return alert(aviso);
+  }
   // V260: uma preparação cancelada não pode gerar novos registros duplicados.
   // Antes de criar o grupo, removemos somente preparações LOCAIS ainda pendentes deste mesmo relatório/banco.
   // Registros abertos/pagos/vencidos/cancelados nunca são removidos aqui.
@@ -10644,6 +10722,7 @@ function corpoEmissaoBbDaParcela(p){
 async function emitirParcelaBbReal(p){
   if(!p?.id)throw new Error('Parcela sem identificação local.');
   if(p.status==='aberto'&&p.nosso_numero)return {jaEmitido:true,emissao:{numeroTituloCliente:p.nosso_numero,numeroTituloBeneficiario:numeroTituloParcelaBb(p),linhaDigitavel:p.linha_digitavel,codigoBarraNumerico:p.codigo_barras,urlImagemBoleto:p.pdf_url||null,status:200}};
+  const aviso627=alertaEncargosV627(p,'bb');if(aviso627)throw Error(aviso627);
   const body=corpoEmissaoBbDaParcela(p);
   if(!body.numeroTituloBeneficiario)throw new Error('Informe o Nº do Título / NF antes de emitir.');
 
@@ -10669,7 +10748,7 @@ async function emitirParcelaBbReal(p){
 
   const j=await bbReq('emitir-boleto',{method:'POST',body:{...body,numero_nf:p.numero_nf||'',parcela_numero:Number(p.parcela_numero||1),parcela_total:Number(p.parcela_total||1),relatorio_id:p.relatorio_id||null}});
   const e=j.emissao||{};
-  const upd={status:'aberto',emitido_em:new Date().toISOString(),nosso_numero:e.numeroTituloCliente||e.numeroBoletoBB||null,linha_digitavel:e.linhaDigitavel||null,codigo_barras:e.codigoBarraNumerico||null,pdf_url:e.urlImagemBoleto||null,atualizado_em:new Date().toISOString()};
+  const upd={...(e.encargosRetornados?{banco_resposta:{encargosBB:e.encargosRetornados}}:{}),status:'aberto',emitido_em:new Date().toISOString(),nosso_numero:e.numeroTituloCliente||e.numeroBoletoBB||null,linha_digitavel:e.linhaDigitavel||null,codigo_barras:e.codigoBarraNumerico||null,pdf_url:e.urlImagemBoleto||null,atualizado_em:new Date().toISOString()};
   let r=await banco.from('cobrancas_bancarias').update(upd).eq('id',p.id).select().single();
   if(r.error&&/pdf_url/i.test(String(r.error.message||''))){
     const {pdf_url,...semPdfUrl}=upd;
@@ -11663,6 +11742,10 @@ async function emitirBoletosEmMassa(){
   if(negarOperacaoCobrancaV293()) return;
   const grupos=ordemCobrancaMassa(gruposSelecionadosCobrancaMassa());
   if(!grupos.length)return alert('Não há boletos selecionados e prontos para emissão.');
+  for(const g of grupos)for(const p of g.parcelas){
+    const aviso=alertaEncargosV627(p,codigoBancoCobranca(g.rel.banco));
+    if(aviso)return alert(aviso+' O lote não foi iniciado.');
+  }
   const totalBoletos=grupos.reduce((n,g)=>n+g.parcelas.length,0), totalValor=grupos.reduce((n,g)=>n+g.valorTotal,0);
   const qtdBB=grupos.filter(g=>codigoBancoCobranca(g.rel.banco)==='bb').reduce((n,g)=>n+g.parcelas.length,0);
   const qtdBR=grupos.filter(g=>codigoBancoCobranca(g.rel.banco)==='bradesco').reduce((n,g)=>n+g.parcelas.length,0);
@@ -12342,7 +12425,7 @@ async function emitirBoletoPilotoBB(){
     const j=await bbReq('emitir-piloto',{method:'POST',body});const e=j.emissao||{};
     const avisoExtra=e.aviso?`\n\n⚠️ ${e.aviso}`:'';
     if(out){out.className='bb-cert-aviso ok';out.innerHTML=`✅ Boleto REAL confirmado pelo BB. HTTP ${e.status||201}. Nº do título: ${e.numeroTituloBeneficiario||body.numeroTituloBeneficiario||'—'} • Nosso número: ${e.numeroTituloCliente||'—'} • Próximo sequencial: ${e.proximoSequencialNossoNumero||'—'}${e.linhaDigitavel?` • Linha digitável: ${e.linhaDigitavel}`:''}.${e.aviso?' ⚠️ '+e.aviso:''}<div class="bol-retorno-acoes"><button class="btn azul" onclick="imprimirResultadosBbUltimaEmissao()">🖨 Impressão Normal</button><button class="btn verde" onclick="abrirSegundasViasBbUltimaEmissao()">🏦 2ª via BB</button></div>`}
-    let regPiloto={cliente_nome:body.nome,cpf_cnpj:body.numeroInscricao,endereco:body.endereco,numero:'',bairro:body.bairro,cidade:body.cidade,uf:body.uf,cep:body.cep,email:body.email,banco:'bb',banco_nome:'BANCO DO BRASIL',tipo:'boleto',valor:body.valorOriginal,vencimento:body.dataVencimento,numero_nf:body.numeroTituloBeneficiario,referencia:'PILOTO-'+body.numeroTituloBeneficiario,status:'aberto',origem:'piloto_bb',juros_percentual:5,multa_percentual:2,parcela_numero:1,parcela_total:1,nosso_numero:e.numeroTituloCliente||null,linha_digitavel:e.linhaDigitavel||null,codigo_barras:e.codigoBarraNumerico||null,pdf_url:e.urlImagemBoleto||null,emitido_em:new Date().toISOString(),criado_por:usuarioLogado?.login||null,atualizado_em:new Date().toISOString()};
+    let regPiloto={...(e.encargosRetornados?{banco_resposta:{encargosBB:e.encargosRetornados}}:{}),cliente_nome:body.nome,cpf_cnpj:body.numeroInscricao,endereco:body.endereco,numero:'',bairro:body.bairro,cidade:body.cidade,uf:body.uf,cep:body.cep,email:body.email,banco:'bb',banco_nome:'BANCO DO BRASIL',tipo:'boleto',valor:body.valorOriginal,vencimento:body.dataVencimento,numero_nf:body.numeroTituloBeneficiario,referencia:'PILOTO-'+body.numeroTituloBeneficiario,status:'aberto',origem:'piloto_bb',juros_percentual:5,multa_percentual:2,parcela_numero:1,parcela_total:1,nosso_numero:e.numeroTituloCliente||null,linha_digitavel:e.linhaDigitavel||null,codigo_barras:e.codigoBarraNumerico||null,pdf_url:e.urlImagemBoleto||null,emitido_em:new Date().toISOString(),criado_por:usuarioLogado?.login||null,atualizado_em:new Date().toISOString()};
     try{const sr=await banco.from('cobrancas_bancarias').insert([regPiloto]).select().single();if(!sr.error)regPiloto=sr.data}catch(_){}
     window.__bbUltimosResultados=[{ok:true,p:regPiloto,registro:regPiloto,emissao:e}];
     if(typeof carregarCobrancasBancarias==='function')carregarCobrancasBancarias();

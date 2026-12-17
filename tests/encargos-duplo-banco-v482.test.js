@@ -40,9 +40,14 @@ test('Bradesco: fluxo operacional transmite encargos cadastrados',()=>{
  const x=brFront({juros_percentual:4.5,multa_percentual:1.5},'56078-02');
  assert.equal(x.juros_percentual,4.5);assert.equal(x.multa_percentual,1.5);assert.equal(x.seuNumero,'56078-02');
 });
-test('Bradesco: permanece bloqueada a mudança PUT sem homologação',()=>{
+test('Bradesco: diagnóstico sem PUT e regularização V530 exige confirmação, prévia e reserva',()=>{
  assert.ok(br.includes("transmissao_autorizada:false"));
- assert.ok(!br.includes('https://openapi.bradesco.com.br/boleto/cobranca-altera/v1/alterar'));
+ const consulta=trecho(br,"if(action==='preparar-manutencao-encargos-v433'","if(action==='consultar-status-titulo')");
+ assert.doesNotMatch(consulta,/method\s*:\s*['"]PUT['"]/);
+ const fluxo=trecho(br,"if(['regularizacao-v530-listar'", "method:'PUT'");
+ for(const trava of ["if(executar&&(req.body?.confirmacao!==","if(!executar)return","if(plan.hash!==req.body.hash_previa)return","if(!Array.isArray(reserve)||reserve.length!==1)throw"])
+   assert.ok(fluxo.includes(trava),trava);
+ assert.ok(br.includes("if(/^confirmar-put-/.test(action))return json(res,409"));
 });
 test('BB: cobrança v2 tipo 2 - 5% ao mês, 2% multa no dia seguinte',()=>{
  const x=bbUtils({},'2026-11-18');
@@ -84,10 +89,12 @@ test('V488: painel exibe resposta campo por campo, sem alterar boleto',()=>{
 
 test('V489: prepara o contrato PUT na mesma consulta, sem transmitir nem consultar novamente',()=>{
   assert.ok(br.includes('function diagnosticoContratoPutBradescoV489('));
-  assert.ok(br.includes('diagnostico_put_v489:diagnosticoContratoPutBradescoV489(q.data,reg,auditoriaOriginais)'));
+  assert.ok(br.includes('const diagnosticoV489=diagnosticoContratoPutBradescoV489(q.data,reg,auditoriaOriginais,cfgBancoV511)'));
+ assert.ok(br.includes('diagnostico_put_v489:diagnosticoV489'));
   assert.ok(!br.includes("action==='executar-manutencao-encargos-v489'"));
   assert.ok(load('bradesco-piloto-v438.js').includes('j.diagnostico_put_v489?.campos'));
 });
 test('V489: dados bancários identificáveis são mascarados no inventário',()=>{
   assert.ok(br.includes('linhaDig|identTitDda|acessEsc|ctaCred|agencCred'));
 });
+

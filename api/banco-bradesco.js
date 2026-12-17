@@ -1,3 +1,4 @@
+const conferenciaV627=require('../lib/portal/conferencia-v627');
 const crypto=require('crypto');
 const enderecoV524=require('../endereco-normalizado-v524');
 function detalheRespostaBradesco(d){
@@ -232,17 +233,11 @@ function montarConsultaTituloBradesco(banco,reg){
     produto:String(produto),
     negociacao:String(negociacaoConsulta),
     nossoNumero:nosso,
-    sequencia:'0',
+    sequencia:0,
     status:'0'
   };
 }
-function dataBradescoIso(v){
-  const s=String(v??'').trim();
-  let m=s.match(/^(\d{2})(\d{2})(\d{4})$/);if(m)return `${m[3]}-${m[2]}-${m[1]}`;
-  m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(m)return `${m[3]}-${m[2]}-${m[1]}`;
-  m=s.match(/^(\d{4})(\d{2})(\d{2})$/);if(m)return `${m[1]}-${m[2]}-${m[3]}`;
-  return null;
-}
+function dataBradescoIso(v){return conferenciaV627.dataBradesco(v);}
 function numeroBradesco(v){if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)?n:null;}
 function interpretarConsultaBradesco(data,reg){
   const t=data?.titulo||data?.Titulo||data?.boleto||{};
@@ -254,7 +249,10 @@ function interpretarConsultaBradesco(data,reg){
   const venc=String(t?.dataVenctoBol||t?.dataVencto||reg?.vencimento||'').trim();
   const vencIso=dataBradescoIso(venc)||String(reg?.vencimento||'').slice(0,10);
   const hoje=new Date().toISOString().slice(0,10);
-  const pago=[13,61,62].includes(cod) || numeroBradesco(t?.vlrPagto)>0 || !!dataBradescoIso(t?.dtPagto);
+  const dataRecebida=dataBradescoIso(t?.dtPagto);
+  const dtPag=dataRecebida&&dataRecebida<=hoje?dataRecebida:null;
+  // Uma data recém-reconhecida de sete dígitos, sozinha, não liquida um título.
+  const pago=[13,61,62].includes(cod)||numeroBradesco(t?.vlrPagto)>0||!!(dtPag&&!/^\d{7}$/.test(String(t.dtPagto).trim()));
   const baixado=[51,52,53,54,55,56,57,58,59,60].includes(cod);
   const descontado=cod===65 || String(t?.corige35||'').toUpperCase()==='S';
   // V286: o estado retornado pelo Bradesco tem prioridade sobre o estado local.
@@ -264,7 +262,7 @@ function interpretarConsultaBradesco(data,reg){
   if(pago)statusNovo='pago';
   else if(baixado)statusNovo='cancelado';
   else statusNovo=(vencIso&&vencIso<hoje)?'vencido':'aberto';
-  const dtPag=dataBradescoIso(t?.dtPagto);
+
   return {codStatus:cod,descricao,statusNovo,pago,baixado,descontado,corige35:String(t?.corige35||'').toUpperCase()==='S',dataPagamento:dtPag,valorPago:numeroBradesco(t?.vlrPagto),valorTitulo:numeroBradesco(t?.valMoeda),valorBoleto:numeroBradesco(t?.valorMoedaBol),vencimento:vencIso,titulo:t};
 }
 
@@ -441,21 +439,31 @@ function alteracaoStatusV472(reg,upd,campos){
 async function sincronizarStatusBoletosBradesco(amb,entrada={}){
  const modo=String(entrada.modo||'');
  if(modo==='planejar')return planoBancarioV625.planejar('bradesco',entrada,supabaseRest);
- const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta';
+ const select='id,numero_nf,parcela_numero,parcela_total,valor,nosso_numero,banco_nosso_numero,banco,status,vencimento,linha_digitavel,codigo_barras,bradesco_descontado,bradesco_status_detalhe,bradesco_data_pagamento,bradesco_valor_pago,bradesco_valor_creditado,bradesco_ultima_consulta,j627:banco_resposta->titulo->>valPerm,m627:banco_resposta->titulo->>valMulta,c627:banco_resposta->titulo->>codComisPerm,dj627:banco_resposta->titulo->>diasJuros,dm627:banco_resposta->titulo->>diasMulta,cm627:banco_resposta->titulo->>codValMul';
+ // Projetar somente campos de encargos. Em instalações sem projeção JSON, manter a consulta de status.
+ let projecao=true;
+ const ler=async query=>{
+  try{return await supabaseRest('cobrancas_bancarias',{query})}
+  catch(e){
+   if(!/json|select|operator|column|schema|parse/i.test(String(e.message)))throw e;
+   projecao=false;
+   return supabaseRest('cobrancas_bancarias',{query:query.replace(select,select.split(',j627:')[0])});
+  }
+ };
  let candidatos=[],idsSolicitados=[];
  if(modo==='lote'){
   idsSolicitados=idsSincronizacaoV472(entrada);
-  const rows=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.bradesco&id=in.(${idsSolicitados.join(',')})&select=${select}&limit=25`});
+  const rows=await ler(`?banco=eq.bradesco&id=in.(${idsSolicitados.join(',')})&select=${select}&limit=25`);
   const mapa=new Map((rows||[]).map(r=>[String(r.id),r]));
   candidatos=idsSolicitados.map(id=>mapa.get(id)).filter(Boolean);
  }else if(entrada.id){
   const id=String(entrada.id);
   if(!/^[0-9a-f-]{36}$/i.test(id))throw new Error('ID do boleto Bradesco inválido.');
-  candidatos=await supabaseRest('cobrancas_bancarias',{query:`?id=eq.${encodeURIComponent(id)}&banco=eq.bradesco&select=${select}&limit=1`});
+  candidatos=await ler(`?id=eq.${encodeURIComponent(id)}&banco=eq.bradesco&select=${select}&limit=1`);
  }else{
   // Compatibilidade com navegador antigo: pequeno lote rotativo de status.
   const limite=Math.max(1,Math.min(80,Number(entrada.limite||20)));
-  const rows=await supabaseRest('cobrancas_bancarias',{query:`?banco=eq.bradesco&select=${select}&order=bradesco_ultima_consulta.asc.nullsfirst&limit=${limite}`});
+  const rows=await ler(`?banco=eq.bradesco&select=${select}&order=bradesco_ultima_consulta.asc.nullsfirst&limit=${limite}`);
   candidatos=Array.isArray(rows)?rows:[];
  }
  const resumo={consultados:0,concluidos:0,atualizados:0,sem_alteracao:0,novos_pagos:0,pagos:0,descontados:0,recuperados_transporte:0,erros:[]};
@@ -484,7 +492,10 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
     bradesco_status_detalhe:sit.descricao||bradescoStatusDescricao(sit.codStatus)||null,
     bradesco_data_pagamento:sit.dataPagamento,
     bradesco_valor_pago:sit.valorPago,bradesco_valor_creditado:null};
-   const mudou=alteracaoStatusV472(reg,upd,campos);
+   const t=q.data?.titulo;
+   const encargoMudou=projecao&&t&&[['j627','valPerm'],['m627','valMulta'],['c627','codComisPerm'],['dj627','diasJuros'],['dm627','diasMulta'],['cm627','codValMul']]
+    .some(([alias,k])=>t[k]!=null&&String(reg[alias]??'')!==String(t[k]));
+   const mudou=alteracaoStatusV472(reg,upd,campos)||encargoMudou;
    if(mudou)await supabaseRest('cobrancas_bancarias',{method:'PATCH',query:`?id=eq.${encodeURIComponent(reg.id)}`,body:{...upd,bradesco_ultima_consulta:agora,banco_resposta:q.data,atualizado_em:agora}});
    resumo.consultados++;resumo.concluidos++;if(q.retentativas_transporte>0)resumo.recuperados_transporte++;if(mudou)resumo.atualizados++;else resumo.sem_alteracao++;
    if(sit.pago)resumo.pagos++;
@@ -931,6 +942,7 @@ function relatorioUnicoBradescoV508({consulta,registro,situacao,auditoria,contra
 }
 
 function montarPayloadRegistroReal(body,banco){
+  conferenciaV627.validarEmissao(body,'bradesco');
   const dig=v=>String(v||'').replace(/\D/g,'');
   // V252: a API de registro do Bradesco rejeita caracteres especiais em campos
   // de endereço. Normalizamos somente o payload enviado ao banco; o cadastro
