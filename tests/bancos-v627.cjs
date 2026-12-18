@@ -76,3 +76,39 @@ test('sync Bradesco preserva rejeições e grava alteração isolada de encargos
  Object.assign(reg,{j627:'200',m627:'200',c627:'1',cm627:'2',dj627:'1',dm627:'1'});
  assert.equal((await sync()).sem_alteracao,1);assert.equal(escritas.length,1);
 });
+test('V632: código 13 incompleto mantém título aberto e distinto de falhas e pagamentos parciais',()=>{
+ const ctx={conferenciaV627:v};
+ vm.runInNewContext(parse+trecho(br,'function protegerHistoricoV628','function filtroStatusV628'),ctx);
+ const x={...reg,status:'aberto'};
+ const conferir=campos=>ctx.protegerHistoricoV628(x,ctx.interpretarConsultaBradesco({titulo:{...titulo,codStatus:13,...campos}},x));
+ assert.throws(()=>conferir({}),e=>e.categoria==='AGUARDA_LIQUIDACAO'&&e.publicStatus===409);
+ for(const campos of [{codStatus:61},{codStatus:62},{dtPagto:31022024},{vlrPagto:100},{vlrPagto:'inválido'}])
+  assert.throws(()=>conferir(campos),e=>!e.categoria&&/Pagamento não confirmado/.test(e.message));
+ assert.doesNotThrow(()=>conferir({vlrPagto:1200,dtPagto:6102024}));
+ assert.equal(x.status,'aberto');
+});
+test('V632: discriminar só com retorno de pagamento identificado e valores fechados',()=>{
+ const ctx={cobMoeda:String};vm.runInNewContext(front,ctx);
+ const n={nossoNumero:'0001234567890',dataPagamento:'2026-12-17',dataVencimento:'2026-12-16',valorBoleto:'680.09',valorPagamento:'694.82',valorAbatimento:'0.00','valorDesc.':'0.00',valorJuros:'1.13',valorMulta:'13.60'};
+ const x={banco:'bradesco',nosso_numero:'01234567890',valor:'680.09',bradesco_valor_pago:'694.82',bradesco_data_pagamento:n.dataPagamento,vencimento:n.dataVencimento,status:'pago'};
+ const mostrar=notificacaoPagamento=>ctx.encargosPagosV632({...x,banco_resposta:{titulo:{valPerm:113,valMulta:200},notificacaoPagamento}});
+ assert.match(mostrar(n),/Juros pagos 1.13.*Multa paga 13.6/);
+ for(const item of [null,{...n,valorMulta:undefined},{...n,valorJuros:'1.14'},{...n,nossoNumero:'2'},{...n,dataPagamento:'2026-12-18'}])
+  assert.match(mostrar(item),/14.73.*não discriminados/);
+});
+test('V632: reaproveitar somente liquidação comprovada do dia e respeitar consulta completa',async()=>{
+ const agora=Date.parse('2026-12-18T14:00:00Z');
+ const p={...reg,status:'pago',bradesco_valor_pago:1200,bradesco_status_detalhe:'PAGO',bradesco_ultima_consulta:'2026-12-18T13:30:00Z',bradesco_data_pagamento:'2026-12-17',cod:'61'};
+ const rest=async()=>[p,{...p,id:'2',cod:'13'},{...p,id:'3',status:'aberto'}];
+ assert.deepEqual((await plano.planejar('bradesco',{},rest,agora)).ids,['3','2']);
+ assert.equal((await plano.planejar('bradesco',{forcar:true},rest,agora)).ids.length,3);
+ assert.equal(plano.preservar('bradesco',p,agora+86400000),'');
+});
+test('V632: diagnóstico HTTP 400 não revela valores, parâmetros ou dados do erro',async()=>{
+ const logs=[],ctx={URL,Request,Response,Headers,usuarioLogado:{},portalSessaoExpirando:false,SUPABASE_URL:'https://example.org',console:{warn:(...a)=>logs.push(a)},fetch:async()=>Response.json({code:'PGRST100',message:'privado'},{status:400})};
+ vm.runInNewContext(trecho(js,'async function financeiro02Fetch','let registroNotificacaoMobile'),ctx);
+ const r=await ctx.financeiro02Fetch('https://example.org/rest/v1/exemplo?select=privado');
+ assert.equal((await r.json()).message,'privado');
+ await new Promise(resolve=>setTimeout(resolve,25));
+ assert.deepEqual(logs,[['[Portal HTTP 400]','GET','exemplo','PGRST100']]);
+});

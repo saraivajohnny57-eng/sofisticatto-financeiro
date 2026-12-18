@@ -455,7 +455,14 @@ function protegerHistoricoV628(reg,sit){
    if(/^\d+$/.test(abat)&&Number(abat)>0)motivos.push('abatimento informado '+reais(Number(abat)/100));
    motivos.push('verifique abatimento, desconto ou pagamento parcial');
   }
-  throw Error('Pagamento não confirmado. '+motivos.join(' • ')+'. Histórico preservado.');
+  const aguardando=sit.codStatus===13&&['aberto','vencido'].includes(reg.status)&&
+   !sit.dataPagamento&&[null,0].includes(sit.valorPago)&&
+   /^0*$/.test(String(sit.titulo?.dtPagto??'').trim())&&/^0*(?:\.0+)?$/.test(String(sit.titulo?.vlrPagto??'').trim());
+  const prefixo=aguardando?'Bradesco 13 • Pago no dia. Aguardando confirmação de data e valor.':
+   'Bradesco '+Number(sit.codStatus)+' • Pagamento não confirmado. '+motivos.join(' • ')+'.';
+  const erro=Error(prefixo+' Histórico preservado.');
+  if(aguardando){erro.categoria='AGUARDA_LIQUIDACAO';erro.publicStatus=409}
+  throw erro;
  }
 }
 function filtroStatusV628(reg){
@@ -531,7 +538,7 @@ async function sincronizarStatusBoletosBradesco(amb,entrada={}){
    if(sit.pago)resumo.pagos++;
     if(reg.status!=='pago'&&upd.status==='pago')resumo.novos_pagos++;
    if(sit.descontado)resumo.descontados++;
-  }catch(e){resumo.consultados++;resumo.erros.push({id:reg.id,numero_nf:reg.numero_nf||null,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero||null,erro:String(e.message||e).slice(0,300)});}
+  }catch(e){resumo.consultados++;resumo.erros.push({id:reg.id,categoria:e.categoria,numero_nf:reg.numero_nf||null,parcela_numero:reg.parcela_numero,parcela_total:reg.parcela_total,status_anterior:reg.status,nosso_numero:reg.nosso_numero||null,erro:String(e.message||e).slice(0,300)});}
  };
  for(let i=0;i<candidatos.length;i+=4)await Promise.all(candidatos.slice(i,i+4).map(processar));
  return resumo;
@@ -3375,7 +3382,7 @@ function prepararRegularizacaoV530(banco,ret,local){
     return json(res,400,{ok:false,erro:'Ação inválida.'});
   }catch(e){
     if(registroV562)await auditoriaV562.finalizar(registroV562,'sem_confirmacao',null,null);
-    if(e.publicStatus)return json(res,e.publicStatus,{ok:false,erro:e.message});
+    if(e.publicStatus)return json(res,e.publicStatus,{ok:false,erro:e.message,categoria:e.categoria});
     console.error('[BANCO-BRADESCO]',action,e);
     const upstream=Number(e?.http_status)||0;
     const statusHttp=(upstream>=400&&upstream<=599)?upstream:500;
