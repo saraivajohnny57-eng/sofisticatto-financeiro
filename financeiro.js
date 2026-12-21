@@ -9700,7 +9700,7 @@ function textoPeriodoVencimentoV316(ini,fim){
   return 'Todos os vencimentos';
 }
 // Prévia de relatórios HTML no mesmo balão dos canhotos, sem modificar CSS de impressão.
-function visualizarRelatorioNoBalaoSofisticatto(nome,html){
+function visualizarRelatorioNoBalaoSofisticatto(nome,html,salvarPdf=null){
   const fundo=document.createElement('div'),painel=document.createElement('div'),barra=document.createElement('div'),frame=document.createElement('iframe');
   fundo.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#161126bb;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
   painel.style.cssText='background:white;border-radius:12px;overflow:hidden;width:min(1120px,100%);height:94vh;display:flex;flex-direction:column';
@@ -9712,7 +9712,12 @@ function visualizarRelatorioNoBalaoSofisticatto(nome,html){
   const tecla=e=>{if(e.key==='Escape')fechar()};
   const imprimir=()=>{frame.contentWindow?.focus();frame.contentWindow?.print()};
   const baixar=()=>{const doc=frame.contentDocument;if(!doc)return;const conteudo=doc.documentElement.outerHTML;const blob=new Blob([conteudo],{type:'text/html;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=nome.replace(/\\.pdf$/i,'.html');a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)};
-  barra.append(titulo,botao('Imprimir',imprimir),botao('Salvar relatório',baixar),botao('Fechar',fechar));painel.append(barra,frame);fundo.appendChild(painel);document.body.appendChild(fundo);document.addEventListener('keydown',tecla);
+  const salvar=salvarPdf?botao('Salvar em PDF',async()=>{
+    salvar.disabled=true;salvar.textContent='Gerando PDF…';
+    try{await salvarPdf()}catch{alert('Não foi possível gerar o PDF. Tente novamente ou use Imprimir e selecione Salvar como PDF.')}
+    finally{salvar.disabled=false;salvar.textContent='Salvar em PDF'}
+  }):botao('Salvar relatório',baixar);
+  barra.append(titulo,botao('Imprimir',imprimir),salvar,botao('Fechar',fechar));painel.append(barra,frame);fundo.appendChild(painel);document.body.appendChild(fundo);document.addEventListener('keydown',tecla);
   // srcdoc preserva @page e regras CSS do relatório, sem abrir aba externa.
   frame.srcdoc=html;fundo.onclick=e=>{if(e.target===fundo)fechar()};
 }

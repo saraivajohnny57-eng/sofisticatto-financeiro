@@ -143,7 +143,7 @@ const Analise633=(()=>{
   const nota='A análise usa o último status salvo, inclusive quando a nova consulta falha. Cancelados fora dos gráficos e totais • '+cancelados+'. Outros excluídos por falta de emissão ou dados inválidos • '+(excluidos-cancelados)+'.';
   if(!g.n){out.textContent='Nenhum boleto encontrado. '+nota;return}
   el('print635').disabled=false;
-  el('print635').onclick=imprimir;
+  el('print635').onclick=()=>imprimir({g,grupos,bancos,ordem,label,nota,modo,de,ate});
   const label=k=>modo==='ano'?k:modo==='mes'?meses[+k.slice(5)-1].slice(0,3)+'/'+k.slice(0,4):dataBR(k);
   const max=Math.max(...grupos.map(([,v])=>v.total));
   const legenda=nomes.map((n,i)=>`<div class="leg633"><span><i class="cor633${i}"></i>${n} (${g.qtd[i]})</span><b>${pct(g.valor[i],g.total)}</b></div>`).join('');
@@ -170,7 +170,102 @@ const Analise633=(()=>{
    ${[...grupos,['',g]].map(([k,v])=>`<tr><td>${k?label(k):'Total'}</td>${celulas(v)}</tr>`).join('')}</tbody></table></div>
    <p>Em aberto e vencidos mostram apenas títulos sem desconto bancário. Os descontados aparecem em grupos próprios conforme o vencimento. Após a baixa por pagamento, o título entra somente em Pagos. O percentual pago usa valores nominais. ${nota}</p>`;
  }
- async function imprimir(){
+ async function gerarPdf(lib,{g,grupos,bancos,ordem,label,nota,modo,logo,legenda,data}){
+  const {PDFDocument,StandardFonts,rgb,PageSizes}=lib;
+  const doc=await PDFDocument.create();
+  doc.setTitle('Análise de boletos • Sofisticatto');
+  const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
+  const imagem=logo.startsWith('data:image/png')?await doc.embedPng(logo):await doc.embedJpg(logo);
+  const cor=h=>rgb(...h.match(/../g).map(x=>parseInt(x,16)/255));
+  const cores=['087f72','6555b4','d88a12','cc484e','82452e'].map(cor);
+  const roxo=cor('332b60'),claro=cor('f3f2fa'),cinza=cor('595670'),branco=cor('ffffff');
+  const [H,W]=PageSizes.A4,L=26,R=W-L,w=R-L;
+  let pg;
+  const box=(x,y,width,height,color)=>pg.drawRectangle({x,y:H-y-height,width,height,color});
+  function txt(value,x,y,size=9,font=regular,color=roxo,right=false,limit=w){
+   const str=String(value).replace(/[\u00a0\u202f]/g,' ');
+   const width=font.widthOfTextAtSize(str,size);
+   if(width>limit)size*=limit/width;
+   pg.drawText(str,{x:right?x-font.widthOfTextAtSize(str,size):x,y:H-y,size,font,color});
+  }
+  const cols=[110,44,100,94,94,103,90,104,w-739];
+  function linha(items,y,forte=false){
+   if(forte)box(L,y,w,17,claro);
+   let x=L;
+   items.forEach((v,i)=>{
+    txt(v,i?x+cols[i]-4:x+4,y+11.5,8,forte?bold:regular,roxo,!!i,cols[i]-8);
+    x+=cols[i];
+   });
+  }
+  function valores(nome,v,y,total){
+   linha([nome,v.n,moeda(v.total),...v.valor.map(moeda),pct(v.valor[0],v.total)],y,total);
+  }
+  const max=Math.max(...grupos.map(([,v])=>v.total));
+  const paginas=[grupos.slice(0,7)];
+  for(let i=7;i<grupos.length;i+=11)paginas.push(grupos.slice(i,i+11));
+  paginas.forEach((parte,idx)=>{
+   pg=doc.addPage([W,H]);
+   const dim=imagem.scaleToFit(96,41);
+   pg.drawImage(imagem,{x:L,y:H-39-dim.height/2,...dim});
+   txt('Análise de boletos',L+111,35,17,bold);
+   txt(legenda,L+111,51,9,regular,cinza,false,485);
+   txt('COBRANÇA BANCÁRIA',R,33,9,bold,roxo,true);
+   txt(data+' • Brasília',R,49,8,regular,cinza,true);
+   box(L,63,w,1.4,roxo);
+   const card=(w+6)/6;
+   ['Carteira • '+g.n+' boletos',...nomes].forEach((n,i)=>{
+    const x=L+i*card;
+    box(x,74,card-6,41,i?claro:roxo);
+    box(x,74,card-6,2,i?cores[i-1]:roxo);
+    txt(n,x+7,89,8,bold,i?cinza:branco);
+    txt(moeda(i?g.valor[i-1]:g.total),x+7,106,12,bold,i?roxo:branco,false,card-20);
+   });
+   txt(modo==='semana'?'Valor por semana • início na segunda-feira':modo==='mes'?'Valor por mês':'Valor por ano',L,135,10,bold);
+   txt('Distribuição por valor • carteira inteira do filtro',L+478,135,10,bold);
+   const passo=Math.min(19,150/parte.length);
+   parte.forEach(([k,v],j)=>{
+    let x=L+58;
+    const y=146+j*passo;
+    txt(label(k),L,y+8,8);
+    box(x,y,315,9,claro);
+    v.valor.forEach((n,i)=>{const dx=315*n/max;if(dx)box(x,y,dx,9,cores[i]);x+=dx});
+    txt(moeda(v.total),L+460,y+8,8,bold,roxo,true,81);
+   });
+   let ang=-Math.PI/2;
+   const ponto=a=>[52*Math.cos(a),52*Math.sin(a)].join(' ');
+   g.valor.forEach((n,i)=>{
+    const fim=ang+2*Math.PI*n/g.total;
+    if(n===g.total)pg.drawCircle({x:L+535,y:H-207,size:52,color:cores[i]});
+    else if(n)pg.drawSvgPath('M 0 0 L '+ponto(ang)+' A 52 52 0 '+(n>g.total/2?1:0)+' 1 '+ponto(fim)+' Z',{x:L+535,y:H-207,color:cores[i]});
+    ang=fim;
+    box(L+599,161+i*21,8,8,cores[i]);
+    txt(nomes[i]+' ('+g.qtd[i]+')',L+612,168+i*21,8);
+    txt(pct(n,g.total),R,168+i*21,8,bold,roxo,true);
+   });
+   let y=idx?317:285;
+   const titulos=['Boletos','Total',...nomes,'% pago'];
+   if(!idx){
+    txt('Comparativo por banco',L,y,10,bold);
+    linha(['Banco • participação',...titulos],y+7,true);y+=24;
+    for(const id of ordem){
+     const v=bancos.get(id);
+     valores(({bb:'Banco do Brasil',bradesco:'Bradesco',outros:'Outros'})[id]+' • '+pct(v.total,g.total),v,y);
+     box(L,y,2,15,cor(id==='bb'?'ffdf00':id==='bradesco'?'cc092f':'888888'));y+=17;
+    }
+    y+=16;
+   }
+   txt('Desempenho por período',L,y,10,bold);
+   linha([modo==='semana'?'Início da semana':'Período',...titulos],y+7,true);y+=24;
+   for(const [k,v] of parte){valores(label(k),v,y);y+=17}
+   if(idx===paginas.length-1)valores('Total do filtro',g,y,true);
+   box(L,555,w,1,claro);
+   txt('Valores nominais • Pagos entram uma única vez. Os títulos em aberto e vencidos estão separados conforme o desconto bancário.',L,567,7.5,regular,cinza);
+   txt(nota,L,579,7,regular,cinza,false,w-70);
+   txt((idx+1)+' / '+paginas.length,R,577,9,bold,roxo,true);
+  });
+  return doc.save();
+ }
+ async function imprimir(snapshot){
   if(!acesso()||el('print635').disabled)return;
   const token=versao,btn=el('print635'),user=usuarioLogado;
   const corpo=el('graf633').innerHTML;
@@ -209,10 +304,21 @@ const Analise633=(()=>{
     .a633 table{font-size:10px}.a633 table :is(th,td){padding:4px}
     .a633 th{position:static;white-space:normal}thead{display:table-header-group}tr,.cards633{break-inside:avoid}
     .a633 p{border-top:1px solid #ddd;padding-top:6px;line-height:1.4}
-    </style></head><body><header><img src="${logo}" alt="Sofisticatto Cosméticos"><div><strong>Análise de boletos</strong>${legenda}</div><small>COBRANÇA BANCÁRIA<br>${data} • Brasília</small></header><main class="a633" id="graf633">${corpo}</main></body></html>`);
+    </style></head><body><header><img src="${logo}" alt="Sofisticatto Cosméticos"><div><strong>Análise de boletos</strong>${legenda}</div><small>COBRANÇA BANCÁRIA<br>${data} • Brasília</small></header><main class="a633" id="graf633">${corpo}</main></body></html>`,async()=>{
+     if(!acesso()||usuarioLogado!==user)throw Error();
+     await carregarScriptUmaVez('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js','PDFLib');
+     const img=logo.startsWith('data:')?logo:await imagemUrlParaDataUrlRelatorio(logo);
+     const bytes=await gerarPdf(window.PDFLib,{...snapshot,logo:img,legenda,data});
+     if(!acesso()||usuarioLogado!==user)throw Error();
+     const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+     const a=document.createElement('a');
+     a.href=url;a.download='Sofisticatto_Analise_Boletos_'+(snapshot.de||'inicio')+'_'+(snapshot.ate||'fim')+'.pdf';
+     document.body.appendChild(a);a.click();a.remove();
+     setTimeout(()=>URL.revokeObjectURL(url),30000);
+    });
   }catch{alert('Não foi possível preparar a prévia. Recarregue a análise e tente novamente.')}
   finally{if(token===versao&&el('graf633').innerHTML===corpo)btn.disabled=false}
  }
- return {permitido,calcular,configurar,abrir,resumo,mes,liquidacoes};
+ return {gerarPdf,permitido,calcular,configurar,abrir,resumo,mes,liquidacoes};
 })();
 if(typeof module!=='undefined')module.exports=Analise633;

@@ -55,7 +55,7 @@ test('navegação, acesso direto, paginação, ano completo e seleção do mês'
   let relatorio='';
   ctx.imagemUrlParaDataUrlRelatorio=async()=> 'data:image/jpeg;base64,AAAA';
   ctx.RELATORIO_LOGO_OFICIAL_V478='/assets/sofisticatto-logo.jpeg';
-  ctx.visualizarRelatorioNoBalaoSofisticatto=(_,html)=>{relatorio=html};
+  ctx.visualizarRelatorioNoBalaoSofisticatto=(_,html,salvar)=>{assert.equal(typeof salvar,'function');relatorio=html};
   el('css635').sheet={cssRules:[]};
   for(const id of ['base633','bank633','modo633'])el(id).selectedOptions=[{textContent:el(id).value||'Todos os bancos'}];
   await el('print635').onclick();
