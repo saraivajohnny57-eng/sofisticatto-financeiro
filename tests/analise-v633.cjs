@@ -11,7 +11,7 @@ test('centavos, vencidos, semana entre anos, banco e emissão local',()=>{
  const x={banco:'bb',status:'aberto',vencimento:'2026-12-31',valor:'1.10',emitido_em:'2026-12-01T01:00:00Z'};
  const rows=[x,{...x,status:'pago',valor:0.2},{...x,banco:'bradesco',vencimento:'2027-01-01'},{...x,status:'cancelado'}];
  const r=calcular(rows,{modo:'semana',agora:'2027-01-01'});
- assert.deepEqual(r.geral.valor,[20,110,110,0]);assert.equal(r.geral.total,240);
+ assert.deepEqual(r.geral.valor,[20,110,0,110,0]);assert.equal(r.geral.total,240);
  assert.equal(r.grupos.length,1);assert.equal(r.grupos[0][0],'2026-12-28');
  assert.equal(calcular(rows,{modo:'ano'}).grupos.length,2);
  assert.equal(calcular(rows,{banco:'bb'}).geral.n,2);
@@ -65,6 +65,7 @@ test('navegação, acesso direto, paginação, ano completo e seleção do mês'
   assert.match(relatorio,/A4 landscape/);
   assert.match(relatorio,/Banco do Brasil/);
   assert.match(relatorio,/Abertos descontados/);
+  assert.equal(relatorio.split("<th>Vencidos descontados</th>").length,3);
   el('m633').value='02';el('m633').onchange();
   assert.equal(el('ate633').value,'2026-02-28');
   assert.equal(el('modo633').value,'semana');
@@ -78,7 +79,7 @@ test('status salvo vale no período e cancelados ficam fora dos valores',()=>{
  const out=calcular(rows);
  assert.equal(out.cancelados,1);
  assert.equal(out.geral.total,20000);
- assert.deepEqual(out.geral.qtd,[2,0,0,0]);
+ assert.deepEqual(out.geral.qtd,[2,0,0,0,0]);
  assert.equal(calcular(rows,{de:'2026-12-01'}).geral.n,0);
 });
 test('consulta BB separa confirmações novas, pagos preservados e cancelados',async()=>{
@@ -99,9 +100,21 @@ test('abertos descontados por banco sem duplicar pagos, vencidos ou cancelados',
  const br={...bb,banco:'bradesco',bradesco_descontado:true,valor:10};
  const rows=[bb,br,{...br,bradesco_descontado:false},{...bb,status:'pago'},{...br,vencimento:'2026-12-20'},{...bb,status:'cancelado'}];
  const r=calcular(rows,{agora:'2026-12-21'});
- assert.deepEqual(r.geral.valor,[1234,1000,1000,2234]);
+ assert.deepEqual(r.geral.valor,[1234,1000,2234,0,1000]);
  assert.equal(r.geral.total,5468);
  assert.equal(r.bancos.get('bb').total,2468);
  assert.equal(r.bancos.get('bradesco').total,3000);
- assert.deepEqual(calcular(rows,{banco:'bradesco',agora:'2026-12-21'}).geral.valor,[0,1000,1000,1000]);
+ assert.deepEqual(calcular(rows,{banco:'bradesco',agora:'2026-12-21'}).geral.valor,[0,1000,1000,0,1000]);
+});
+test('carteira anual em cinco grupos exclusivos, por período e banco',()=>{
+ const rows=[['pago',true,341,61034372],['aberto',false,4,797866],['aberto',true,67,9608102],['vencido',false,14,5824877],['vencido',true,26,5127366]].flatMap(([status,desc,n,soma])=>Array.from({length:n},(_,i)=>({
+  status,banco:i%2?'bb':'bradesco',bb_descontado:desc,bradesco_descontado:desc,
+  vencimento:status==='aberto'?'2026-12-21':'2026-11-01',
+  valor:(Math.floor(soma/n)+Number(i<soma%n))/100
+ })));
+ const r=calcular(rows,{agora:'2026-12-21'});
+ assert.deepEqual(r.geral.qtd,[341,4,67,14,26]);
+ assert.deepEqual(r.geral.valor,[61034372,797866,9608102,5824877,5127366]);
+ assert.equal(r.geral.total,82392583);
+ for(const partes of [r.grupos,[...r.bancos]]) for(let i=0;i<5;i++)assert.equal(partes.reduce((s,[,v])=>s+v.valor[i],0),r.geral.valor[i]);
 });

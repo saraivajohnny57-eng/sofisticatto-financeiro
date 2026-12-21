@@ -10,8 +10,8 @@ const Analise633=(()=>{
  const moeda=n=>real.format(n/100);
  const pct=(n,t)=>t?(100*n/t).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
  const meses='Janeiro Fevereiro Março Abril Maio Junho Julho Agosto Setembro Outubro Novembro Dezembro'.split(' ');
- const nomes=['Pagos','Em aberto','Vencidos','Abertos descontados'];
- const novo=()=>({valor:[0,0,0,0],qtd:[0,0,0,0],total:0,n:0});
+ const nomes=['Pagos','Em aberto','Abertos descontados','Vencidos','Vencidos descontados'];
+ const novo=()=>({valor:Array(nomes.length).fill(0),qtd:Array(nomes.length).fill(0),total:0,n:0});
  function chave(s,modo){
   if(modo==='ano')return s.slice(0,4);
   if(modo==='mes')return s.slice(0,7);
@@ -31,7 +31,8 @@ const Analise633=(()=>{
    if(!['aberto','pago','vencido'].includes(x.status)||!Number.isSafeInteger(v)||v<=0){excluidos++;continue}
    const bancoId=['bb','bradesco'].includes(x.banco)?x.banco:'outros';
    const descontado=bancoId==='bb'?x.bb_descontado===true:bancoId==='bradesco'&&x.bradesco_descontado===true;
-   const i=x.status==='pago'?0:x.status==='vencido'||x.vencimento&&x.vencimento<agora?2:descontado?3:1;
+   const vencido=x.status==='vencido'||(x.vencimento&&x.vencimento<agora);
+   const i=x.status==='pago'?0:(vencido?3:1)+Number(descontado);
    const k=chave(s,modo);
    if(!grupos.has(k))grupos.set(k,novo());
    if(!bancos.has(bancoId))bancos.set(bancoId,novo());
@@ -56,9 +57,9 @@ const Analise633=(()=>{
   const m=el('mes633').value;
   const {geral:g}=calcular(lista,m?{de:m+'-01',ate:m+'-31'}:{});
   el('cobKpiPagos').textContent=g.qtd[0];
-  el('cobKpiAbertos').textContent=g.qtd[1]+g.qtd[3];
-  el('cobKpiVencidos').textContent=g.qtd[2];
-  el('cobKpiTotal').textContent=moeda(g.valor[1]+g.valor[2]+g.valor[3]);
+  el('cobKpiAbertos').textContent=g.qtd[1]+g.qtd[2];
+  el('cobKpiVencidos').textContent=g.qtd[3]+g.qtd[4];
+  el('cobKpiTotal').textContent=moeda(g.total-g.valor[0]);
   el('nota633').textContent=(m?meses[+m.slice(5)-1]+' de '+m.slice(0,4):'Todo o período')+' • '+g.n+' boletos nos filtros da lista. O mês altera apenas os indicadores.';
  }
  async function liquidacoes(){
@@ -148,12 +149,12 @@ const Analise633=(()=>{
   const legenda=nomes.map((n,i)=>`<div class="leg633"><span><i class="cor633${i}"></i>${n} (${g.qtd[i]})</span><b>${pct(g.valor[i],g.total)}</b></div>`).join('');
   const segmentos=v=>v.valor.map((n,i)=>`<span class="cor633${i}" style="width:${100*n/max}%"></span>`).join('');
   let soma=0;
-  const fatias=['#087f72','#6555b4','#cc484e','#d88a12'].map((cor,i)=>{
+  const fatias=['#087f72','#6555b4','#d88a12','#cc484e','#82452e'].map((cor,i)=>{
    const inicio=soma;soma+=g.valor[i];
    return cor+' '+(100*inicio/g.total)+'% '+(100*soma/g.total)+'%';
   }).join(',');
-  const colunas='<th>Boletos</th><th>Total</th><th>Pagos</th><th>Em aberto</th><th>Abertos descontados</th><th>Vencidos</th><th>% pago</th>';
-  const celulas=v=>`<td>${v.n}</td>${[v.total,v.valor[0],v.valor[1],v.valor[3],v.valor[2]].map(n=>'<td>'+moeda(n)+'</td>').join('')}<td>${pct(v.valor[0],v.total)}</td>`;
+  const colunas='<th>Boletos</th><th>Total</th>'+nomes.map(n=>'<th>'+n+'</th>').join('')+'<th>% pago</th>';
+  const celulas=v=>`<td>${v.n}</td>${[v.total,...v.valor].map(n=>'<td>'+moeda(n)+'</td>').join('')}<td>${pct(v.valor[0],v.total)}</td>`;
   const ordem=['bb','bradesco','outros'].filter(b=>bancos.has(b));
   const participacao=ordem.map(b=>`<span class="${b}" style="width:${100*bancos.get(b).total/g.total}%"></span>`).join('');
   const porBanco=ordem.map(b=>{
@@ -167,7 +168,7 @@ const Analise633=(()=>{
    <h3>Comparativo por banco</h3><div class="part635" aria-hidden="true">${participacao}</div><div class="rol633"><table><thead><tr><th>Banco • % da carteira</th>${colunas}</tr></thead><tbody>${porBanco}</tbody></table></div>
    <h3>Desempenho por período</h3><div class="rol633"><table class="periodos635"><thead><tr><th>${modo==='semana'?'Início da semana':'Período'}</th>${colunas}</tr></thead><tbody>
    ${[...grupos,['',g]].map(([k,v])=>`<tr><td>${k?label(k):'Total'}</td>${celulas(v)}</tr>`).join('')}</tbody></table></div>
-   <p>Em aberto e abertos descontados são grupos separados de títulos a vencer ou com vencimento hoje. Pagos e vencidos prevalecem sobre a marca de desconto. O percentual pago usa valores nominais. ${nota}</p>`;
+   <p>Em aberto e vencidos mostram apenas títulos sem desconto bancário. Os descontados aparecem em grupos próprios conforme o vencimento. Após a baixa por pagamento, o título entra somente em Pagos. O percentual pago usa valores nominais. ${nota}</p>`;
  }
  async function imprimir(){
   if(!acesso()||el('print635').disabled)return;
@@ -194,11 +195,11 @@ const Analise633=(()=>{
     header small{text-align:right;line-height:1.6}
     .a633{margin:0;font:11px Arial}.a633 small,.a633 p{font-size:10px}
     .cards633,.plots633{margin:9px 0;gap:8px}
-    .cards633{grid-template-columns:repeat(5,1fr)}
-    .cards633 strong{font-size:15px;margin-top:4px}
+    .cards633{grid-template-columns:repeat(6,1fr)}
+    .cards633 strong{font-size:14px;margin-top:4px}
     .cards633>div,.plots633>div{padding:9px;border-radius:8px}
-    .plots633{display:block;position:relative;min-height:222px}
-    .plots633>div:first-child{width:69%;min-height:222px}
+    .plots633{display:block;position:relative;min-height:242px}
+    .plots633>div:first-child{width:69%;min-height:242px}
     .plots633>div:last-child{position:absolute;top:0;right:0;width:30%}
     .pizza633{width:90px;height:90px;margin:6px auto}
     .bar633,.leg633{font-size:10px;min-height:0;margin:5px 0;break-inside:avoid}
@@ -206,7 +207,7 @@ const Analise633=(()=>{
     .a633 h3{font-size:13px;margin:7px 0 4px;break-after:avoid}
     .rol633{margin:0;max-height:none;overflow:visible}
     .a633 table{font-size:10px}.a633 table :is(th,td){padding:4px}
-    .a633 th{position:static}thead{display:table-header-group}tr,.cards633{break-inside:avoid}
+    .a633 th{position:static;white-space:normal}thead{display:table-header-group}tr,.cards633{break-inside:avoid}
     .a633 p{border-top:1px solid #ddd;padding-top:6px;line-height:1.4}
     </style></head><body><header><img src="${logo}" alt="Sofisticatto Cosméticos"><div><strong>Análise de boletos</strong>${legenda}</div><small>COBRANÇA BANCÁRIA<br>${data} • Brasília</small></header><main class="a633" id="graf633">${corpo}</main></body></html>`);
   }catch{alert('Não foi possível preparar a prévia. Recarregue a análise e tente novamente.')}

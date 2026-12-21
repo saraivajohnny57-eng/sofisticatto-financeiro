@@ -18,8 +18,8 @@
 #arquivo633,.filtros633,.cards633>div,.plots633>div{border:1px solid #e4e0ef;border-radius:14px;background:white;padding:16px;min-width:0}
 .filtros633{margin:18px 0;background:#f7f6fc}
 .filtros633 label{flex:1 1 122px}
-.cards633,.plots633{display:grid;gap:14px;grid-template-columns:repeat(5,minmax(0,1fr));margin:16px 0}
-.cards633 strong{display:block;font-size:clamp(16px,1.5vw,24px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cards633,.plots633{display:grid;gap:14px;grid-template-columns:repeat(6,minmax(0,1fr));margin:16px 0}
+.cards633 strong{display:block;font-size:clamp(15px,1.3vw,22px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .cards633>div:first-child{background:#332b60;color:white}
 .cards633>div:first-child small{color:#e7e2ff}
 .plots633{grid-template-columns:minmax(0,2fr) minmax(260px,1fr)}
@@ -27,7 +27,7 @@
 .rol633:empty{margin:0}
 .bar633{display:grid;grid-template-columns:82px minmax(65px,1fr) max-content;align-items:center;gap:8px;font-size:12px;font-variant-numeric:tabular-nums;margin:12px 0;min-height:28px}
 .bar633>div{display:flex;border-radius:5px;overflow:hidden;background:#f6f5fa;height:19px}
-.cor6330{background:#087f72}.cor6331{background:#6555b4}.cor6332{background:#cc484e}
+.cor6330{background:#087f72}.cor6331{background:#6555b4}.cor6333{background:#cc484e}
 .pizza633{width:158px;aspect-ratio:1;border-radius:50%;margin:18px auto}
 .leg633{font-size:13px;margin:7px 0}
 .leg633 i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
@@ -39,12 +39,12 @@
 #graf633 .periodos635 tbody tr:last-child{font-weight:700;background:#f7f6fc}
 @media(max-width:900px){.cards633{grid-template-columns:repeat(2,minmax(0,1fr))}.plots633{grid-template-columns:minmax(0,1fr)}.cards633>div,.plots633>div{padding:10px}.cards633{gap:7px}.bar633{font-size:11px;grid-template-columns:66px minmax(40px,1fr) max-content}}
 
-.cor6333{background:#d88a12}
+.cor6332{background:#d88a12}.cor6334{background:#82452e}
 .b635{display:inline-block;padding:3px 9px;border-radius:6px}
 .b635.bb{background:#ffeb00;color:#003399}
 .b635.bradesco{background:#cc092f;color:white}
 #print635{border-color:#6351aa}
 #graf633>.rol633{margin-bottom:18px}
-@media screen and (min-width:901px) and (max-width:1150px){.cards633{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media screen and (min-width:901px) and (max-width:1260px){.cards633{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .part635{display:flex;border-radius:6px;overflow:hidden;background:#ccc;height:10px;margin:6px 0}
 .part635 .bb{background:#ffdf00}.part635 .bradesco{background:#cc092f}
