@@ -3046,7 +3046,7 @@ function prepararRegularizacaoV530(banco,ret,local){
          }
          return requestBradescoJson({...contexto,url,body});
         };
-        const resumo=await require('../lib/portal/liquidacoes-bradesco-v628').conciliar({banco,post,rest:supabaseRest,id});
+        const resumo=await require('../lib/portal/liquidacoes-bradesco-v628').conciliar({banco,post,rest:supabaseRest,id,consulta:req.body.periodo});
         return json(res,200,{ok:true,resumo});
       }
       const resumo=await sincronizarStatusBoletosBradesco(amb,req.body||{});

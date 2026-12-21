@@ -44,6 +44,7 @@
  background:#cc092f!important;color:#fff!important;font-weight:700;
 }
 </style>
+<link rel="stylesheet" href="analise-boletos-v633.css">
 </head>
 <body>
 <div id="carregandoSistema" class="carregando-sistema">Carregando...</div>
@@ -3012,6 +3013,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
   <div class="cobranca-head"><div><h2>💳 Cobrança Bancária</h2><p>Banco do Brasil e Bradesco • relatório financeiro, emissão em massa e acompanhamento.</p></div><div class="cobranca-status-integracoes"><span id="bbStatusTopo" class="cobranca-bank-status pendente">Banco do Brasil • verificando configuração</span><span id="bradescoStatusTopo" class="cobranca-bank-status pendente">Bradesco • Produção ativa</span></div></div>
   <div class="cobranca-subtabs" role="tablist" aria-label="Integração bancária">
     <button id="cobTabHistorico" class="cobranca-subtab ativa" onclick="mostrarAbaIntegracaoBancaria('historico')">📚 Histórico</button>
+    <button id="cobTabAnalise" class="cobranca-subtab" style="display:none" onclick="mostrarAbaIntegracaoBancaria('analise')">📊 Análise de boletos</button>
     <button id="cobTabEmissao" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('emissao')">💳 Emissão de boleto</button>
     <button id="cobTabMassa" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('massa')">📦 Emissão em massa</button>
     <button id="cobTabRemessas" class="cobranca-subtab" onclick="mostrarAbaIntegracaoBancaria('remessas')">📤 Remessas</button>
@@ -3020,6 +3022,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
   </div>
   <div class="cobranca-integracao-aviso"><b>Banco do Brasil:</b> integração ativa. <span><b>Bradesco:</b> Produção ativa para emissão individual e em massa, com registro no Histórico.</span></div>
 
+  <section id="cobAbaAnalise" class="cobranca-aba-interna" style="display:none"></section>
   <div id="cobAbaCredenciais" class="cobranca-card bb-cert-card cobranca-aba-interna" style="display:none;">
     <div class="bb-cert-topo">
       <div><h3>🔐 Banco do Brasil — Credenciais OAuth e certificado A1</h3><p>Configure as credenciais OAuth pelo portal. Para a Cobranças v2 desta aplicação, o Banco do Brasil informou que mTLS não é exigido.</p></div>
@@ -3417,7 +3420,18 @@ SOFISTICATTO COSMÉTICOS</textarea>
     </div>
     <div id="brV384Resultado" role="status" aria-live="polite" style="margin-top:10px;font-size:12px">Clique em Consultar Bradesco para buscar títulos pendentes.</div>
   </section>
-  <div class="cobranca-kpis"><div><strong id="cobKpiAbertos">0</strong><span>Em aberto</span></div><div><strong id="cobKpiPagos">0</strong><span>Pagos</span></div><div><strong id="cobKpiVencidos">0</strong><span>Vencidos</span></div><div><strong id="cobKpiTotal">R$ 0,00</strong><span>Total</span></div></div>
+  <details class="a633" id="arquivo633" style="display:none"><summary>Arquivo e liquidações anteriores</summary>
+<p>Os títulos com pagamento ou cancelamento comprovado há mais de 30 dias continuam no Histórico. A reconsulta pode atualizar o status local.</p>
+<div class="linha633"><button type="button" class="btn" id="arqBB633" onclick="executarSincronizacaoCompletaV472('bb',true,true)">Reconsultar arquivados BB</button>
+<button type="button" class="btn" id="arqBr633" onclick="executarSincronizacaoCompletaV472('bradesco',true,true)">Reconsultar arquivados Bradesco</button></div>
+<p>Liquidações do Bradesco por data de pagamento • até 60 dias por consulta, até ontem. Somente leitura.</p>
+<div class="linha633"><label>De<input type="date" id="liqDe633"></label><label>Até<input type="date" id="liqAte633"></label>
+<button type="button" class="btn" id="liqBtn633" onclick="Analise633.liquidacoes()">Consultar liquidações Bradesco</button></div>
+<div id="liqOut633" class="rol633" aria-live="polite"></div></details>
+<div class="linha633 a633"><label>Resumo por vencimento<input type="month" id="mes633" onchange="renderHistoricoCobrancas()"></label>
+<button type="button" onclick="Analise633.mes(true)">Mês atual</button><button type="button" onclick="Analise633.mes(false)">Todo o período filtrado</button>
+<small id="nota633"></small></div>
+<div class="cobranca-kpis"><div><strong id="cobKpiAbertos">0</strong><span>Em aberto</span></div><div><strong id="cobKpiPagos">0</strong><span>Pagos</span></div><div><strong id="cobKpiVencidos">0</strong><span>Vencidos</span></div><div><strong id="cobKpiTotal">R$ 0,00</strong><span>Em aberto + vencidos</span></div></div>
   <div class="cobranca-table-wrap"><table class="cobranca-table"><thead><tr><th>Cliente</th><th>NF</th><th>Banco</th><th>Valor</th><th>Emissão</th><th>Vencimento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="cobHistoricoTabela"><tr><td colspan="8">Nenhuma cobrança cadastrada.</td></tr></tbody></table></div></div>
 </div>
     </section>
@@ -3610,7 +3624,8 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="endereco-normalizado-v524.js?v=524"></script>
 <script src="seguranca-emissao-v562.js?v=562"></script>
 <script src="endereco-entrega-v572.js?v=611-cep"></script>
-<script src="financeiro.js?v=632-confirmacao"></script>
+<script src="analise-boletos-v633.js"></script>
+<script src="financeiro.js?v=633-analise"></script>
 <script src="produtos-faltas-v539.js?v=541"></script>
 <script src="central-documentos.js?v=9-mesclagem-impressao"></script>
 <script src="contas-pagar.js?v=10-barcode-auto"></script>
