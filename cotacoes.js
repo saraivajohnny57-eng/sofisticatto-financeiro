@@ -157,8 +157,11 @@ async function importarXmlCotacaoFrete(arquivo){
     freteFiscalLimparV603();
     const prot=doc.getElementsByTagName('infProt')[0],emit=inf.getElementsByTagName('emit')[0];
     const result=GnreFiscalV603.classificar({itens:GnreFiscalV603.lerItens(inf),dataEmissao:get(ide,'dhEmi')||get(ide,'dEmi'),chave,chaveProtocolo:get(prot,'chNFe'),statusAutorizacao:get(prot,'cStat'),ambienteNfe:get(ide,'tpAmb'),ambienteProtocolo:get(prot,'tpAmb'),tipoOperacao:get(ide,'tpNF'),destinoOperacao:get(ide,'idDest'),finalidade:get(ide,'finNFe'),ufOrigem:get(emit?.getElementsByTagName('enderEmit')[0],'UF'),ufDestino:get(end,'UF'),consumidorFinal:get(ide,'indFinal'),indIeDest:get(dest,'indIEDest'),valorDifal:get(total,'vICMSUFDest'),valorFcp:get(total,'vFCPUFDest'),valorSt:get(total,'vST'),valorFcpSt:get(total,'vFCPST')});
-    freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,valorProdutos:get(total,'vProd'),result};
+    // Apenas para cotação: não alterar o total fiscal nem a autorização da receita.
+    const estimativaParcial=freteEstimativaParcialXml(result,total);
+    freteFiscalXmlV603={key:freteFiscalChaveV603(),nf,valor,valorProdutos:get(total,'vProd'),result,estimativaParcial};
     freteCampo('freteFiscalStatusV603').textContent='XML NF '+nf+': '+(result.dispensa?'Não necessita de GNRE — Prestacon':result.receitas.map(x=>x.receita+' '+moedaFrete(x.centavos/100)).join(' | ')||'Nenhuma receita positiva confirmada')+'. '+result.avisos.join(' ');
+    if(estimativaParcial!==null)freteCampo('freteFiscalStatusV603').textContent+=' Cotação preenchida com o DIFAL informado. FCP ausente no XML: confirme o total com o fiscal.';
     freteCampo('freteGnreModo').value='automatico';
     calcularGnreFrete();
   }catch(e){alert('Não foi possível importar XML na cotação: '+e.message)}
@@ -2271,9 +2274,27 @@ async function freteFiscalHistoricoV603(){
  }catch(e){if(v===freteFiscalSeqV603)s.textContent='Histórico indisponível; não presumir receita.';}
 }
 function freteFiscalAtualizarRespostasV603(valor){const v=valor===null?0:valor/100;for(const r of freteRespostasAtuais||[])r.gnre_valor=v;if(typeof document!=='undefined')document.querySelectorAll('[id^="freteRespGnre_"]').forEach(e=>{e.value=valor===null?'':v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})});}
+function freteEstimativaParcialXml(result,total){
+  if(!total || result.total!==null || !result.pendente || result.receitas.length!==1) return null;
+  const [difal]=result.receitas;
+  if(difal.receita!=='100102' || !Number.isSafeInteger(difal.centavos) || difal.centavos<=0) return null;
+  // O FCP omitido não equivale a zero. Não aproveitar valores inválidos ou misturados com ST.
+  if(total.getElementsByTagName('vFCPUFDest').length || total.getElementsByTagName('vICMSUFDest').length!==1) return null;
+  for(const tag of ['vST','vFCPST']){
+    const campos=total.getElementsByTagName(tag);
+    if(campos.length && (campos.length!==1 || campos[0].textContent.trim()!=='0.00')) return null;
+  }
+  return difal.centavos;
+}
 function freteFiscalAplicarV603(campo,info){
  const xml=freteFiscalXmlV603,fmt=n=>(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(xml&&xml.key===freteFiscalChaveV603()&&xml.nf===freteValor('freteNumeroNf')&&xml.valor===numeroFrete(freteValor('freteValorNf'))){
+ if(xml.result.total===null && xml.estimativaParcial>0){
+   campo.value=fmt(xml.estimativaParcial);
+   freteFiscalAtualizarRespostasV603(xml.estimativaParcial);
+   info.value='Estimativa parcial do XML • conferir FCP';
+   return;
+ }
  const r=xml.result;campo.value=r.total!==null?fmt(r.total):'';freteFiscalAtualizarRespostasV603(r.total);info.value=r.dispensa?'Não necessita de GNRE — Prestacon 15/12/2026, NF 51353.':r.total!==null?'Valores do XML: '+r.receitas.map(x=>x.receita).join(' + ')+' — conferir obrigação.':'Pendente de conferência fiscal — '+r.avisos[0];return;
  }
  if(xml){campo.value='';freteFiscalAtualizarRespostasV603(null);info.value='XML não corresponde aos dados atuais; reimporte a NF-e. Não usar histórico como substituto.';return;}
