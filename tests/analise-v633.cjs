@@ -11,7 +11,7 @@ test('centavos, vencidos, semana entre anos, banco e emissão local',()=>{
  const x={banco:'bb',status:'aberto',vencimento:'2026-12-31',valor:'1.10',emitido_em:'2026-12-01T01:00:00Z'};
  const rows=[x,{...x,status:'pago',valor:0.2},{...x,banco:'bradesco',vencimento:'2027-01-01'},{...x,status:'cancelado'}];
  const r=calcular(rows,{modo:'semana',agora:'2027-01-01'});
- assert.deepEqual(r.geral.valor,[20,110,110]);assert.equal(r.geral.total,240);
+ assert.deepEqual(r.geral.valor,[20,110,110,0]);assert.equal(r.geral.total,240);
  assert.equal(r.grupos.length,1);assert.equal(r.grupos[0][0],'2026-12-28');
  assert.equal(calcular(rows,{modo:'ano'}).grupos.length,2);
  assert.equal(calcular(rows,{banco:'bb'}).geral.n,2);
@@ -41,7 +41,7 @@ test('navegação, acesso direto, paginação, ano completo e seleção do mês'
  const el=id=>elements[id]??={id,style:{},value:id==='base633'?'vencimento':'',classList:{toggle(){}},replaceChildren(){},querySelectorAll(){return []}};
  const ctx={document:{getElementById:el},usuarioLogado:{},cobrancaJaEmitidaV293:x=>!!x.nosso_numero,
  usuarioEhBancoV562:()=>ctx.usuarioLogado.tipo==='banco',usuarioEhCobrancaV293:()=>ctx.usuarioLogado.tipo==='cobranca',
- banco:{from(){return this},select(){return this},order(){return this},range(i){return {data:Array.from({length:i?1:500},(_,j)=>({id:i+j,valor:1.25,status:'pago',nosso_numero:'123',vencimento:j%2?'2026-12-01':'2025-12-01'}))}}}};
+ banco:{from(){return this},select(){return this},order(){return this},range(i){return {data:Array.from({length:i?1:500},(_,j)=>({id:i+j,banco:'bb',valor:1.25,status:'pago',nosso_numero:'123',vencimento:j%2?'2026-12-01':'2025-12-01'}))}}}};
  vm.runInNewContext(fs.readFileSync('analise-boletos-v633.js','utf8')+'\n'+js.slice(js.indexOf('function mostrarAbaIntegracaoBancaria('),js.indexOf('// V419 — filtro único'))+'\nthis.api=Analise633;',ctx);
  for(const tipo of ['admin','banco','financeiro','cobranca','gerente']){
   ctx.usuarioLogado={tipo};ctx.api.configurar();ctx.mostrarAbaIntegracaoBancaria('analise');
@@ -52,6 +52,19 @@ test('navegação, acesso direto, paginação, ano completo e seleção do mês'
   assert.match(el('graf633').innerHTML,/501 boletos/);
   el('ano633').value='2026';el('ano633').onchange();
   assert.match(el('graf633').innerHTML,/250 boletos/);
+  let relatorio='';
+  ctx.imagemUrlParaDataUrlRelatorio=async()=> 'data:image/jpeg;base64,AAAA';
+  ctx.RELATORIO_LOGO_OFICIAL_V478='/assets/sofisticatto-logo.jpeg';
+  ctx.visualizarRelatorioNoBalaoSofisticatto=(_,html)=>{relatorio=html};
+  el('css635').sheet={cssRules:[]};
+  for(const id of ['base633','bank633','modo633'])el(id).selectedOptions=[{textContent:el(id).value||'Todos os bancos'}];
+  await el('print635').onclick();
+  assert.match(relatorio,/01\/01\/2026 até 31\/12\/2026/);
+  assert.match(relatorio,/250 boletos/);
+  assert.match(relatorio,/data:image\/jpeg/);
+  assert.match(relatorio,/A4 landscape/);
+  assert.match(relatorio,/Banco do Brasil/);
+  assert.match(relatorio,/Abertos descontados/);
   el('m633').value='02';el('m633').onchange();
   assert.equal(el('ate633').value,'2026-02-28');
   assert.equal(el('modo633').value,'semana');
@@ -65,7 +78,7 @@ test('status salvo vale no período e cancelados ficam fora dos valores',()=>{
  const out=calcular(rows);
  assert.equal(out.cancelados,1);
  assert.equal(out.geral.total,20000);
- assert.deepEqual(out.geral.qtd,[2,0,0]);
+ assert.deepEqual(out.geral.qtd,[2,0,0,0]);
  assert.equal(calcular(rows,{de:'2026-12-01'}).geral.n,0);
 });
 test('consulta BB separa confirmações novas, pagos preservados e cancelados',async()=>{
@@ -80,4 +93,15 @@ test('consulta BB separa confirmações novas, pagos preservados e cancelados',a
  assert.ok(linhas.some(x=>x.includes('2 • Confirmação atual: 1 • Histórico: 1')));
  assert.ok(linhas.includes('Novas confirmações de pagamento: 0'));
  assert.ok(linhas.includes('Consultas confirmadas pelo banco: 1'));
+});
+test('abertos descontados por banco sem duplicar pagos, vencidos ou cancelados',()=>{
+ const bb={banco:'bb',valor:12.34,bb_descontado:true,status:'aberto',vencimento:'2026-12-21'};
+ const br={...bb,banco:'bradesco',bradesco_descontado:true,valor:10};
+ const rows=[bb,br,{...br,bradesco_descontado:false},{...bb,status:'pago'},{...br,vencimento:'2026-12-20'},{...bb,status:'cancelado'}];
+ const r=calcular(rows,{agora:'2026-12-21'});
+ assert.deepEqual(r.geral.valor,[1234,1000,1000,2234]);
+ assert.equal(r.geral.total,5468);
+ assert.equal(r.bancos.get('bb').total,2468);
+ assert.equal(r.bancos.get('bradesco').total,3000);
+ assert.deepEqual(calcular(rows,{banco:'bradesco',agora:'2026-12-21'}).geral.valor,[0,1000,1000,1000]);
 });

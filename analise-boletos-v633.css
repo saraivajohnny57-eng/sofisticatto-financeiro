@@ -18,7 +18,7 @@
 #arquivo633,.filtros633,.cards633>div,.plots633>div{border:1px solid #e4e0ef;border-radius:14px;background:white;padding:16px;min-width:0}
 .filtros633{margin:18px 0;background:#f7f6fc}
 .filtros633 label{flex:1 1 122px}
-.cards633,.plots633{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr));margin:16px 0}
+.cards633,.plots633{display:grid;gap:14px;grid-template-columns:repeat(5,minmax(0,1fr));margin:16px 0}
 .cards633 strong{display:block;font-size:clamp(16px,1.5vw,24px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .cards633>div:first-child{background:#332b60;color:white}
 .cards633>div:first-child small{color:#e7e2ff}
@@ -36,5 +36,15 @@
 .a633 table :is(th,td):first-child{text-align:left}
 .a633 th,.a633 tfoot td,#liqOut633 tr:first-child{background:#f3f1fb;color:#493c85;font-weight:bold}
 .a633 th{position:sticky;top:0}
-#graf633 tbody tr:last-child{font-weight:700;background:#f7f6fc}
+#graf633 .periodos635 tbody tr:last-child{font-weight:700;background:#f7f6fc}
 @media(max-width:900px){.cards633{grid-template-columns:repeat(2,minmax(0,1fr))}.plots633{grid-template-columns:minmax(0,1fr)}.cards633>div,.plots633>div{padding:10px}.cards633{gap:7px}.bar633{font-size:11px;grid-template-columns:66px minmax(40px,1fr) max-content}}
+
+.cor6333{background:#d88a12}
+.b635{display:inline-block;padding:3px 9px;border-radius:6px}
+.b635.bb{background:#ffeb00;color:#003399}
+.b635.bradesco{background:#cc092f;color:white}
+#print635{border-color:#6351aa}
+#graf633>.rol633{margin-bottom:18px}
+@media screen and (min-width:901px) and (max-width:1150px){.cards633{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.part635{display:flex;border-radius:6px;overflow:hidden;background:#ccc;height:10px;margin:6px 0}
+.part635 .bb{background:#ffdf00}.part635 .bradesco{background:#cc092f}
