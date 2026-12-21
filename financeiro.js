@@ -8788,7 +8788,7 @@ function mostrarResultadoConsultaBancariaV469(banco,titulo,linhas=[],erros=[]){
   const grupos=[
     ['Pendências para conferir',lista.filter(e=>!e.viaLista&&e.categoria!=='AGUARDA_LIQUIDACAO'&&!['pago','cancelado'].includes(e.status_anterior)),'#a02727'],
     ['Pago no dia • aguardando confirmação do Bradesco',lista.filter(e=>!e.viaLista&&e.categoria==='AGUARDA_LIQUIDACAO'&&!['pago','cancelado'].includes(e.status_anterior)),'#775418'],
-    ['Histórico de pagos e cancelados • consulta não confirmada',lista.filter(e=>!e.viaLista&&['pago','cancelado'].includes(e.status_anterior)),'#775418'],
+    ['Status salvos mantidos • sem nova confirmação bancária',lista.filter(e=>!e.viaLista&&['pago','cancelado'].includes(e.status_anterior)),'#775418'],
     ['Pagamentos confirmados pela lista • avisos da consulta individual',lista.filter(e=>e.viaLista),'#146c51']
   ];
   for(const [rotulo,itens,cor] of grupos){
@@ -8986,12 +8986,14 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false,arquivo=fals
   }
   const aguardando=acumulado.erros.filter(e=>e.categoria==='AGUARDA_LIQUIDACAO').length;
   const historicas=acumulado.erros.filter(e=>['pago','cancelado'].includes(e.status_anterior)).length;
+  const pagosSalvos=acumulado.erros.filter(e=>e.status_anterior==='pago').length;
+  const canceladosSalvos=historicas-pagosSalvos;
   const sem=plano.sem_id_por_status;
   const semTexto=sem?'Sem identificação bancária • '+sem.verificar+' a verificar • '+sem.cancelados+' cancelados • '+sem.pagos+' pagos':plano.sem_identificador+' sem identificação bancária';
   const hora=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   if(info){
    info.textContent=(interrompido?'Consulta interrompida':'Última '+tipo)+' '+nome+' '+hora+
-    ': '+acumulado.concluidos+'/'+total+' confirmados • '+acumulado.atualizados+' alterados • '+acumulado.sem_alteracao+' sem mudanças • '+(acumulado.erros.length-historicas-aguardando)+' a verificar • '+aguardando+' aguardando confirmação • '+historicas+' históricas'+
+    ': '+acumulado.concluidos+'/'+total+' confirmados • '+acumulado.atualizados+' alterados • '+acumulado.sem_alteracao+' sem mudanças • '+(acumulado.erros.length-historicas-aguardando)+' a verificar • '+aguardando+' aguardando confirmação • '+historicas+' com status salvo mantido'+
     (avisosLista.length?' • '+avisosLista.length+' confirmados pela lista':'')+
     (plano.sem_identificador?' • '+semTexto:'')+(revisaoLista.length?' • '+revisaoLista.length+' ressalva(s) da lista':'');
   }
@@ -9015,9 +9017,11 @@ async function executarSincronizacaoCompletaV472(banco,forcar=false,arquivo=fals
    'Falhas em títulos ativos ou a verificar: '+(acumulado.erros.length-historicas-aguardando),
    ...(aguardando?['Aguardando data e valor do Bradesco • sem baixa: '+aguardando]:[]),
    ...(plano.preservados?.hoje?['Pagamentos já conferidos hoje: '+plano.preservados.hoje]:[]),
-   'Falhas em títulos já pagos ou cancelados: '+acumulado.erros.filter(e=>['pago','cancelado'].includes(e.status_anterior)).length,
+   ...(historicas?['Sem nova confirmação • '+pagosSalvos+' pagos e '+canceladosSalvos+' cancelados mantidos no Histórico']:[]),
    ...(acumulado.recuperados_transporte?['Falhas temporárias de conexão recuperadas: '+acumulado.recuperados_transporte]:[]),
-   'Pagos: '+acumulado.pagos+' • Descontados: '+acumulado.descontados,
+   'Pagos entre os títulos verificados: '+(acumulado.pagos+pagosSalvos)+' • Confirmação atual: '+acumulado.pagos+' • Histórico: '+pagosSalvos,
+   'Descontados identificados nesta consulta: '+acumulado.descontados,
+   ...(historicas?['A análise inclui os pagos preservados dentro dos filtros e exclui os cancelados.']:[]),
    ...(plano.sem_identificador?[semTexto]:[]),
    ...(interrompido?['Atenção: a carteira NÃO foi integralmente verificada nesta execução.']:[]),
    'Tempo decorrido: '+((Date.now()-inicio)/1000).toFixed(1)+' segundos'

@@ -19,13 +19,14 @@ const Analise633=(()=>{
  }
  function calcular(rows,{base='vencimento',modo='mes',de='',ate='',banco='',agora=hoje()}={}){
   const geral=novo(),grupos=new Map();
-  let excluidos=0;
+  let excluidos=0,cancelados=0;
   for(const x of rows){
    if(banco&&x.banco!==banco)continue;
    const d=x[base];
    const s=d&&d.length>10&&Number.isFinite(Date.parse(d))?iso(Date.parse(d)-10800000):d;
    if(!/^\d{4}-\d\d-\d\d$/.test(s)||!Number.isFinite(Date.parse(s))||iso(s)!==s){excluidos++;continue}
    if(de&&s<de||ate&&s>ate)continue;
+   if(x.status==='cancelado'){cancelados++;excluidos++;continue}
    const v=Math.round(Number(x.valor)*100);
    if(!['aberto','pago','vencido'].includes(x.status)||!Number.isSafeInteger(v)||v<=0){excluidos++;continue}
    const i=x.status==='pago'?0:x.status==='vencido'||x.vencimento&&x.vencimento<agora?2:1;
@@ -33,7 +34,7 @@ const Analise633=(()=>{
    if(!grupos.has(k))grupos.set(k,novo());
    for(const g of [geral,grupos.get(k)]){g.total+=v;g.n++;g.valor[i]+=v;g.qtd[i]++}
   }
-  return {geral,grupos:[...grupos].sort(([a],[b])=>a.localeCompare(b)),excluidos};
+  return {geral,grupos:[...grupos].sort(([a],[b])=>a.localeCompare(b)),excluidos,cancelados};
  }
  let versao=0,linhas=[];
  function configurar(){
@@ -133,8 +134,8 @@ const Analise633=(()=>{
   if(!acesso())return;
   const out=el('graf633'),de=el('de633').value,ate=el('ate633').value,modo=el('modo633').value;
   if(de&&ate&&de>ate){out.textContent='A data inicial deve ser anterior ou igual à final.';return}
-  const {geral:g,grupos,excluidos}=calcular(linhas,{base:el('base633').value,modo,de,ate,banco:el('bank633').value});
-  const nota='Valores nominais dos boletos na situação atual. Cancelados, pendentes de emissão e dados inválidos ficam fora da análise. Excluídos ou sem data válida no recorte • '+excluidos+'.';
+  const {geral:g,grupos,excluidos,cancelados}=calcular(linhas,{base:el('base633').value,modo,de,ate,banco:el('bank633').value});
+  const nota='A análise usa o último status salvo, inclusive quando a nova consulta falha. Cancelados fora dos gráficos e totais • '+cancelados+'. Outros excluídos por falta de emissão ou dados inválidos • '+(excluidos-cancelados)+'.';
   if(!g.n){out.textContent='Nenhum boleto encontrado. '+nota;return}
   const label=k=>modo==='ano'?k:modo==='mes'?meses[+k.slice(5)-1].slice(0,3)+'/'+k.slice(0,4):dataBR(k);
   const max=Math.max(...grupos.map(([,v])=>v.total));

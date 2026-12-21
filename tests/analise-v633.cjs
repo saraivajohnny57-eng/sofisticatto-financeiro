@@ -59,3 +59,25 @@ test('navegação, acesso direto, paginação, ano completo e seleção do mês'
  }
  for(const id of Object.keys(elements))assert.ok((html+el('cobAbaAnalise').innerHTML).includes('id="'+id+'"'),id);
 });
+test('status salvo vale no período e cancelados ficam fora dos valores',()=>{
+ const x={valor:100,vencimento:'2026-10-15',status:'pago',erro:'4678420.1'};
+ const rows=[x,{...x,status:'cancelado'},{...x,erro:'CBTT0552'}];
+ const out=calcular(rows);
+ assert.equal(out.cancelados,1);
+ assert.equal(out.geral.total,20000);
+ assert.deepEqual(out.geral.qtd,[2,0,0]);
+ assert.equal(calcular(rows,{de:'2026-12-01'}).geral.n,0);
+});
+test('consulta BB separa confirmações novas, pagos preservados e cancelados',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs'),s=fs.readFileSync('financeiro.js','utf8');
+ const inicio=s.indexOf('async function executarSincronizacaoCompletaV472(');
+ let linhas;
+ const ctx={document:{getElementById:()=>null},syncCarteiraEstadoV472:{},syncCarteiraCancelarV472:{},travaSyncBancoV472:()=>null,
+ bbReq:async(_,o)=>({resumo:o.body.modo==='planejar'?{ids:['1','2','3','4'],total_registros:4,sem_identificador:0}:{consultados:4,concluidos:1,pagos:1,erros:[{status_anterior:'pago'},{status_anterior:'cancelado'},{status_anterior:'aberto'}]}}),
+ mostrarResultadoConsultaBancariaV469:(_,t,l)=>{linhas=l}};
+ vm.runInNewContext(s.slice(inicio,s.indexOf('\n}',inicio)+2),ctx);
+ await ctx.executarSincronizacaoCompletaV472('bb',true);
+ assert.ok(linhas.some(x=>x.includes('2 • Confirmação atual: 1 • Histórico: 1')));
+ assert.ok(linhas.includes('Novas confirmações de pagamento: 0'));
+ assert.ok(linhas.includes('Consultas confirmadas pelo banco: 1'));
+});
