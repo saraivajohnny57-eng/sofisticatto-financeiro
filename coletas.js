@@ -2604,6 +2604,8 @@ async function reconciliarRastreiosDasColetasConfiguradas(){
 }
 
 async function carregarRastreamentosLogistica(sentido){
+  const conferirVend=ce('conferirVend639');
+  if(conferirVend)conferirVend.style.display=podeConferirVendedoras639()?'':'none';
   // Exibe o histórico imediatamente, sem reconciliar até 1000 coletas na
   // abertura da aba. O botão "Verificar APIs" executa a conciliação quando solicitado.
   try{
@@ -2731,7 +2733,7 @@ async function carregarRastreamentosLogistica(sentido){
     const textoBusca=[x.parceiro_nome,x.frete_transportadoras?.nome,x.numero_nfe,x.chave_nfe,x.numero_cte,x.protocolo_rastreio,statusLabelRastreamento(x.status),x.status,x.observacao].filter(Boolean).join(" ").toLowerCase();
     return `<tr class="linha-rastreamento-logistica" style="cursor:pointer" title="Clique para ver a linha do tempo do rastreio" onclick="if(event.target.closest(\'button,a\'))return;abrirLinhaTempoRastreio(\'${x.id}\')" data-status="${escaparHtmlEmail(x.status||"")}" data-busca="${escaparHtmlEmail(textoBusca)}">
     <td>${x.created_at?new Date(x.created_at).toLocaleDateString("pt-BR"):"—"}</td>
-    <td><button type="button" class="btn" style="background:none;color:inherit;text-align:left;padding:0;font:inherit" onclick="event.stopPropagation();abrirLinhaTempoRastreio('${x.id}')">${escaparHtmlEmail(x.parceiro_nome||"—")}</button><div class="rastreio-metodo">👩‍💼 ${escaparHtmlEmail(nomeVendedoraRastreioV415(x))}</div></td>
+    <td><button type="button" class="btn" style="background:none;color:inherit;text-align:left;padding:0;font:inherit" onclick="event.stopPropagation();abrirLinhaTempoRastreio('${x.id}')">${escaparHtmlEmail(x.parceiro_nome||"—")}</button><div id="vendSaida639-${escaparHtmlEmail(String(x.id))}" class="rastreio-metodo">👩‍💼 ${escaparHtmlEmail(nomeVendedoraRastreioV415(x))}</div></td>
     <td>${escaparHtmlEmail(x.frete_transportadoras?.nome||"Não informada")}${integradoV464?`<div class="rastreio-metodo">● Rastreio automático</div>`:(siteV464?`<div class="rastreio-metodo">Integração automática pendente</div>`:"")}</td>
     <td>${escaparHtmlEmail(x.numero_nfe||"—")}</td>
     <td>${escaparHtmlEmail((/correios|coreios/i.test(x.frete_transportadoras?.nome||"")&&x.protocolo_rastreio)?x.protocolo_rastreio:(x.numero_cte||x.protocolo_rastreio||"—"))}</td>
@@ -5785,3 +5787,205 @@ function resumirErroRodoV595(v){
 
 /* V601 — pausa apenas Rodonaves na fila manual; não interfere nas outras transportadoras. */
 function rastPausarRodonavesV601(x,status){return /^RODONAVES_(TOKEN_(RECUSADO|PAUSADO|FALHA)|CADASTRO)$/.test(String(x?.codigo||''))||[401,403,429].includes(Number(status));}
+
+// Conferência de vendedoras nas saídas ativas. Não aciona APIs de transporte.
+function podeConferirVendedoras639(){
+  return usuarioPodeModuloEmail() && !usuarioEhVendedoraRastreio();
+}
+async function paginasVend639(consulta){
+  const lista=[];
+  for(let i=0;;){
+    const {data,error}=await consulta().order('id').range(i,i+499);
+    if(error)throw error;
+    lista.push(...data);
+    if(data.length<500)return lista;
+    i+=data.length;
+  }
+}
+function clienteVend639(r,agenda,indices){
+  const {ids,docs,nomes}=indices;
+  const a=agenda && (!agenda.transportadora_id || !r.transportadora_id ||
+    String(agenda.transportadora_id)===String(r.transportadora_id)) ? agenda : null;
+  if(r.cliente_id && a?.cliente_id && String(r.cliente_id)!==String(a.cliente_id))return null;
+  const id=r.cliente_id||a?.cliente_id;
+  const doc=rastDigitosV415(a?.documento);
+  if(id){
+    const c=ids.get(String(id));
+    if(doc && c?.cpf_cnpj && rastDigitosV415(c.cpf_cnpj)!==doc)return null;
+    return c;
+  }
+  if(doc)return [11,14].includes(doc.length)?docs.get(doc)||null:null;
+  return nomes.get(rastNomeV415(r.parceiro_nome))||null;
+}
+function indicesVend639(clientes){
+  const ids=new Map(),docs=new Map(),nomes=new Map();
+  function unico(m,k,c){if(k)m.set(k,m.has(k)?null:c)}
+  for(const c of clientes){
+    ids.set(String(c.id),c);
+    unico(docs,rastDigitosV415(c.cpf_cnpj),c);
+    unico(nomes,rastNomeV415(c.nome),c);
+  }
+  return {ids,docs,nomes};
+}
+async function salvarRastroVend639(r,c,vid){
+  if(!podeConferirVendedoras639()||r.vendedora_id)throw Error('Vínculo indisponível.');
+  const patch={vendedora_id:vid};
+  if(c&&!r.cliente_id)patch.cliente_id=c.id;
+  let q=banco.from('logistica_rastreamentos').update(patch).eq('id',r.id)
+    .eq('sentido','saida').is('vendedora_id',null);
+  for(const k of ['cliente_id','coleta_agendamento_id','status','parceiro_nome','transportadora_id'])
+    q=r[k]==null?q.is(k,null):q.eq(k,r[k]);
+  const {data,error}=await q.select('id,cliente_id,vendedora_id').maybeSingle();
+  if(error||!data)throw error||Error('Pedido alterado. Confira novamente.');
+  Object.assign(r,data);
+  const local=rastreamentosLogistica.find(x=>String(x.id)===String(r.id));
+  if(local)Object.assign(local,data);
+  const campo=ce('vendSaida639-'+r.id);
+  if(campo)campo.textContent='👩‍💼 '+nomeVendedoraRastreioV415(r);
+}
+async function salvarGrupoVend639(g,vid){
+  const c=g.cliente;
+  if(!podeConferirVendedoras639())throw Error('Acesso indisponível.');
+  if(c&&!c.vendedora_id){
+    const {data,error}=await banco.from('email_clientes').update({vendedora_id:vid})
+      .eq('id',c.id).is('vendedora_id',null).select('id,vendedora_id').maybeSingle();
+    if(error||!data)throw error||Error('Cadastro alterado. Confira novamente.');
+    Object.assign(c,data);
+    const local=emailClientes.find(x=>String(x.id)===String(c.id));
+    if(local)local.vendedora_id=data.vendedora_id;
+  }
+  if(c&&String(c.vendedora_id)!==String(vid))throw Error('Cadastro divergente.');
+  for(const r of g.pedidos)if(!r.vendedora_id)await salvarRastroVend639(r,c,vid);
+}
+async function conferirVendedoras639(){
+  const inicio=ce('conferirVend639');
+  if(inicio.disabled||!podeConferirVendedoras639())return;
+  inicio.disabled=true;
+  const d=document.createElement('dialog');
+  d.id='dialogVend639';
+  d.setAttribute('aria-labelledby','tituloVend639');
+  d.innerHTML=`<style>
+  #dialogVend639{width:min(870px,94vw);max-height:90vh;border:0;border-radius:18px;color:#262442;padding:0;box-shadow:0 15px 70px #18123340}
+  #dialogVend639::backdrop{background:#19163888}
+  #dialogVend639 section{padding:20px;display:flex;flex-direction:column;max-height:88vh;box-sizing:border-box;gap:12px}
+  #dialogVend639 h2{margin:0;font-size:20px}
+  #dialogVend639 progress{width:100%;accent-color:#594ba5;height:12px}
+  #dialogVend639 main{overflow:auto;min-height:0}
+  #dialogVend639 article{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:12px;border-bottom:1px solid #e8e5f5;padding:13px 6px;overflow-wrap:anywhere;font-size:14px}
+  #dialogVend639 small{display:block;color:#655f80;margin-top:4px}
+  #dialogVend639 select{width:100%;min-width:0;margin:0}
+  #dialogVend639 footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+  @media(max-width:600px){#dialogVend639 article{grid-template-columns:1fr;gap:6px}}
+  </style><section><h2 id="tituloVend639">Vendedoras · Saídas em trânsito</h2>
+  <progress aria-label="Progresso"></progress><div role="status">Consultando pedidos, clientes e vendedoras…</div>
+  <small></small><main></main><footer><button type="button" class="btn azul" disabled>Fechar</button>
+  <button type="button" class="btn verde" style="display:none">Salvar selecionadas</button></footer></section>`;
+  document.body.append(d);
+  const barra=d.querySelector('progress'),status=d.querySelector('[role=status]'),lista=d.querySelector('main'),nota=d.querySelector('small');
+  const [fechar,salvar]=d.querySelectorAll('button');
+  const grupos=new Map();
+  let erros=0,auto=0,total=0;
+  const selecionados=()=>[...grupos.values()].filter(g=>g.select?.value);
+  function sair(){
+    if(!fechar.disabled&&(!selecionados().length||confirm('Fechar sem salvar as escolhas pendentes?')))d.close();
+  }
+  fechar.onclick=sair;
+  d.oncancel=e=>{e.preventDefault();sair()};
+  d.onclose=()=>{inicio.disabled=false;d.remove()};
+  d.showModal();
+  function progresso(i,n,msg){
+    barra.max=n||1;barra.value=n?i:1;
+    status.textContent=msg+' '+i+' de '+n+' • '+Math.round(barra.value/barra.max*100)+'%';
+  }
+  function resumo(){
+    status.textContent='Pedidos verificados: '+total+' • Vínculos automáticos: '+auto+' • Pendências: '+grupos.size;
+    nota.textContent=(erros?'Falhas de gravação: '+erros+'. Repita a conferência. ':'')+
+      (grupos.size?'Escolha a vendedora ao lado de cada cliente. A seleção será salva no cadastro e nos pedidos listados, salvo indicação em contrário.':
+      erros?'':'Nenhuma vendedora pendente.');
+    salvar.style.display=grupos.size?'':'none';
+    salvar.disabled=!selecionados().length;
+  }
+  try{
+    const [saidas,clientes,vendas]=await Promise.all([
+      paginasVend639(()=>banco.from('logistica_rastreamentos').select('id,cliente_id,vendedora_id,coleta_agendamento_id,transportadora_id,parceiro_nome,numero_nfe,status,status_api,ultima_ocorrencia,frete_transportadoras(nome)').eq('sentido','saida').not('status','in','(entregue,recebido,cancelado)')),
+      paginasVend639(()=>banco.from('email_clientes').select('id,nome,cpf_cnpj,vendedora_id')),
+      paginasVend639(()=>banco.from('email_vendedoras').select('id,nome'))
+    ]);
+    if(!podeConferirVendedoras639())throw Error('Acesso indisponível.');
+    const ativos=saidas.filter(r=>!correiosCanceladoV466(r)&&!correiosAguardandoPostagem(r));
+    total=ativos.length;
+    const agendas=new Map(),indices=indicesVend639(clientes);
+    const ids=[...new Set(ativos.filter(r=>!r.vendedora_id).map(r=>r.coleta_agendamento_id).filter(Boolean))];
+    for(let i=0;i<ids.length;i+=100){
+      const {data,error}=await banco.from('coleta_agendamentos').select('id,cliente_id,transportadora_id,documento:dados->>cnpj_destino').in('id',ids.slice(i,i+100));
+      if(error)throw error;
+      for(const a of data)agendas.set(String(a.id),a);
+    }
+    vendas.sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+    for(const v of vendas){
+      const local=emailVendedoras.find(x=>String(x.id)===String(v.id));
+      if(local)local.nome=v.nome;else emailVendedoras.push(v);
+    }
+    rastClientesV415=clientes;rastClientesAtualizadosV465=Date.now();
+    progresso(0,total,'Verificando');
+    for(const [i,r] of ativos.entries()){
+      if(r.vendedora_id){
+        const local=rastreamentosLogistica.find(x=>String(x.id)===String(r.id));
+        if(local)local.vendedora_id=r.vendedora_id;
+        const campo=ce('vendSaida639-'+r.id);
+        if(campo)campo.textContent='👩‍💼 '+nomeVendedoraRastreioV415(r);
+      }else{
+        const c=clienteVend639(r,agendas.get(String(r.coleta_agendamento_id)),indices);
+        if(c?.vendedora_id){
+          try{await salvarRastroVend639(r,c,c.vendedora_id);auto++}catch{erros++}
+        }else{
+          const key=c?'c'+c.id:'r'+r.id;
+          if(!grupos.has(key))grupos.set(key,{cliente:c,nome:c?.nome||r.parceiro_nome||'Cliente sem nome',pedidos:[]});
+          grupos.get(key).pedidos.push(r);
+        }
+      }
+      progresso(i+1,total,'Verificando');
+      if(total<=100||i%20===0)await new Promise(resolve=>setTimeout(resolve,18));
+    }
+    for(const g of [...grupos.values()].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))){
+      const row=g.row=document.createElement('article');
+      row.innerHTML='<div><strong></strong><small></small></div><div></div><select></select>';
+      row.querySelector('strong').textContent=g.nome;
+      row.querySelector('small').textContent=(g.cliente?'':'Sem cadastro identificado com segurança • Só no rastreio • ')+
+        g.pedidos.map(r=>r.numero_nfe?'NF '+r.numero_nfe:'Pedido '+String(r.id).slice(-6)).join(', ');
+      row.children[1].textContent=[...new Set(g.pedidos.map(r=>r.frete_transportadoras?.nome||'Transportadora não informada'))].join(', ');
+      const sel=g.select=row.querySelector('select');
+      sel.setAttribute('aria-label','Vendedora de '+g.nome);
+      sel.add(new Option('Selecionar vendedora',''));
+      for(const v of vendas)sel.add(new Option(v.nome,v.id));
+      sel.onchange=()=>{salvar.disabled=!selecionados().length};
+      lista.append(row);
+    }
+    resumo();
+    if(grupos.size&&!vendas.length)nota.textContent='Nenhuma vendedora cadastrada disponível.';
+    salvar.onclick=async()=>{
+      const fila=selecionados();
+      salvar.disabled=fechar.disabled=true;
+      grupos.forEach(g=>g.select.disabled=true);
+      let feitos=0,falhas=0;
+      for(const g of fila){
+        try{
+          await salvarGrupoVend639(g,g.select.value);
+          grupos.delete(g.cliente?'c'+g.cliente.id:'r'+g.pedidos[0].id);
+          g.row.remove();
+        }catch{
+          falhas++;
+          g.row.querySelector('small').textContent='Gravação incompleta. Repita a conferência para verificar os vínculos.';
+          g.select.value='';g.falhou=true;
+        }
+        progresso(++feitos,fila.length,'Salvando');
+      }
+      grupos.forEach(g=>g.select.disabled=!!g.falhou);
+      fechar.disabled=false;resumo();
+      status.textContent+=' • Seleções salvas: '+(feitos-falhas)+(falhas?' • Falhas: '+falhas:'');
+    };
+  }catch(e){
+    lista.replaceChildren();barra.style.display='none';
+    status.textContent='Conferência interrompida. '+(e.message||'Tente novamente.');
+  }finally{fechar.disabled=false}
+}
