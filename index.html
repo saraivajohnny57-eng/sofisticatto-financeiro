@@ -77,6 +77,7 @@
       <button title="Integração Bancária" aria-label="Integração Bancária" id="btnIntegracaoBancaria" onclick="mostrarSecao('integracaoBancaria')" style="display:none;"><span class="sof-nav-icon" aria-hidden="true">▤</span><span class="sof-nav-label">Integração Bancária</span></button>
       <button title="Etiquetas Terceirizados" aria-label="Etiquetas Terceirizados" id="btnEtiquetasTerceirizados" onclick="mostrarSecao('etiquetasTerceirizados')" style="display:none;"><span class="sof-nav-icon" aria-hidden="true">◇</span><span class="sof-nav-label">Etiquetas Terceirizados</span></button>
       <button title="Central de Documentos" aria-label="Central de Documentos" id="btnCentralDocumentos" style="display:none" onclick="mostrarSecao('centralDocumentos')"><span class="sof-nav-icon" aria-hidden="true">▧</span><span class="sof-nav-label">Central de Documentos</span></button>
+      <button id="btnCentralVendas" type="button" style="display:none" title="Central de vendas" aria-label="Central de vendas"><span class="sof-nav-icon" aria-hidden="true">🛍</span><span class="sof-nav-label">Central de vendas</span></button>
       <button title="Controle de Faltas" aria-label="Controle de Faltas" id="btnProdutosFaltas" style="display:none" onclick="mostrarSecao('produtosFaltas')"><span class="sof-nav-icon" aria-hidden="true">▤</span><span class="sof-nav-label">Controle de Faltas</span></button>
       <button title="Contas a pagar" aria-label="Contas a pagar" id="btnContasPagar" style="display:none" onclick="mostrarSecao('contasPagar')"><span class="sof-nav-icon" aria-hidden="true">▣</span><span class="sof-nav-label">Contas a pagar</span><span id="cpBadge"></span></button>
       <button title="Controle de Jornada" aria-label="Controle de Jornada" id="btnJornada" style="display:none" onclick="mostrarSecao('jornada')"><span class="sof-nav-icon" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="vertical-align:middle"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l4 2.5"/></svg></span><span class="sof-nav-label">Controle de Jornada</span></button>
@@ -4224,6 +4225,7 @@ async function consultarCepCadastroV450(el){
  }catch(e){console.warn('Consulta de CEP:',e.message);cepCadastroUltimoV450='';}
 }
 </script>
+<script defer src="/central-vendas/menu.js?v=643"></script>
 </body>
 </html>
 

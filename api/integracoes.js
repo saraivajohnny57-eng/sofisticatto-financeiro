@@ -137,6 +137,7 @@ function detalhesErro(erro) {
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control','no-store');
   const action = String(req.query?.action || req.body?.action || "").trim();
+  if(action === "central-vendas") return require("../lib/portal/central-vendas")(req,res);
   if(action === "portal-auth") return portalFinanceiro02Auth(req,res);
   if(action === "portal-data") return portalFinanceiro02Data(req,res);
   if(action === "contas-pagar") return contasPagar(req,res);
