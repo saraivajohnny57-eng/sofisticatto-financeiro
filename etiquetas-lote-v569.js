@@ -254,7 +254,7 @@ function render(){
   const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center';
   actions.append(btn('Prévia / ajustar fonte',()=>previaV571(row)));
   if(row.difal>0||row.fcp>0){const f=el('small','Conferir GNRE: DIFAL R$ '+row.difal.toFixed(2)+' | FCP R$ '+row.fcp.toFixed(2));f.style.color='#97530c';actions.append(f)}
-  if(['PA','MG','SE'].includes(row.ufFiscal))actions.append(btn('Abrir GNRE',async()=>{if(busy)return;try{if(typeof window.gnreAbrirModalEtiquetaV546!=='function')throw Error('Emissor GNRE indisponível.');await window.gnreAbrirModalEtiquetaV546(row.file,d.chave_nfe)}catch(e){aviso(e.message)}}));
+  if(['PA','MG','SE','RJ'].includes(row.ufFiscal))actions.append(btn('Abrir GNRE',async()=>{if(busy)return;try{if(typeof window.gnreAbrirModalEtiquetaV546!=='function')throw Error('Emissor GNRE indisponível.');await window.gnreAbrirModalEtiquetaV546(row.file,d.chave_nfe)}catch(e){aviso(e.message)}}));
   actions.append(btn('Abrir coleta',async()=>{
    if(row.rodape&&pendenciasLinhaV572(row).length){aviso('Confira o endereço e CEP antes de abrir a coleta.');return}
    let escolhido=null;

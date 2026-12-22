@@ -123,6 +123,18 @@
   if(money(n.valorSt)!==0||[n.valorDifal,n.valorFcp,n.valorFcpSt].some(v=>v!==''&&v!==null&&v!==undefined&&money(v)!==0))return null;
   return r;
  }
+ function difalRJ(n){
+  if(n.ufDestino!=='RJ'||n.consumidorFinal!=='1'||n.indIeDest!=='9'||n.difalAusente||
+     !(money(n.valorDifal)>0)||money(n.valorFcp)!==0||money(n.valorSt)!==0||money(n.valorFcpSt)!==0||
+     !Array.isArray(n.itensRJ)||!n.itensRJ.length||n.itensRJ.length!==n.itens?.length)return false;
+  let soma=0;
+  for(const i of n.itensRJ){
+   const d=money(i?.difal);
+   if(d===null||money(i?.fcp)!==0||!/^0(?:\.0{1,4})?$/.test(i?.aliqFcp||''))return false;
+   soma+=d;
+  }
+  return soma===money(n.valorDifal);
+ }
  function classificar(n){
   const o={receitas:[],avisos:[],total:null,pendente:true};
   if(n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||!/^\d{44}$/.test(n.chave||'')||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||!/^[A-Z]{2}$/.test(n.ufDestino||'')||n.ufDestino==='GO'){o.avisos.push('NF-e interestadual normal de saída e autorização não confirmadas.');return o}
@@ -130,9 +142,10 @@
   const dispensa=dispensaContabil(n);if(dispensa)return {...o,total:0,pendente:false,dispensa,avisos:['Não necessita de GNRE pela Sofisticatto — orientação Prestacon de 15/12/2026 às 15:09, específica para esta NF-e. ICMS próprio não é alterado.']};
   const add=(receita,centavos,habilitada)=>o.receitas.push({receita,centavos,habilitada});
   if(n.consumidorFinal==='1'&&n.indIeDest==='9'){
-   if(d>0)add('100102',d,supported(n.ufDestino,'100102'));
+   if(d>0)add('100102',d,n.ufDestino==='RJ'?difalRJ(n):supported(n.ufDestino,'100102'));
+   if(n.ufDestino==='RJ')o.avisos.push(difalRJ(n)?'RJ • DIFAL conferido nos itens. FECP de destino zerado nos itens. Confirme com a contabilidade antes de emitir.':'RJ • Confira DIFAL e FECP por item. Se houver FECP devido, não emita somente o DIFAL.');
    if(f>0)add('100129',f,supported(n.ufDestino,'100129'));
-   if(d===null||f===null)o.avisos.push('DIFAL/FCP ausente ou inválido no XML; ausência não confirma valor zero.');
+   if((d===null||f===null)&&!(n.ufDestino==='RJ'&&difalRJ(n)))o.avisos.push('DIFAL/FCP ausente ou inválido no XML; ausência não confirma valor zero.');
    if(!(d>0||f>0))o.avisos.push('Nenhum DIFAL/FCP positivo informado; verificar obrigação.');
    if(st>0||fs>0){o.avisos.push('ICMS-ST/FCP-ST exige conferência separada.');for(const r of o.receitas)r.habilitada=false}
    if(n.ufDestino==='PA'&&f>0){for(const r of o.receitas)r.habilitada=false;o.avisos.push('PA com FCP positivo: emissão não liberada.')}
@@ -165,5 +178,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador,dispensaContabil};
+ return {difalRJ,classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador,dispensaContabil};
 });
