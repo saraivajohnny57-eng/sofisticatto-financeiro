@@ -6,19 +6,146 @@ let sid=0,tab=0,query='',cat='',current=1
 const save=()=>{}
 ,team=()=>db.team[sid],clients=()=>db.clients.filter(c=>c.sid===sid),orders=()=>db.orders.filter(o=>o.sid===sid),draft=()=>db.drafts[sid]??={items:{},client:'',date:today(),obs:'',cond:''},entries=()=>Object.entries(draft().items),unit=k=>at(k,draft().pct),subtotal=(k,q)=>Math.floor((unit(k)*q+50)/100),total=()=>entries().reduce((s,[k,q])=>s+subtotal(k,q),0)
 function switchTo(v){load(+v,tab)}
-function go(n){if(!admin&&[4,5,6].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
+function go(n){if(n!==8)generation++;if(!admin&&[4,5,6,8].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
 function draw(){
  $('seller').innerHTML=db.team.map((a,i)=>a?.role=='Vendas'?'<option value="'+i+'" '+(i===sid?'selected':'')+'>'+esc(a.name)+' · '+a.code+'</option>':'').join('')
- $('nav').innerHTML=['Hoje','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente'].map((t,i)=>!admin&&[4,5,6].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
- $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop][tab]();if(tab===6)adminRows();if(tab===7)$('preview').srcdoc=shopFile()
- if(tab===1)filterClients();if(tab===2){products();cart()}
+ $('nav').innerHTML=['Hoje','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
+ $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel][tab]();if(tab===6)adminRows();if(tab===7)$('preview').srcdoc=shopFile()
+ if(tab===8)refreshArea();if(tab===1)filterClients();if(tab===2){products();cart()}
 }
 function home(){let due=clients().filter(c=>c.next&&c.next<=today()).sort((a,b)=>a.next.localeCompare(b.next))
 return managerLinks()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
 let allClients=null,scope='mine',limit=60,editing
 const cleanDoc=s=>String(s||'').replace(/\D/g,'')
+function docOk(s){
+ if(!/^([0-9]{11}|[0-9]{14})$/.test(s)||/^(\d)\1+$/.test(s))return false
+ for(let i=s.length-2;i<s.length;i++){
+ let n=0
+ for(let j=0;j<i;j++)n+=Number(s[j])*(s.length===11?i-j+1:(i-j-1)%8+2)
+ if(Number(s[i])!==(n%11<2?0:11-n%11))return false
+ }
+ return true
+}
+const zones={'Centro-Oeste':'DF GO MS MT','Nordeste':'AL BA CE MA PB PE PI RN SE','Norte':'AC AM AP PA RO RR TO','Sudeste':'ES MG RJ SP','Sul':'PR RS SC'}
+const postal=[[900,"RS"],[880,"SC"],[800,"PR"],[790,"MS"],[789,""],[780,"MT"],[770,"TO"],[768,"RO"],[737,"GO"],[730,"DF"],[728,"GO"],[700,"DF"],[699,"AC"],[694,"AM"],[693,"RR"],[690,"AM"],[689,"AP"],[660,"PA"],[650,"MA"],[640,"PI"],[600,"CE"],[590,"RN"],[580,"PB"],[570,"AL"],[500,"PE"],[490,"SE"],[400,"BA"],[300,"MG"],[290,"ES"],[200,"RJ"],[10,"SP"]]
+function stateByZip(zip){
+ const z=cleanDoc(zip)
+ return z.length===8?postal.find(([v])=>+z.slice(0,3)>=v)?.[1]||'':''
+}
+function zipHelp(){
+ let v=stateByZip($('zip').value),u=$('state').value.trim().toUpperCase()
+ $('zipHint').textContent=!v?'Confira o CEP e a UF.':u===v?'UF compatível com o CEP.':(u?'Divergência · ':'')+'O CEP sugere '+v+'. Confira antes de salvar.'
+}
+const reasons=['Duas carteiras no C&S','Vínculo divergente','Sem correspondência na importação','Cadastro duplicado','Revisar documento ou nome']
+let areaRows=[],filtered=[],selected=new Set(),generation=0,areaLimit=60,reportData=[],areaStats={}
+const repName=id=>refs.find(t=>t.id===id)?.nome||(id?'Outra carteira':'Sem vendedora')
+function optionList(a){return a.map(s=>'<option>'+esc(s)+'</option>').join('')}
+function areaPanel(){
+ return `<article><div class=row><h2 class=grow>Conflitos de carteira</h2><button onclick="refreshArea()">Atualizar</button></div>
+ <small>Relatórios C&S · 01/01/2023 a 22/12/2026. A última compra ajuda na conferência. A responsável só muda após confirmação.</small>
+ <div id=areaStats></div><div class=row>
+ <label>Lista<select id=mode onchange="resetArea()"><option value="pending">Conflitos e pendências</option><option value="free">Sem vendedora · fora das pendências</option><option value="assigned">Com vendedora</option><option value="fixed">Revisados em lote ou individualmente no painel</option><option value="all">Todos</option><option value="geo">Revisar localização</option></select></label>
+ <label>Região<select id=zone onchange="updateStates()"><option value="">Brasil e outros</option>${optionList(Object.keys(zones))}</select></label>
+ <label>UF<select id=stateFilter onchange="updateCities()"></select></label><label>Cidade<select id=cityFilter onchange="resetArea()"></select></label></div>
+ <div class=row><label>Motivo inicial<select id=reason onchange="resetArea()"><option value="">Todos</option>${reasons.map((r,i)=>`<option value="${i}">${esc(r)}</option>`).join('')}</select></label><label>Carteira atual<select id=origin onchange="resetArea()"><option value="">Todas</option><option value="free">Sem vínculo</option>${refs.map(r=>`<option value="${r.id}">${esc(r.nome)}</option>`).join('')}</select></label>
+ <label>Origem da UF<select id=how onchange="resetArea()"><option value="">Todas</option><option>Cadastro</option><option>Estimativa pelo CEP</option><option>Conferir</option></select></label>
+ <label>Busca<input id=areaTerm oninput="resetArea()" placeholder="Cliente, documento ou código"></label></div>
+ <p id=trend></p><small>As estimativas não alteram o endereço. Em caso de dúvida, edite o cadastro. A seleção automática ignora pendências e inconsistências.</small></article>
+ <article><div class=row><label>Destino<select id=target onchange="resetArea()"><option value="">Escolher vendedora</option>${db.team.filter(a=>a?.ref&&a.role==='Vendas').map(a=>`<option value="${a.ref}">${esc(a.name)} · ${a.code}</option>`).join('')}</select></label>
+ <button onclick="markArea()">Selecionar até 500 sem vínculo</button><button onclick="resetArea()">Limpar seleção</button><button class=primary onclick="previewArea()">Revisar e aplicar</button></div><p id=amount></p><div id=areaList>Buscando cadastros…</div></article>`
+}
+async function refreshArea(){
+ if(!admin||tab!==8)return
+ const seq=++generation
+ selected.clear();areaRows=[];filtered=[];$('areaList').textContent='Carregando…';$('amount').textContent=''
+ try{
+ const v=await call('regional',{sid})
+ if(seq!==generation||tab!==8||!admin)return
+ allClients=v.list;reportData=v.reports;db.clients=allClients.filter(c=>c.active&&c.ref&&c.ref===team().ref)
+ prepareArea()
+ }catch(e){if(tab===8&&seq===generation)$('areaList').textContent=e.message}
+}
+function prepareArea(){
+ let count=new Map(),reports=new Map(reportData.map(r=>[r.doc,r]))
+ for(let c of allClients){let d=cleanDoc(c.doc);count.set(d,(count.get(d)||0)+1)}
+ areaRows=[...allClients,...reportData.filter(r=>!count.has(r.doc)).map(r=>({name:r.compras[0][2],doc:r.doc}))].map(c=>{
+ const doc=cleanDoc(c.doc),r=reports.get(doc),u=(c.uf||'').trim().toUpperCase(),guess=stateByZip(c.cep),uf=u||guess||'?',zone=Object.keys(zones).find(z=>zones[z].split(' ').includes(uf)),city=norm((c.city||'').trim()).toUpperCase()
+ const how=!zone||u&&guess&&guess!==u?'Conferir':u?'Cadastro':'Estimativa pelo CEP'
+ const fixed=!!(r?.decidido_em&&c.id===r.cliente&&c.ref===r.decisao)
+ const pending=!fixed&&r?.motivo<5
+ const block=!c.id?'Localize ou cadastre o cliente no portal':!c.active?'Inativo':count.get(doc)>1?'Documento duplicado no portal':!docOk(doc)?'Conferir CPF ou CNPJ':''
+ return {c,r,doc,uf,city,zone,how,pending,fixed,block}
+ })
+ const n=new Set(areaRows.filter(x=>x.pending).map(x=>x.doc)).size
+ $('areaStats').innerHTML='<p><b>'+n+' documentos para revisar</b> · '+areaRows.filter(x=>x.how==='Estimativa pelo CEP').length+' UFs estimadas · '+allClients.filter(c=>!c.ref).length+' sem vínculo no portal</p>'
+ updateStates()
+}
+function updateStates(){
+ const u=$('stateFilter'),last=u.value
+ u.innerHTML='<option value="">Todas</option>'+optionList((zones[$('zone').value]||Object.values(zones).join(' ')+' EX ?').split(' ').sort())
+ u.value=last;if(!u.value)u.value='';updateCities()
+}
+function geoMatch(x){return (!$('zone').value||x.zone===$('zone').value)&&(!$('stateFilter').value||x.uf===$('stateFilter').value)}
+function updateCities(){
+ const u=$('cityFilter'),last=u.value
+ u.innerHTML='<option value="">Todas</option>'+optionList([...new Set(areaRows.filter(geoMatch).map(x=>x.city).filter(Boolean))].sort())
+ u.value=last;if(!u.value)u.value='';resetArea()
+}
+function resetArea(){
+ selected.clear();areaLimit=60
+ const mode=$('mode').value,term=norm($('areaTerm').value.trim()),from=$('origin').value
+ const geo=areaRows.filter(x=>geoMatch(x)&&(!$('cityFilter').value||x.city===$('cityFilter').value)&&(!$('how').value||x.how===$('how').value))
+ const totals=new Map()
+ for(let {c} of geo)if(c.active&&c.ref)totals.set(c.ref,(totals.get(c.ref)||0)+1)
+ $('trend').textContent='Carteiras nesta área · '+([...totals].sort((a,b)=>b[1]-a[1]).map(([id,n])=>repName(id)+' '+n).join(' · ')||'Sem histórico')
+ filtered=geo.filter(({c,r,doc,pending,fixed,how})=>
+ (mode==='all'||mode==='pending'&&pending||mode==='fixed'&&fixed||mode==='free'&&c.id&&!c.ref&&!pending||mode==='assigned'&&c.ref||mode==='geo'&&c.id&&how==='Conferir')&&
+ (!$('reason').value||String(r?.motivo)===$('reason').value)&&(!from||(from==='free'?c.id&&!c.ref:c.ref===from))&&norm([c.name,c.alias,doc,c.doc,...(r?.compras||[]).flat()].join(' ')).includes(term))
+ showArea()
+}
+function areaAmount(){$('amount').textContent=filtered.length+' resultados · '+selected.size+' selecionados'}
+function showArea(){
+ areaAmount()
+ $('areaList').innerHTML=filtered.slice(0,areaLimit).map(({c,r,doc,uf,how,pending,fixed,block},i)=>
+ `<div class="row item"><input style="width:20px;height:20px;flex:none" type=checkbox aria-label="Selecionar ${esc(c.name)}" ${block?'disabled':''} ${selected.has(c.id)?'checked':''} onchange="pickArea(${i},this)"><div class=grow><b>${esc(c.name)}</b>
+ <small>${esc([c.doc,c.city,uf,how,c.cep].filter(Boolean).join(' · '))}</small>
+ ${pending?'<b>'+reasons[r.motivo]+'</b>':fixed?'Revisado':''}
+ ${(r?.compras||[]).map(([v,k,n,d])=>'<small>'+esc((v==='A'?'Anetiane':'Thais')+' · '+d+' · cód. '+k+(n!==c.name?' · '+n:''))+'</small>').join('')}
+ ${block?'<strong style="color:#9c3434">'+block+'</strong>':''}</div>
+ <b>${c.id?esc(repName(c.ref)):'Sem cadastro'}</b>${c.id?`<button onclick="editClient('${c.id}')">Editar</button>`:''}</div>`).join('')+(filtered.length>areaLimit?'<button onclick="areaLimit+=60;showArea()">Mostrar mais</button>':'')
+}
+function pickArea(i,box){
+ const x=filtered[i]
+ if(!box.checked)selected.delete(x.c.id)
+ else if(selected.size>=500||x.block){box.checked=false;alert('Confira o cadastro ou o limite de 500.')}
+ else selected.add(x.c.id)
+ areaAmount()
+}
+function markArea(){
+ if(!$('zone').value&&!$('stateFilter').value&&!$('cityFilter').value)return alert('Escolha uma região, UF ou cidade.')
+ selected=new Set(filtered.filter(x=>!x.block&&!x.pending&&!x.c.ref&&x.how!=='Conferir').slice(0,500).map(x=>x.c.id))
+ if(!selected.size)alert('Sem cadastros elegíveis. Para revisar conflitos, marque manualmente. Para distribuir por região, escolha a lista Sem vendedora.')
+ showArea()
+}
+let batchPlan
+function previewArea(){
+ const target=$('target').value,rows=filtered.filter(x=>selected.has(x.c.id)&&!x.block)
+ if(!target||!rows.length)return alert('Escolha a vendedora e marque os clientes.')
+ const transfers=rows.filter(x=>x.c.ref&&x.c.ref!==target).length
+ batchPlan={target,transfer:!!transfers,review:rows.some(x=>x.pending),rows:rows.map(({c,doc})=>({id:c.id,ref:c.ref,stamp:c.stamp,doc,city:c.city,uf:c.uf,cep:c.cep}))}
+ modal('Revisar atribuição',`<p>Destino · <b>${esc(repName(target))}</b></p><p>${rows.length} clientes · ${transfers} transferências · ${rows.filter(x=>x.pending).length} pendências · ${rows.filter(x=>x.how==='Estimativa pelo CEP').length} UFs estimadas.</p><div style="max-height:37vh;overflow:auto">${rows.map(x=>'<div class=item>'+esc([x.c.name,x.doc,x.c.city,x.uf,repName(x.c.ref)].join(' · '))+'</div>').join('')}</div><label><input required type=checkbox style="width:auto;display:inline"> Conferi os clientes e autorizo os vínculos acima.</label>`,'applyArea()')
+}
+async function applyArea(){
+ if(busy||!admin||tab!==8||!batchPlan)return
+ busy=true
+ try{
+ const v=await call('assign',{sid,...batchPlan})
+ batchPlan=null;$('modal').close();alert(v.count+' cadastro(s) confirmado(s).');await refreshArea()
+ }catch(e){alert(e.message)}finally{busy=false}
+}
+
 function managerLinks(){
- return admin?'<div class=row><button onclick="browse(0)">Carteira selecionada</button><button onclick="browse(1)">Todos os clientes</button><button class=primary onclick="browse(2)">Sem vendedora</button></div>':''
+ return admin?'<div class=row><button onclick="browse(0)">Carteira selecionada</button><button onclick="browse(1)">Todos os clientes</button><button class=primary onclick="browse(2)">Sem vendedora</button><button onclick="go(8);$(\'mode\').value=\'free\'">Distribuir por região</button></div>':''
 }
 async function browse(n){
  if(busy||!admin)return
@@ -30,31 +157,32 @@ async function browse(n){
 }
 function clientLine(c){
  const own=!!team().ref&&team().ref===c.ref,prev=own&&orders().find(o=>o.client===c.id)
- return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${esc(c.note)}</div><button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
+ return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${esc(c.note)}</div><button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
 }
 function portfolio(){
  limit=60
  return `<article>${managerLinks()}<div class=row><h2 class=grow>${scope==='mine'?'Carteira de '+esc(team().name):scope==='all'?'Todos os clientes':'Sem vendedora'}</h2><button class=primary onclick="editClient()">+ Cliente</button></div><input id=term placeholder="Nome, fantasia, documento ou cidade" oninput="limit=60;filterClients()"><div id=clist></div></article>`
 }
 function filterClients(){
- let s=norm($('term').value.trim()),rows=(scope==='mine'?clients():allClients).filter(c=>(scope!=='free'||!c.ref)&&norm([c.name,c.alias,c.doc,cleanDoc(c.doc),c.city].join(' ')).includes(s))
+ let s=norm($('term').value.trim()),rows=(scope==='mine'?clients():allClients).filter(c=>(scope!=='free'||!c.ref)&&norm([c.name,c.alias,c.doc,cleanDoc(c.doc),c.city,c.uf,c.cep].join(' ')).includes(s))
  $('clist').innerHTML='<p>'+rows.length+' clientes</p>'+rows.slice(0,limit).map(clientLine).join('')+(rows.length>limit?'<button onclick="limit+=60;filterClients()">Mostrar mais</button>':'')
 }
 function editClient(id){
- let c=editing=([...clients(),...allClients||[]].find(x=>x.id===id)||{ref:scope==='free'?null:team().ref})
- modal('Cadastro do portal',field('cn','Nome ou razão social',c.name,'text','required')+field('cd','CPF ou CNPJ',c.doc,'text',id?'':'required')+field('cp','WhatsApp',c.phone)+(admin?`<label>Vendedora<select id=owner><option value="">Sem vendedora</option>${refs.map(r=>`<option value="${r.id}" ${r.id===c.ref?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`:'')+field('ct','Próximo contato',c.next,'date')+field('cm','Assunto do retorno',c.note)+'<p>As alterações também valem no cadastro principal do portal.</p>','clientSave()')
+ let c=editing=([...allClients||[],...clients()].find(x=>x.id===id)||{ref:scope==='free'?null:team().ref})
+ modal('Cadastro do portal',field('cn','Nome ou razão social',c.name,'text','required')+field('cd','CPF ou CNPJ',c.doc,'text',id?'':'required')+field('cp','WhatsApp',c.phone)+'<div class=row>'+field('zip','CEP',c.cep,'text','oninput="zipHelp()"')+field('town','Cidade',c.city)+field('state','UF',c.uf,'text','maxlength=2 oninput="zipHelp()"')+'</div><small id=zipHint></small>'+(admin?`<label>Vendedora<select id=owner><option value="">Sem vendedora</option>${refs.map(r=>`<option value="${r.id}" ${r.id===c.ref?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`:'')+field('ct','Próximo contato',c.next,'date')+field('cm','Assunto do retorno',c.note)+'<p>As alterações também valem no cadastro principal do portal.</p>','clientSave()');zipHelp()
 }
 async function clientSave(){
  if(busy)return
  let [name,doc,phone,next,note]=['cn','cd','cp','ct','cm'].map(k=>$(k).value.trim()),ref=admin?$('owner').value||null:team().ref
+ if($('state').value.trim()&&stateByZip($('zip').value)&&stateByZip($('zip').value)!==$ ('state').value.trim().toUpperCase()&&!confirm('A UF informada diverge do CEP. Manter mesmo assim?'))return
  if(editing.id&&ref!==editing.ref&&!confirm('Alterar a carteira deste cliente no portal?'))return
  busy=true
  try{
- const {client:c}=await call('client',{sid,client:{...editing,name,doc,phone,next,note,ref}})
+ const {client:c}=await call('client',{sid,client:{...editing,name,doc,phone,next,note,ref,city:$('town').value.trim(),uf:$('state').value.trim().toUpperCase(),cep:$('zip').value.trim()}})
  db.clients=db.clients.filter(a=>a.id!==c.id)
  if(c.ref&&c.ref===team().ref){db.clients.unshift(c);if(tab===2&&!draft().client)draft().client=c.id}
  if(allClients)allClients=[c,...allClients.filter(a=>a.id!==c.id)]
- $('modal').close();if(tab===1)filterClients();else draw()
+ $('modal').close();if(tab===8)prepareArea();else if(tab===1)filterClients();else draw()
  }catch(e){alert(e.message)}finally{busy=false}
 }
 function findTicket(s){
@@ -368,7 +496,7 @@ async function call(op,params={}){
 }
 async function load(id,n=0){
  if(busy)return
- busy=true
+ generation++;busy=true
  try{
  const v=await call('load',{sid:id})
  if(!images)images=await (await fetch('fotos.json')).json()
