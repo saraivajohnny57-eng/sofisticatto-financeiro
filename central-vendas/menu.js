@@ -9,7 +9,7 @@
  const frame=dialog.querySelector('iframe')
  document.body.append(dialog)
  const sync=()=>{button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
- button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=643';dialog.showModal()}}
+ button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=644';dialog.showModal()}}
  function close(){if(!frame.contentWindow?.dbDirty||confirm('O rascunho ainda não foi salvo. Sair?'))dialog.close()}
  dialog.querySelector('button').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
