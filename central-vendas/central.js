@@ -29,12 +29,54 @@ function docOk(s){
 const zones={'Centro-Oeste':'DF GO MS MT','Nordeste':'AL BA CE MA PB PE PI RN SE','Norte':'AC AM AP PA RO RR TO','Sudeste':'ES MG RJ SP','Sul':'PR RS SC'}
 const postal=[[900,"RS"],[880,"SC"],[800,"PR"],[790,"MS"],[789,""],[780,"MT"],[770,"TO"],[768,"RO"],[737,"GO"],[730,"DF"],[728,"GO"],[700,"DF"],[699,"AC"],[694,"AM"],[693,"RR"],[690,"AM"],[689,"AP"],[660,"PA"],[650,"MA"],[640,"PI"],[600,"CE"],[590,"RN"],[580,"PB"],[570,"AL"],[500,"PE"],[490,"SE"],[400,"BA"],[300,"MG"],[290,"ES"],[200,"RJ"],[10,"SP"]]
 function stateByZip(zip){
- const z=cleanDoc(zip)
- return z.length===8?postal.find(([v])=>+z.slice(0,3)>=v)?.[1]||'':''
+ const raw=String(zip||'').trim(),z=cleanDoc(raw)
+ if(!/^\d{5}-?\d{3}$/.test(raw)||/^(\d)\1+$/.test(z))return ''
+ return postal.find(([v])=>+z.slice(0,3)>=v)?.[1]||''
 }
-function zipHelp(){
- let v=stateByZip($('zip').value),u=$('state').value.trim().toUpperCase()
- $('zipHint').textContent=!v?'Confira o CEP e a UF.':u===v?'UF compatível com o CEP.':(u?'Divergência · ':'')+'O CEP sugere '+v+'. Confira antes de salvar.'
+function zipHelp(changed=false){
+ const field=$('state'),v=stateByZip($('zip').value)
+ if(changed&&(!field.value.trim()||field.dataset.auto===field.value)){
+ field.value=v;field.dataset.auto=v
+ }
+ const u=field.value.trim().toUpperCase()
+ $('zipHint').textContent=!v?'Confira o CEP e a UF.':u===v?'UF compatível com a faixa do CEP. Confira a cidade.':(u?'Divergência · ':'')+'O CEP sugere '+v+'. Confira a cidade antes de salvar.'
+ if(v&&!u){
+ const use=document.createElement('button')
+ use.type='button';use.textContent='Usar '+v
+ use.onclick=()=>zipHelp(true)
+ $('zipHint').append(' ',use)
+ }
+}
+function needsState(c){
+ const u=(c.uf||'').trim().toUpperCase(),guess=stateByZip(c.cep)
+ return !u||!!(guess&&u!==guess)
+}
+function whatsNumber(phone){
+ if(!/^[+\d().\s-]+$/.test(phone||''))return ''
+ let n=cleanDoc(phone)
+ if([12,13].includes(n.length)&&n.startsWith('55'))n=n.slice(2)
+ return /^[1-9]\d(?:9\d{8}|[2-5]\d{7})$/.test(n)?'55'+n:''
+}
+function clientContact(){
+ const n=whatsNumber($('cp').value),own=team().ref&&(admin?$('owner').value:editing.ref)===team().ref
+ $('phoneHint').textContent=!n?'Use o DDD e o número do cliente.':!own?'Para incluir a vitrine, abra a carteira da vendedora responsável.':!token?'Ative o link em Vitrine do cliente para compartilhar.':'A mensagem inclui a vitrine de '+team().name+'. Confira o destinatário antes de enviar.'
+ $('chatClient').disabled=!n
+ $('sendStore').hidden=!own||!token
+ $('sendStore').disabled=!n
+}
+function openClientChat(withStore,id){
+ if(busy)return
+ const c=id?clients().find(x=>x.id===id):editing
+ const n=whatsNumber(id?c?.phone:$('cp').value)
+ if(!c||!n)return alert('Confira o WhatsApp com DDD no cadastro.')
+ let url='https://wa.me/'+n
+ if(withStore){
+ const ref=!id&&admin?$('owner').value:c.ref
+ if(!token||!team().ref||ref!==team().ref)return alert('Confira a carteira e ative a vitrine da vendedora.')
+ const link=new URL('vitrine.html',location.href);link.hash=token
+ url+='?text='+encodeURIComponent('Olá! Segue a vitrine da Sofisticatto com atendimento de '+team().name+'. Você pode escolher os produtos e fazer seu pedido aqui. '+link.href)
+ }
+ window.open(url,'_blank','noopener,noreferrer')
 }
 const reasons=['Duas carteiras no C&S','Vínculo divergente','Sem correspondência na importação','Cadastro duplicado','Revisar documento ou nome']
 let areaRows=[],filtered=[],selected=new Set(),generation=0,areaLimit=60,reportData=[],areaStats={}
@@ -157,28 +199,29 @@ async function browse(n){
 }
 function clientLine(c){
  const own=!!team().ref&&team().ref===c.ref,prev=own&&orders().find(o=>o.client===c.id)
- return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${esc(c.note)}</div><button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
+ return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${needsState(c)?'<small style="color:#904900">Revisar UF · CEP '+esc(c.cep||'sem cadastro')+'</small>':''}${esc(c.note)}</div>${own&&token&&whatsNumber(c.phone)&&clients().some(x=>x.id===c.id)?`<button class=go onclick="openClientChat(true,'${c.id}')">Vitrine pelo WhatsApp</button>`:''}<button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
 }
 function portfolio(){
  limit=60
- return `<article>${managerLinks()}<div class=row><h2 class=grow>${scope==='mine'?'Carteira de '+esc(team().name):scope==='all'?'Todos os clientes':'Sem vendedora'}</h2><button class=primary onclick="editClient()">+ Cliente</button></div><input id=term placeholder="Nome, fantasia, documento ou cidade" oninput="limit=60;filterClients()"><div id=clist></div></article>`
+ return `<article>${managerLinks()}<div class=row><h2 class=grow>${scope==='mine'?'Carteira de '+esc(team().name):scope==='all'?'Todos os clientes':'Sem vendedora'}</h2><button class=primary onclick="editClient()">+ Cliente</button></div><input id=term placeholder="Nome, documento, cidade ou WhatsApp" oninput="limit=60;filterClients()"><label style="display:flex;align-items:center;gap:7px"><input type=checkbox style="width:auto" id=ufReview onchange="limit=60;filterClients()">Revisar UF ausente ou divergente do CEP</label><div id=clist></div></article>`
 }
 function filterClients(){
- let s=norm($('term').value.trim()),rows=(scope==='mine'?clients():allClients).filter(c=>(scope!=='free'||!c.ref)&&norm([c.name,c.alias,c.doc,cleanDoc(c.doc),c.city,c.uf,c.cep].join(' ')).includes(s))
+ let s=norm($('term').value.trim()),rows=(scope==='mine'?clients():allClients).filter(c=>(!$('ufReview').checked||needsState(c))&&(scope!=='free'||!c.ref)&&norm([c.name,c.alias,c.doc,cleanDoc(c.doc),c.city,c.uf,c.cep,c.phone,cleanDoc(c.phone)].join(' ')).includes(s))
  $('clist').innerHTML='<p>'+rows.length+' clientes</p>'+rows.slice(0,limit).map(clientLine).join('')+(rows.length>limit?'<button onclick="limit+=60;filterClients()">Mostrar mais</button>':'')
 }
 function editClient(id){
  let c=editing=([...allClients||[],...clients()].find(x=>x.id===id)||{ref:scope==='free'?null:team().ref})
- modal('Cadastro do portal',field('cn','Nome ou razão social',c.name,'text','required')+field('cd','CPF ou CNPJ',c.doc,'text',id?'':'required')+field('cp','WhatsApp',c.phone)+'<div class=row>'+field('zip','CEP',c.cep,'text','oninput="zipHelp()"')+field('town','Cidade',c.city)+field('state','UF',c.uf,'text','maxlength=2 oninput="zipHelp()"')+'</div><small id=zipHint></small>'+(admin?`<label>Vendedora<select id=owner><option value="">Sem vendedora</option>${refs.map(r=>`<option value="${r.id}" ${r.id===c.ref?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`:'')+field('ct','Próximo contato',c.next,'date')+field('cm','Assunto do retorno',c.note)+'<p>As alterações também valem no cadastro principal do portal.</p>','clientSave()');zipHelp()
+ modal('Cadastro do portal',field('cn','Nome ou razão social',c.name,'text','required')+field('cd','CPF ou CNPJ',c.doc,'text',id?'':'required')+field('cp','WhatsApp do cliente com DDD',c.phone,'tel','maxlength=60 placeholder="(62) 99999-9999" oninput="clientContact()"')+'<div class=row><button type=button id=chatClient onclick="openClientChat(false)">Abrir WhatsApp</button><button type=button class=go id=sendStore onclick="openClientChat(true)">Compartilhar vitrine</button></div><small id=phoneHint></small>'+'<div class=row>'+field('zip','CEP',c.cep,'text','oninput="zipHelp(true)"')+field('town','Cidade',c.city)+field('state','UF',c.uf,'text','maxlength=2 oninput="delete this.dataset.auto;zipHelp()"')+'</div><small id=zipHint></small>'+(admin?`<label>Vendedora<select id=owner onchange="clientContact()"><option value="">Sem vendedora</option>${refs.map(r=>`<option value="${r.id}" ${r.id===c.ref?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`:'')+field('ct','Próximo contato',c.next,'date')+field('cm','Assunto do retorno',c.note)+'<p>As alterações também valem no cadastro principal do portal.</p>','clientSave()');zipHelp();clientContact()
 }
 async function clientSave(){
  if(busy)return
  let [name,doc,phone,next,note]=['cn','cd','cp','ct','cm'].map(k=>$(k).value.trim()),ref=admin?$('owner').value||null:team().ref
+ if(phone&&phone!==editing.phone&&!whatsNumber(phone))return alert('Confira o WhatsApp brasileiro com DDD. Para remover o número, deixe em branco.')
  if($('state').value.trim()&&stateByZip($('zip').value)&&stateByZip($('zip').value)!==$ ('state').value.trim().toUpperCase()&&!confirm('A UF informada diverge do CEP. Manter mesmo assim?'))return
  if(editing.id&&ref!==editing.ref&&!confirm('Alterar a carteira deste cliente no portal?'))return
  busy=true
  try{
- const {client:c}=await call('client',{sid,client:{...editing,name,doc,phone,next,note,ref,city:$('town').value.trim(),uf:$('state').value.trim().toUpperCase(),cep:$('zip').value.trim()}})
+ const {client:c}=await call('client',{sid,client:{...editing,name,doc,phone,next,note,ref,city:$('town').value.trim(),uf:$('state').value.trim().toUpperCase(),cep:$('zip').value.trim()===String(editing.cep||'').trim()?editing.cep||'':$('zip').value.trim()}})
  db.clients=db.clients.filter(a=>a.id!==c.id)
  if(db.drafts[sid]?.client===c.id&&(c.ref!==team().ref||draft().forDoc!==cleanDoc(c.doc))){delete draft().ticket;prepareSale(c.ref===team().ref?c:null)}
  if(c.ref&&c.ref===team().ref){db.clients.unshift(c);if(tab===2&&!draft().client)prepareSale(c)}
@@ -777,7 +820,7 @@ function shareLink(){
  const url=new URL('vitrine.html',location.href);url.hash=token||''
  const who=esc(team().name)+' · '+esc(team().code)
  const picker=admin?`<label>Escolha a vendedora<select id=shareSeller onchange="chooseSeller(this)">${db.team.map((a,i)=>a?.role==='Vendas'?`<option value="${i}" ${i===sid?'selected':''}>${esc(a.name)} · ${esc(a.code)}</option>`:'').join('')}</select></label><small>A seleção também troca a carteira ativa da Central.</small>`:''
- return `<article><h3>Link da vendedora</h3>${picker}<p>Vitrine de <b>${who}</b></p>`+(token?`<input id=hrefShare readonly value="${esc(url.href)}" onclick="this.select()"><div class=row><button class=primary onclick="copyShare()">Copiar link de ${esc(team().name)}</button><button onclick="shareWhatsapp()">Compartilhar no WhatsApp</button><button onclick="publish(false)">Desativar link</button></div>`:'<p>Ao ativar, quem receber o link verá os preços estimados, nome, e-mail e WhatsApp da vendedora. A carteira e o histórico permanecem privados.</p><button class=go onclick="publish(true)">Ativar vitrine online</button>')+'</article>'
+ return `<article><h3>Link da vendedora</h3>${picker}<p>Vitrine de <b>${who}</b></p>`+(token?`<input id=hrefShare readonly value="${esc(url.href)}" onclick="this.select()"><div class=row><button class=primary onclick="copyShare()">Copiar link de ${esc(team().name)}</button><button onclick="shareWhatsapp()">Compartilhar no WhatsApp</button><button onclick="publish(false)">Desativar link</button></div>`:'<p>Ao ativar, quem receber o link verá os preços estimados, nome, e-mail e WhatsApp da vendedora. O link é o mesmo para os clientes desta vendedora. A carteira e o histórico permanecem privados.</p><button class=go onclick="publish(true)">Ativar vitrine online</button>')+'</article>'
 }
 async function chooseSeller(el){
  const id=+el.value
