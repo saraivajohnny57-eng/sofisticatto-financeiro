@@ -20,12 +20,12 @@ test('Consulta de documentos públicos sem dados da nota, com cache e falha parc
   chamadas++;
   assert.equal(new URL(url).hostname,'www.fazenda.mg.gov.br');
   if(url.endsWith('.pdf'))throw Error('offline');
-  return new Response(url.includes('tabela')?'<tr><td>ST</td><td>ST no Momento da Entrada/Saída</td><td>313-7</td></tr>':'Portaria SAIF nº 91 de 2026 PMPF');
+  return new Response(url.includes('tabela')?'<tr><td>ST</td><td>ST no Momento da Entrada/Saída</td><td>313-7</td></tr>':'Portaria SAIF nº 101 de 2026 altera Portaria SAIF nº 91 de 2026 PMPF');
  });
  const atender=require('../lib/integracoes/gnre-mg-fontes');
  const res={setHeader(){},status(s){this.codigo=s;return this},json(x){return x}};
  const a=await atender({method:'GET'},res);
- assert.equal(a.fontes[0].codigo,'313-7');assert.ok(a.fontes[1].versao);assert.equal(a.fontes[2].versao,null);
- await atender({method:'GET'},res);assert.equal(chamadas,3);
+ assert.equal(a.fontes[0].codigo,'313-7');assert.ok(a.fontes[1].versao);assert.ok(a.fontes[2].versao);assert.equal(a.fontes[3].versao,null);
+ await atender({method:'GET'},res);assert.equal(chamadas,5);
  await atender({method:'POST'},res);assert.equal(res.codigo,405);
 });

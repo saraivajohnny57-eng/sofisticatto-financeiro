@@ -9,10 +9,11 @@ window.montarRevisaoMg=function({box,add,itens,n,catalogo,catKey,atualizar,previ
  const lista=add(fontes,'div','');
  link(fontes,'Anexo de preços por marca e embalagem','https://www.fazenda.mg.gov.br/export/sites/fazenda/empresas/legislacao_tributaria/portarias/2026/port_saif091_2026_anexo.pdf');
  link(fontes,'Portaria SAIF 91/2026','https://www.fazenda.mg.gov.br/empresas/legislacao_tributaria/portarias/2026/port_saif091_2026.html');
+ link(fontes,'Alteração SAIF 101/2026','https://www.fazenda.mg.gov.br/empresas/legislacao_tributaria/portarias/2026/port_saif101_2026.html');
  link(fontes,'Tabela de receitas','https://www.fazenda.mg.gov.br/empresas/impostos/icms/tabela.html');
  add(fontes,'p','Compara os documentos consultados neste navegador. Uma mudança exige revisão da vigência. A consulta não acompanha todas as novas portarias nem altera regras salvas.');
- const nomes={receitas:'ST na entrada ou saída',portaria:'Portaria SAIF 91',anexo:'Anexo PMPF'};
- fetch('/api/integracoes?action=gnre-mg-fontes',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()).then(data=>{
+ const nomes={receitas:'ST na entrada ou saída',portaria:'Portaria SAIF 91',alteracao:'Portaria SAIF 101',anexo:'Anexo PMPF'};
+ fetch('/api/integracoes?action=gnre-mg-fontes',{signal:AbortSignal.timeout(29000)}).then(r=>r.json()).then(data=>{
   if(!box.isConnected)return;
   const resumo=[];
   for(const [id,nome] of Object.entries(nomes)){

@@ -65,7 +65,7 @@ function criarSe(p){
    const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el};
    const br=v=>(v/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
    add(box,'strong','Destinatário em MG • '+(previa.completa?'Simulação pelo catálogo':'Conferência necessária'));
-   add(box,'p',itens.filter(i=>i.cestReferencia).length+' de '+itens.length+' itens com referência por NCM • '+itens.filter(i=>!i.cest).length+' sem CEST • '+previa.quantidade+' calculados');
+   add(box,'p',itens.filter(i=>i.cestReferencia).length+' de '+itens.length+' itens com referência por NCM • '+itens.filter(i=>!i.cest).length+' sem CEST • '+previa.quantidade+(previa.quantidade===1?' calculado':' calculados'));
    add(box,'strong',previa.quantidade?(previa.completa?'Estimativa':'Subtotal parcial')+' • ST '+br(previa.st)+' • FEM '+br(previa.fem):'Valor a determinar');
    add(box,'p','Confirmar regime, prazo e eventual FEM junto à SEF/MG. Nenhuma guia liberada por esta análise.');
    const d=add(box,'details','');
