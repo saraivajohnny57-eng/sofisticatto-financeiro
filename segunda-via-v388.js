@@ -190,7 +190,7 @@ async function consultarIndividual(bank,x,el){
   const result=el.querySelector('[data-resultado]');
   const bankValue=val('valor_boleto','valorBoleto','valorMoedaBol','valor_titulo','valorTitulo','valorAtual','valorAtualizado','valorCobrado','valorTotalCobrado','valorAtualTituloCobranca');
   const warning=barValid?'Valor codificado extraído do código de barras, mas isso não confirma a atualização dos encargos nem a aceitação do pagamento pelo banco.':'Não foi possível validar um código de barras bancário deste banco. Não há confirmação de valor atualizado com encargos.';
-  result.innerHTML=`<div style="border-top:1px solid #ddd;padding-top:10px"><b>Consulta individual concluída.</b> Nenhum registro foi modificado.<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:8px"><tbody>${[['Linha digitável da consulta',lineOk?line:(line?'Formato ou dígitos verificadores inválidos':'Não retornada')],['Código de barras',barValid?bar:(bar?'Banco ou formato inconsistente':'Não retornado')],['Valor codificado no código de barras',rawAmount],['Valor bruto retornado pela API',asText(bankValue)],['Vencimento retornado',asText(val('vencimento','dataVencimento','dataVencimentoTitulo','dataVencimentoTituloCobranca'))],['Status retornado',asText(val('status_descricao','status','situacao','codigoEstadoTituloCobranca'))]].map(([k,v])=>`<tr><th style="text-align:left;width:48%;padding:6px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(k)}</th><td style="padding:6px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(v)}</td></tr>`).join('')}</tbody></table><p style="font-size:12px;color:#934800">${esc(warning)} Esta consulta não autoriza criar uma nova linha digitável ou alterar o boleto original.</p>${safeUrl?'<button data-url type="button">Abrir documento oficial retornado pelo banco</button>':''}</div>`;
+  result.innerHTML=`<div style="border-top:1px solid #ddd;padding-top:10px"><b>Consulta individual concluída.</b> Nenhum registro foi modificado.${bank==='bradesco'&&raw.rota?'<p><b>Carteira consultada</b> · '+esc(raw.rota.tentativa?'09 → 28 (dados exibidos da origem)':raw.rota.origem?'09 → 28':raw.rota.carteira)+'</p>':''}<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:8px"><tbody>${[['Linha digitável da consulta',lineOk?line:(line?'Formato ou dígitos verificadores inválidos':'Não retornada')],['Código de barras',barValid?bar:(bar?'Banco ou formato inconsistente':'Não retornado')],['Valor codificado no código de barras',rawAmount],['Valor bruto retornado pela API',asText(bankValue)],['Vencimento retornado',asText(val('vencimento','dataVencimento','dataVencimentoTitulo','dataVencimentoTituloCobranca'))],['Status retornado',asText(val('status_descricao','status','situacao','codigoEstadoTituloCobranca'))]].map(([k,v])=>`<tr><th style="text-align:left;width:48%;padding:6px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(k)}</th><td style="padding:6px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(v)}</td></tr>`).join('')}</tbody></table><p style="font-size:12px;color:#934800">${esc(warning)} Esta consulta não autoriza criar uma nova linha digitável ou alterar o boleto original.</p>${safeUrl?'<button data-url type="button">Abrir documento oficial retornado pelo banco</button>':''}</div>`;
   if(safeUrl)result.querySelector('[data-url]').onclick=()=>window.open(safeUrl,'_blank','noopener');
   if(bank==='bb')result.appendChild(bbDiagnosticoV404(camposBb));
   // V412 — consulta BB objetiva: somente geração do PDF no layout da emissão normal.
@@ -468,7 +468,7 @@ async function consultarIndividual(bank,x,el){
      const v2=(...keys)=>{for(const o of objs2)for(const k of keys)if(o[k]!==undefined&&o[k]!==null&&String(o[k]).trim())return String(o[k]);return ''};
      const l2=dig(v2('linha_digitavel','linhaDigitavel','linhaDig'));
      const b2=barcodeFromLine(l2);
-     if(!['aberto','vencido','parcial'].includes(rr.status)||String(rr.exibe_linha||'').trim().toUpperCase()==='N'||(dig(rr.codigo_barras)&&dig(rr.codigo_barras)!==b2)||line!==l2)throw Error('Retorno alterado ou divergente. Refaça a consulta antes de imprimir.');
+     if(rr.rota?.carteira!==raw.rota?.carteira||!['aberto','vencido','parcial'].includes(rr.status)||String(rr.exibe_linha||'').trim().toUpperCase()==='N'||(dig(rr.codigo_barras)&&dig(rr.codigo_barras)!==b2)||line!==l2)throw Error('Retorno alterado ou divergente. Refaça a consulta antes de imprimir.');
      const value2=v2('valor_boleto','valorBoleto','valorMoedaBol','valor_titulo','valorTitulo');
      const dt=v2('vencimento','dataVencimento','dataVencimentoTitulo');
      if(!validateLine(l2)||!barcodeBankMatches('bradesco',b2)||!barcodeDvOk(b2))throw new Error('Linha digitável ou código de barras não passaram na validação.');
@@ -486,7 +486,11 @@ async function consultarIndividual(bank,x,el){
     if(box){
      const ok=!!result.querySelector('[data-copyline]')
      box.hidden=ok||['cancelado','pago'].includes(raw.status)
-     if(!ok&&raw.codigo_status===65)box.querySelector('b').textContent='Título descontado (65). A API não confirmou uma via pagável para hoje.'
+     if(!ok){
+       const motivos={negada:'O Bradesco recusou a consulta da carteira 28.',erro:'O banco não concluiu a consulta da carteira 28.',divergente:'Os dados da carteira 28 não conferem com o título original.',inativo:'A carteira 28 não confirmou um título ativo para pagamento.',incompleta:'A carteira 28 não retornou todos os dados para pagamento hoje.',indisponivel:'Não foi possível consultar a carteira 28 agora.',retorno:'A via da carteira 28 não passou na validação.'};
+       const aviso=motivos[raw.rota?.resultado]||'A API não confirmou uma via pagável para hoje.';
+       box.querySelector('b').textContent=(raw.codigo_status===65?'Título descontado (65). ':'')+aviso+(raw.rota?.codigo?' ('+raw.rota.codigo+')':'');
+     }
     }
    }
    const original=el.querySelector('[data-original-note]');if(original)original.textContent='Dados acima: consulta da carteira. Dados abaixo: resposta individual do banco (sem alteração no Histórico).';

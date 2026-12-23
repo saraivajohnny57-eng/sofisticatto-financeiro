@@ -408,16 +408,63 @@ async function consultarTituloBradescoComRetentativaV473(amb,reg,contexto=null){
  }
 }
 
-async function consultarTituloBradesco(amb,reg,contexto=null){
-  if(contexto){const payload=montarConsultaTituloBradesco(contexto.banco,reg);return requestBradescoJson({url:endpointConsultaTitulo(amb),token:contexto.token,mtls:contexto.mtls,body:payload});}
+async function contextoVia647(amb){
   const bancoReg=await obter(idRegistro(amb,'dados-bancarios'));if(!bancoReg)throw new Error('Dados bancários do Bradesco não configurados.');
   const credReg=await obter(idRegistro(amb,'credenciais')),mtlsReg=await obter(idRegistro(amb,'mtls'));
   if(!credReg||!mtlsReg)throw new Error('Credenciais e mTLS do Bradesco precisam estar configurados.');
   const banco=descriptografar(bancoReg)||{},cred=descriptografar(credReg)||{},mtls=descriptografar(mtlsReg)||{};
   validarParMtls(mtls.cert_pem,mtls.key_pem);
-  const payload=montarConsultaTituloBradesco(banco,reg),auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls);
-  return requestBradescoJson({url:endpointConsultaTitulo(amb),token:auth.access_token,mtls,body:payload});
+  const auth=await solicitarTokenMtls(endpointToken(amb),cred,mtls);
+  return {banco,token:auth.access_token,mtls};
 }
+async function consultarTituloBradesco(amb,reg,contexto=null){
+  const {banco,token,mtls}=contexto||await contextoVia647(amb);
+  const body=montarConsultaTituloBradesco(banco,reg);
+  return requestBradescoJson({url:endpointConsultaTitulo(amb),token,mtls,body});
+}
+// V647 — somente leitura. A carteira vem do servidor e nunca do navegador.
+async function segundaVia647(amb,nn){
+  const ctx=await contextoVia647(amb);
+  const reg={nosso_numero:nn};
+  const origem=await consultarTituloBradesco(amb,reg,ctx);
+  const produto=String(ctx.banco.carteira||ctx.banco.produto||'').replace(/\D/g,'').padStart(2,'0');
+  const base={q:origem,rota:{carteira:produto}};
+  if(produto!=='09'||origem.http_status!==200)return base;
+  const a=interpretarConsultaBradesco(origem.data,reg);
+  const t=a.titulo;
+  if(a.codStatus!==65||a.pago||a.baixado||Number(t.dtPagto)>0)return base;
+  // Uma via já fornecida pela origem passa pelas validações usuais.
+  const dig=v=>String(v??'').replace(/\D/g,'');
+  const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+  if(dig(t.linhaDig).length===47&&a.valorBoleto>0&&dataBradescoIso(t.dataVenctoBol)===hoje&&String(t.exibeLinDig).trim()!=='N')return base;
+  const semVia=(resultado,codigo='')=>({q:origem,rota:{carteira:'09',tentativa:'28',resultado,codigo},bloquear:true});
+  try{
+    const q=await consultarTituloBradesco(amb,reg,{...ctx,banco:{...ctx.banco,carteira:'28'}});
+    const d=q.data||{};
+    const codigo=String([d.mensagem,d.causa,d.codigo].join(' ')).match(/\bCBTT\d{4}\b/)?.[0]||'';
+    if(q.http_status!==200||(d.status!=null&&Number(d.status)!==200)||codigo==='CBTT0928'){
+      return semVia(codigo==='CBTT0928'?'negada':'erro',codigo||'HTTP '+q.http_status);
+    }
+    const b=interpretarConsultaBradesco(d,reg),u=b.titulo;
+    const igual=(x,y)=>!!dig(x).replace(/^0+/,'')&&dig(x).replace(/^0+/,'')===dig(y).replace(/^0+/,'');
+    const ref=v=>String(v.snumero??'').trim().toUpperCase();
+    if(!igual(t.sacado?.cnpj,u.sacado?.cnpj)||!igual(t.cedente?.cnpj,u.cedente?.cnpj)||
+       !ref(t)||ref(t)!==ref(u)||!a.valorTitulo||a.valorTitulo!==b.valorTitulo||
+       !dataBradescoIso(t.dataVencto)||dataBradescoIso(t.dataVencto)!==dataBradescoIso(u.dataVencto)||
+       (u.nossoNumero!=null&&!igual(u.nossoNumero,nn)))return semVia('divergente');
+    if(b.pago||b.baixado||Number(u.dtPagto)>0||b.codStatus!==1||/PAGO|LIQUIDADO|BAIXADO|CANCELADO/i.test(b.descricao))return semVia('inativo');
+    const l=dig(u.linhaDig);
+    if(l.length!==47||String(u.exibeLinDig||'').trim()!=='S'||!Number.isSafeInteger(b.valorBoleto)||b.valorBoleto<=0||
+       dataBradescoIso(u.dataVenctoBol)!==hoje)return semVia('incompleta');
+    const bar=l.slice(0,4)+l[32]+l.slice(33)+l.slice(4,9)+l.slice(10,20)+l.slice(21,31);
+    const p=montarConsultaTituloBradesco(ctx.banco,reg);
+    if(!bar.startsWith('2379')||bar[43]!=='0'||!['09','28'].includes(bar.slice(23,25))||
+       bar.slice(19,23)+bar.slice(36,43)!==p.negociacao||bar.slice(25,36)!==p.nossoNumero||
+       Number(bar.slice(9,19))!==b.valorBoleto||(dig(u.codBarras)&&dig(u.codBarras)!==bar))return semVia('divergente');
+    return {q,rota:{carteira:'28',origem:'09',resultado:'retorno'}};
+  }catch{return semVia('indisponivel')}
+}
+
 
 /* V472 — sincronização de carteira inteira por lote de IDs congelados. */
 const planoBancarioV625=require('../lib/portal/plano-bancario-v625');
@@ -1411,12 +1458,12 @@ module.exports=async function(req,res){
       if(amb!=='producao')throw new Error('Consulta individual disponível apenas em Produção.');
       const nn=String(req.body?.nosso_numero||'').replace(/\D/g,'');
       if(!nn||nn.length>20)throw new Error('Nosso Número inválido.');
-      const q=await consultarTituloBradesco(amb,{nosso_numero:nn});
+      const {q,rota,bloquear}=await segundaVia647(amb,nn);
       if(q.http_status<200||q.http_status>=300)throw new Error(detalheRespostaBradesco(q.data)||`Bradesco HTTP ${q.http_status}`);
       const d=q.data||{},t=d.titulo||d.Titulo||d.boleto||d;
       const buscar=(...ks)=>{for(const obj of [t,d,t?.dados,d?.dados])for(const k of ks){const v=obj?.[k];if(v!==null&&v!==undefined&&String(v).trim())return String(v)}return null};
       const sit=interpretarConsultaBradesco(d,{nosso_numero:nn});
-      return json(res,200,{ok:true,somente_leitura:true,consulta:{nosso_numero:nn,codigo_status:sit.codStatus,exibe_linha:buscar('exibeLinDig'),linha_digitavel:buscar('linhaDigitavel','linha_digitavel','linhaDig'),codigo_barras:buscar('codBarras','cdBarras','codigoBarras','codigoBarraNumerico','codigo_barras'),url_boleto:buscar('urlImagemBoleto','urlBoleto','pdfUrl'),vencimento:sit.vencimento,status:sit.statusNovo,status_descricao:sit.descricao,valor_titulo:sit.valorTitulo,valor_boleto:sit.valorBoleto,valor_pago:sit.valorPago,juros:buscar('vlJuros','valorJuros'),multa:buscar('vlMulta','valorMulta'),vencimento_original:dataBradescoIso(t.dataVencto),encargos_configurados:{codigo_juros:numeroBradesco(t.codComisPerm),valor_juros:numeroBradesco(t.valPerm),percentual_juros:numeroBradesco(t.qmoedaComisPerm),dias_juros:numeroBradesco(t.diasJuros),codigo_multa:numeroBradesco(t.codValMul),valor_multa:numeroBradesco(t.valMulta),casas_multa:numeroBradesco(t.qtdeCasMul),dias_multa:numeroBradesco(t.diasMulta),abatimento:numeroBradesco(t.valAbat),descontos:[t.valDesc1,t.valDesc2,t.valDesc3].map(numeroBradesco),iof:numeroBradesco(t.valorIof),despesas:numeroBradesco(t.despCart)}}});
+      return json(res,200,{ok:true,somente_leitura:true,consulta:{rota, ...(!bloquear?{}:{via_bloqueada:true}),nosso_numero:nn,codigo_status:sit.codStatus,exibe_linha:bloquear?'N':buscar('exibeLinDig'),linha_digitavel:bloquear?null:buscar('linhaDigitavel','linha_digitavel','linhaDig'),codigo_barras:bloquear?null:buscar('codBarras','cdBarras','codigoBarras','codigoBarraNumerico','codigo_barras'),url_boleto:bloquear?null:buscar('urlImagemBoleto','urlBoleto','pdfUrl'),vencimento:sit.vencimento,status:sit.statusNovo,status_descricao:sit.descricao,valor_titulo:sit.valorTitulo,valor_boleto:sit.valorBoleto,valor_pago:sit.valorPago,juros:buscar('vlJuros','valorJuros'),multa:buscar('vlMulta','valorMulta'),vencimento_original:dataBradescoIso(t.dataVencto),encargos_configurados:{codigo_juros:numeroBradesco(t.codComisPerm),valor_juros:numeroBradesco(t.valPerm),percentual_juros:numeroBradesco(t.qmoedaComisPerm),dias_juros:numeroBradesco(t.diasJuros),codigo_multa:numeroBradesco(t.codValMul),valor_multa:numeroBradesco(t.valMulta),casas_multa:numeroBradesco(t.qtdeCasMul),dias_multa:numeroBradesco(t.diasMulta),abatimento:numeroBradesco(t.valAbat),descontos:[t.valDesc1,t.valDesc2,t.valDesc3].map(numeroBradesco),iof:numeroBradesco(t.valorIof),despesas:numeroBradesco(t.despCart)}}});
     }
 
 
