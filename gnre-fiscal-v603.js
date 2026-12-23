@@ -3,16 +3,30 @@
  const money=v=>/^(0|[1-9]\d{0,9})\.\d{2}$/.test(String(v??''))?Math.round(Number(v)*100):null;
  const supported=(uf,r)=>uf==='SE'&&['100102','100129'].includes(r)||['MG','PA'].includes(uf)&&r==='100102';
  // V604: triagem documental, não enquadramento definitivo. RICMS/MG Anexo VII, parte 1 arts. 13–15 e parte 2 cap. 20; Decreto 49.273/2026.
- const candidatosMG={'33049910':'20.014.00','33049990':'20.015.00/20.016.00','34013000':'20.037.00','33069000':'20.025.00','33072090':'20.029.00/20.029.01/20.030.00'};
+ // Anexo VII, parte 2, cap. 20, itens 6, 27 e 28. A posição 3301 exige conferir conteúdo e descrição.
+ const candidatosMG={'33072010':'20.027.00/20.027.01/20.028.00','33049910':'20.014.00','33049990':'20.015.00/20.016.00','34013000':'20.037.00','33069000':'20.025.00','33072090':'20.029.00/20.029.01/20.030.00'};
  // Referências do capítulo 20, não classificação automática definitiva.
  const mvaMG={'33049910':59.60,'33049990':32.24,'34013000':45.61,'33069000':44.93,'33072090':52.15};
+ function referenciaMg(i){
+  if(!/^\d{8}$/.test(i.ncm))return '';
+  return i.ncm.startsWith('3301')?'20.006.00':candidatosMG[i.ncm]||'';
+ }
+ function revisarMg(i){
+  const ref=referenciaMg(i),nome=norm(i.descricao);
+  if(!ref)return 'Sem regra local. Conferir classificação.';
+  if(i.cest&&!ref.split('/').some(c=>c.replaceAll('.','')===i.cest))return 'CEST divergente da referência.';
+  if(i.ncm.startsWith('3301'))return 'Conferir se é óleo essencial ou preparação abrangida e embalagem de até 500 ml.';
+  if(i.ncm.startsWith('330720')&&!/DESOD|ANTIPERSP/.test(nome))return 'Confirmar função desodorante ou antiperspirante.';
+  if(i.ncm==='33049910'&&!/CREME|LOCAO/.test(nome))return 'Confirmar se é creme de beleza, nutritivo ou loção tônica.';
+  return '';
+ }
  function perfilMg(n){
   const data=String(n.dataEmissao||'').slice(0,10);
   if(n.statusAutorizacao!=='100'||!/^\d{44}$/.test(n.chave||'')||n.chave!==n.chaveProtocolo||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||n.ufDestino!=='MG'||n.consumidorFinal!=='0'||n.indIeDest!=='1'||data<'2026-08-11'||data>'2026-12-31'||!/^\d{4}-\d{2}-\d{2}$/.test(data))return null;
   return (Array.isArray(n.itens)?n.itens:[]).map(i=>{
    const solar=/FILTRO SOLAR|PROTETOR SOLAR|ANTISSOLAR/i.test(i.descricao||'');
    const higiene=i.ncm==='33069000'||/HIGIENE BUCAL|AROMAT BUCAL|FIO DENTAL|XAMPU|SHAMPOO/i.test(i.descricao||'');
-   return {...i,cestReferencia:solar?'20.016.00 (NCM esperado 33049990)':candidatosMG[i.ncm]||'',mvaReferencia:solar?32.24:(mvaMG[i.ncm]??null),internaReferencia:i.ncm.startsWith('33')?25:i.ncm==='34013000'?18:null,femReferencia:solar||higiene||i.ncm==='34013000'?0:i.ncm.startsWith('33')?2:null,divergencia:solar&&i.ncm!=='33049990'};
+   return {...i,cestReferencia:solar?'20.016.00 (NCM esperado 33049990)':referenciaMg(i),revisao:revisarMg(i),mvaReferencia:solar?32.24:(mvaMG[i.ncm]??null),internaReferencia:i.ncm.startsWith('33')?25:i.ncm==='34013000'?18:null,femReferencia:solar||higiene||i.ncm==='34013000'?0:i.ncm.startsWith('33')?2:null,divergencia:solar&&i.ncm!=='33049990'};
   });
  }
  // V606: rascunho hipotético MVA, não confirma incidência nem ausência de PMPF.
@@ -64,6 +78,27 @@
    return {...d,modo,base:(bc/100).toFixed(2),interna:String(p.interna),fem:String(p.fem),mva:String(p.mva),carga:String(p.carga),semPmpf:false,catalogo:{marca:String(p.marca),cest:String(p.cest),fonte:String(p.fonte),fim:p.fim},pendencia:'',hipotese:true};
   });
  }
+ // Prévia somente para regras vigentes e unívocas. Nunca alimenta a emissão.
+ function previaDestinatarioMg(n,rascunhos){
+  const itens=perfilMg(n);
+  if(!itens?.length||new Set(itens.map(i=>i.item)).size!==itens.length)return null;
+  const linhas=itens.map((i,j)=>{
+   const r=rascunhos[j];
+   const pendente=motivo=>({item:i.item,motivo});
+   if(i.revisao||i.divergencia)return pendente(i.revisao||'Revisar NCM.');
+   if(!i.cest)return pendente('CEST ausente no XML.');
+   if(!r?.catalogo||r.item!==i.item)return pendente(r?.pendencia||'Falta regra vigente.');
+   if(r.modo==='mva')return pendente('Confirmar bases prioritárias e ajuste da MVA no simulador.');
+   try{
+    const valor=simularMg({...n,itens:[i]},[r],true).itens[0];
+    if(![valor.st,valor.fem,valor.base].every(Number.isSafeInteger))return pendente('Conferir valores.');
+    return {...valor,fonte:r.catalogo.fonte};
+   }catch(e){return pendente(e.message)}
+  });
+  const calculadas=linhas.filter(l=>!l.motivo);
+  const soma=k=>calculadas.reduce((s,l)=>s+l[k],0);
+  return {linhas,quantidade:calculadas.length,completa:calculadas.length===linhas.length,st:calculadas.length?soma('st'):null,fem:calculadas.length?soma('fem'):null,habilitada:false};
+ }
  function simularParcialMg(n,rows,confirmado){
   if(!confirmado)throw Error('Confirme as hipóteses fiscais da simulação.');
   const itens=perfilMg(n);if(!itens?.length||!Array.isArray(rows)||rows.length!==itens.length)throw Error('Itens da NF-e não conferidos.');
@@ -103,11 +138,11 @@
  function analisarMg(n){
   if(n.ufOrigem!=='GO'||n.ufDestino!=='MG'||n.consumidorFinal!=='0'||n.indIeDest!=='1')return [];
   const itens=Array.isArray(n.itens)?n.itens:[],data=String(n.dataEmissao||'').slice(0,10);
-  const candidatos=itens.filter(i=>Object.prototype.hasOwnProperty.call(candidatosMG,i.ncm));
+  const candidatos=itens.filter(i=>!!referenciaMg(i));
   const avisos=[];
   if(candidatos.length){
    avisos.push('MG: '+candidatos.length+' de '+itens.length+' itens têm NCM candidato à ST (Anexo VII, capítulo 20.1); confirmar descrição e CEST, inclusive divergências de classificação.');
-   for(const i of candidatos){const nome=String(i.descricao||'').slice(0,120),solar=/FILTRO SOLAR|PROTETOR SOLAR|ANTISSOLAR/i.test(nome);avisos.push('Item '+i.item+' • '+nome+' • NCM '+i.ncm+' • '+(i.cest?'CEST informado '+i.cest:'CEST ausente')+' • referência '+candidatosMG[i.ncm]+' (candidata)'+(solar?' • conferir NCM 33049990 / CEST 20.016.00 para preparação solar':'')+'.')}
+   for(const i of candidatos){const nome=String(i.descricao||'').slice(0,120),solar=/FILTRO SOLAR|PROTETOR SOLAR|ANTISSOLAR/i.test(nome);avisos.push('Item '+i.item+' • '+nome+' • NCM '+i.ncm+' • '+(i.cest?'CEST informado '+i.cest:'CEST ausente')+' • referência '+referenciaMg(i)+' (candidata)'+(solar?' • conferir NCM 33049990 / CEST 20.016.00 para preparação solar':'')+'.')}
    if(data>='2026-08-11'&&data<='2026-12-31')avisos.push('GO não consta no âmbito interestadual 20.1 do Decreto MG 49.273/2026; em regra o destinatário mineiro responde pela ST se não atribuída ao remetente (Anexo VII, art. 15). Verificar regime especial, exceções, base e forma de recolhimento.');
    else avisos.push('Conferir vigência e acordo interestadual na data da NF-e.');
    avisos.push('Base ST: observar PMPF (Portaria SAIF 91/2026 e alterações), preço sugerido e somente depois MVA (art. 159-A). Verificar alíquota interna (Anexo I) e exceções FEM (Decreto 48.736/2023).');
@@ -116,11 +151,14 @@
   return avisos;
  }
  // V612: orientação contábil documentada e limitada à chave exata da NF-e.
- const orientacoesContabeis=Object.freeze({'52261205451985000195550010000513531000385286':Object.freeze({numero:'51353',uf:'MG',data:'2026-12-15',hora:'15:09',fonte:'Prestacon — confirmação via WhatsApp apresentada pelo usuário',motivo:'Venda a contribuinte do ICMS, não consumidor final: sem recolhimento adicional pela Sofisticatto nesta operação.'})});
+ const orientacoesContabeis=Object.freeze({
+ '52261205451985000195550010000513851000170445':Object.freeze({numero:'51385',uf:'MG',data:'2026-12-23',hora:'12:36',fonte:'Prestacon • WhatsApp',motivo:'Sem GNRE pela Sofisticatto nesta venda. O destinatário deve verificar a ST por produto em MG.',destinatario:true}),
+ '52261205451985000195550010000513531000385286':Object.freeze({numero:'51353',uf:'MG',data:'2026-12-15',hora:'15:09',fonte:'Prestacon — confirmação via WhatsApp apresentada pelo usuário',motivo:'Venda a contribuinte do ICMS, não consumidor final: sem recolhimento adicional pela Sofisticatto nesta operação.'})});
  function dispensaContabil(n){
   const r=orientacoesContabeis[n.chave];
   if(!r||n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||n.ufDestino!==r.uf||n.consumidorFinal!=='0'||n.indIeDest!=='1'||String(n.dataEmissao||'').slice(0,10)!==r.data)return null;
   if(money(n.valorSt)!==0||[n.valorDifal,n.valorFcp,n.valorFcpSt].some(v=>v!==''&&v!==null&&v!==undefined&&money(v)!==0))return null;
+  if(r.destinatario&&(n.numero!==r.numero||n.cnpjEmitente!==n.chave.slice(6,20)||n.protocolo!=='152261338017378'||n.valorNota!=='1094.48'||n.itens?.length!==30))return null;
   return r;
  }
  function difalRJ(n){
@@ -153,7 +191,7 @@
   const o={receitas:[],avisos:[],total:null,pendente:true};
   if(n.statusAutorizacao!=='100'||n.chave!==n.chaveProtocolo||!/^\d{44}$/.test(n.chave||'')||n.ambienteNfe!=='1'||n.ambienteProtocolo!=='1'||n.tipoOperacao!=='1'||n.destinoOperacao!=='2'||n.finalidade!=='1'||n.ufOrigem!=='GO'||!/^[A-Z]{2}$/.test(n.ufDestino||'')||n.ufDestino==='GO'){o.avisos.push('NF-e interestadual normal de saída e autorização não confirmadas.');return o}
   const d=n.difalAusente?null:money(n.valorDifal),f=n.fcpAusente?null:money(n.valorFcp),st=money(n.valorSt),fs=money(n.valorFcpSt);
-  const dispensa=dispensaContabil(n);if(dispensa)return {...o,total:0,pendente:false,dispensa,avisos:['Não necessita de GNRE pela Sofisticatto — orientação Prestacon de 15/12/2026 às 15:09, específica para esta NF-e. ICMS próprio não é alterado.']};
+  const dispensa=dispensaContabil(n);if(dispensa)return {...o,total:0,pendente:false,dispensa,avisos:['Não necessita de GNRE pela Sofisticatto — orientação Prestacon de '+dispensa.data.split('-').reverse().join('/')+' às '+dispensa.hora+', específica para esta NF-e. ICMS próprio não é alterado.']};
   const add=(receita,centavos,habilitada)=>o.receitas.push({receita,centavos,habilitada});
   if(n.consumidorFinal==='1'&&n.indIeDest==='9'){
    if(d>0)add('100102',d,n.ufDestino==='RJ'?!!propostaRJ(n):supported(n.ufDestino,'100102'));
@@ -192,5 +230,5 @@
  }
  function agruparHistorico(rows){const a=(rows||[]).filter(r=>r.ambiente==='producao'&&r.situacao==='emitida'&&r.numero_guia&&/^\d{44}$/.test(r.chave_nfe||'')&&['100099','100102','100129'].includes(r.receita));if(!a.length)return null;const x=a.slice().sort((a,b)=>Date.parse(b.criado_em)-Date.parse(a.criado_em))[0];return {nf:x.numero_nfe,data:x.criado_em,receitas:[...new Set(a.filter(r=>r.chave_nfe===x.chave_nfe).map(r=>r.receita))].sort()}}
  async function transmitirDuas(pre,send){if(!Array.isArray(pre)||pre.length!==2||pre.some(x=>x.nfe.ufDestino!=='SE'||x.retomadaUnica||!x.hash)||new Set(pre.map(x=>x.receita)).size!==2||!pre.every(x=>['100102','100129'].includes(x.receita)&&x.nfe.chave===pre[0].nfe.chave))throw Error('Conferência dupla inválida.');const results=[];for(const b of pre){let d;try{d=await send(b)}catch(e){results.push({receita:b.receita,estado:'resultado_incerto',ok:false});break}results.push({receita:b.receita,estado:d.estado||'não confirmado',ok:d.ok===true&&d.estado==='lote_recebido'});if(!results[results.length-1].ok)break}return results}
- return {propostaRJ,difalRJ,classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador,dispensaContabil};
+ return {previaDestinatarioMg,propostaRJ,difalRJ,classificar,estimar,agruparHistorico,transmitirDuas,lerItens,perfilMg,simularMg,sugerirMg,simularParcialMg,validarCatalogoMg,aplicarCatalogoMg,calcularPlanilhaContador,dispensaContabil};
 });
