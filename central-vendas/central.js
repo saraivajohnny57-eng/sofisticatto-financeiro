@@ -228,30 +228,84 @@ function start(id){
  go(2)
  if(c&&entries().length&&!a.asked)paymentDialog()
 }
+let conditions={}
+function condition(k){
+ return Object.hasOwn(conditions,k)&&conditions[k][0]!=='INATIVA'?conditions[k]:null
+}
+function sameCondition(o){
+ const row=condition(o?.cond)
+ return row&&row[0]===o.payment
+}
+function conditionDetail(k){
+ const [name,term,channel,method,days]=condition(k)
+ const text=norm(name),nums=(text.match(/\d+/g)||[]).map(Number)
+ const conflict=days.includes(0)||nums.length&&nums.join()!=days.join()||
+  term==='À vista'&&(/prazo/.test(text)||days.length)||term==='A prazo'&&/a vista/.test(text)||
+  /dinheiro/.test(text)&&method!=='Dinheiro'||/cheque/.test(text)&&method!=='Cheque'||
+  /bolet[ao]/.test(text)&&method!=='Boleta'||/cartao/.test(text)&&method!=='Cartão'
+ return '<b>'+esc(k)+' · '+esc(name)+'</b><small>'+esc([channel,term,method].join(' · '))+' · '+(days.length?'Prazos em dias '+days.map(n=>n||'—').join(' / '):'Sem prazos positivos')+'</small>'+
+ (conflict?'<small style="color:#8b4800">Confira a descrição, a forma e os prazos no C&amp;S antes de usar.</small>':'')
+}
+function findConditions(q){
+ const words=norm(q.trim()).match(/[a-z]+|\d+/g)||[]
+ const exact=words.length===1?words[0]:''
+ return Object.keys(conditions).filter(k=>{
+ if(!condition(k))return false
+ const [name,term,channel,method,days]=conditions[k]
+ const wordsInRow=norm([name,term,channel,method,...days].join(' ')).match(/[a-z]+|\d+/g)||[]
+ return k===exact||words.every(w=>/^\d+$/.test(w)?wordsInRow.some(x=>Number(x)===Number(w)):wordsInRow.some(x=>x.includes(w)))
+ }).sort((a,b)=>Number(b===exact)-Number(a===exact)||+a-+b)
+}
+function paymentResults(){
+ const q=$('condSearch').value,keys=findConditions(q)
+ $('payMatch').textContent=keys.length?keys.length+' opções · Selecione uma condição':'Nenhuma condição disponível. Confira o código ou tente outra busca.'
+ $('payList').innerHTML=keys.map(k=>'<button type="button" style="display:block;width:100%;text-align:left;margin:3px 0;white-space:normal" onclick="pickCondition('+k+')">'+conditionDetail(k)+'</button>').join('')
+ $('payList').scrollTop=0
+}
+function pickCondition(k){
+ if(!condition(k))return
+ $('payCode').value=k
+ $('paySelected').innerHTML=conditionDetail(k)+'<button type=button onclick="changePayment()">Escolher outra condição</button>'
+ $('payPicker').hidden=true
+ $('paySelected').hidden=false
+ $('modal').querySelector('.primary').disabled=false
+}
+function changePayment(){
+ $('payCode').value=''
+ $('paySelected').hidden=true
+ $('payPicker').hidden=false
+ $('condSearch').value=''
+ $('modal').querySelector('.primary').disabled=true
+ paymentResults()
+ $('condSearch').focus()
+}
 function paymentDialog(){
  const a=draft(),c=clients().find(c=>c.id===a.client)
  if(!c||!entries().length)return alert('Escolha o cliente e inclua os produtos.')
- const last=lastSale(c),reuse=last?.payment&&!a.payment&&!a.cond
+ const last=lastSale(c),prior=a.cond?a:last
  a.asked=true
  modal('Pagamento do pedido',`<b>${esc(c.name)}</b><small>${esc(c.doc)}</small>
  <div class="row total"><span class=grow>Total dos produtos</span><b>${money(total())}</b></div>
- ${reuse?'<p>Manter a forma de pagamento do último pedido?</p><b>'+esc(last.payment)+'</b><p><button type=button onclick="changePayment()">Escolher outra forma</button></p>':'<p>Qual será a forma de pagamento?</p>'}
- <label>Forma de pagamento e prazo<input id=payText list=ways required maxlength=100 placeholder="Ex. Boleto 30, 45 e 60 dias" value="${esc(a.payment||last?.payment||'')}"></label>
- <datalist id=ways><option value="Pix à vista"><option value="Depósito à vista"><option value="Boleto 30 dias"><option value="Boleto 30, 45 e 60 dias"><option value="Cartão"></datalist>
- <label>Código da condição no C&amp;S<input id=payCode maxlength=8 inputmode=numeric pattern="[0-9]{1,8}" value="${esc(a.cond||(reuse?last.cond:'')||'')}"></label>
- <small>Confira o código antes de revisar o pedido. A descrição fica no portal.</small>
+ ${!a.cond&&last?'<p>Último pedido · '+esc(last.cond)+' · '+esc(last.payment||'Sem descrição')+'</p>':''}
+ <input type=hidden id=payCode>
+ <div id=paySelected class=note hidden></div>
+ <div id=payPicker>
+ <label>Buscar condição do C&amp;S<input type=search id=condSearch autocomplete=off placeholder="Código, descrição ou prazos (ex. boleto 30 45 60)" oninput="paymentResults()" onkeydown="if(event.key==='Enter')event.preventDefault()"></label>
+ <small id=payMatch aria-live=polite></small>
+ <div id=payList style="max-height:28vh;overflow:auto"></div></div>
  <label>Observações para o C&amp;S<textarea id=payObs maxlength=120>${esc(a.obs)}</textarea></label>
  ${last?.obs?'<small>Confira a observação do último pedido. Edite ou apague se necessário.</small>':''}`,'applyPayment()')
- $('modal').querySelector('.primary').textContent='Confirmar forma de pagamento'
- $('payText').oninput=()=>{if($('payText').value!==(a.payment||last?.payment||'')&&$('payCode').value===String(a.cond||(reuse?last.cond:'')))$('payCode').value=''}
-}
-function changePayment(){
- $('payText').value='';$('payCode').value='';$('payText').focus()
+ $('modal').querySelector('.primary').textContent='Confirmar condição'
+ if(sameCondition(prior)){
+ pickCondition(prior.cond)
+ if(!a.cond)$('paySelected').insertAdjacentHTML('afterbegin','<p>Manter a condição do último pedido?</p>')
+ }else changePayment()
 }
 function applyPayment(){
- const payment=$('payText').value.trim(),obs=$('payObs').value,cond=$('payCode').value
- if(!payment||/[|\r\n]/.test(payment+obs))return alert('Informe o pagamento e use uma linha por campo, sem |.')
- Object.assign(draft(),{payment,cond,obs})
+ const cond=$('payCode').value,row=condition(cond),obs=$('payObs').value
+ if(!row)return alert('Selecione uma condição do C&S.')
+ if(/[|\r\n]/.test(obs))return alert('Use uma linha sem o caractere |.')
+ Object.assign(draft(),{payment:row[0],cond,obs})
  done()
 }
 function awaitingSales(){
@@ -293,7 +347,7 @@ function showPage(n){current=n;$('pg').value=n;$('page').src='data:image/jpeg;ba
 $('pg').innerHTML=Array.from({length:65}).map((_,i)=>'<option value="'+(i+1)+'">PDF '+(i+1)+' / 65</option>').join('')
 function order(){let a=draft(),buyer=clients().find(c=>c.id===a.client)
  if(a.client&&(!buyer||a.forDoc!==cleanDoc(buyer.doc))){delete a.ticket;prepareSale(buyer)}
- return '<div class=wrap><article><div class=row><h2 class=grow>Produtos</h2><button onclick="openBook(1)">Ver catálogo</button></div><small>Tabela de referência · O desconto confirmado aparece no pedido</small><input id=search placeholder="Código ou descrição" oninput="query=this.value;products()"><select onchange="cat=this.value;products()"><option value="">Todas as linhas</option>'+[...new Set(Object.values(P).map(p=>p[3]))].map(t=>'<option '+(cat==t?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class=list id=plist></div></article><article><h2>Pedido · '+team().code+'</h2><div class=row><label>Cliente<select id=buyer onchange="start(this.value)"><option value="">Escolher cliente</option>'+clients().map(c=>'<option value="'+c.id+'" '+(a.client==c.id?'selected':'')+'>'+esc(c.name+' · '+c.doc)+'</option>').join('')+'</select></label><button onclick="editClient()">+ Cliente</button></div><div class=row>'+field('dt','Data',a.date,'date','onchange="draft().date=this.value;save()"')+field('cond','Condição C&S',a.cond,'text','oninput="draft().cond=this.value;save()"')+'</div><div class=item><b>Forma de pagamento e prazo</b><p>'+esc(a.payment||'A definir')+'</p><button onclick="paymentDialog()">Definir ou alterar pagamento</button><small>Informe também o código numérico da condição no C&amp;S.</small></div><label>Observações<textarea maxlength=120 oninput="draft().obs=this.value;save()">'+esc(a.obs)+'</textarea></label><div id=cart></div></article></div>'}
+ return '<div class=wrap><article><div class=row><h2 class=grow>Produtos</h2><button onclick="openBook(1)">Ver catálogo</button></div><small>Tabela de referência · O desconto confirmado aparece no pedido</small><input id=search placeholder="Código ou descrição" oninput="query=this.value;products()"><select onchange="cat=this.value;products()"><option value="">Todas as linhas</option>'+[...new Set(Object.values(P).map(p=>p[3]))].map(t=>'<option '+(cat==t?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class=list id=plist></div></article><article><h2>Pedido · '+team().code+'</h2><div class=row><label>Cliente<select id=buyer onchange="start(this.value)"><option value="">Escolher cliente</option>'+clients().map(c=>'<option value="'+c.id+'" '+(a.client==c.id?'selected':'')+'>'+esc(c.name+' · '+c.doc)+'</option>').join('')+'</select></label><button onclick="editClient()">+ Cliente</button></div><div class=row>'+field('dt','Data',a.date,'date','onchange="draft().date=this.value;save()"')+'</div><div class=item><b>Condição de pagamento C&amp;S</b><p>'+(sameCondition(a)?conditionDetail(a.cond):'A definir')+'</p><button onclick="paymentDialog()">Definir ou alterar pagamento</button></div><label>Observações<textarea maxlength=120 oninput="draft().obs=this.value;save()">'+esc(a.obs)+'</textarea></label><div id=cart></div></article></div>'}
 function products(){$('plist').innerHTML=Object.entries(P).filter(([k,p])=>(!cat||cat===p[3])&&norm(k+' '+p[0]+' '+(p[5]||'')).includes(norm(query.trim()))).sort((a,b)=>a[0]===query?-1:b[0]===query?1:0).map(([k,[n,b,d,g,pg]])=>'<div class="item row"><div class=grow><b>'+k+'</b> · '+esc(n)+'<small>Catálogo R$ '+dec(b,3)+'　 <strong>Distribuidor R$ '+dec(d,4)+'</strong></small></div>'+(pg.length?'<button onclick="openBook('+pg[0]+')">p. '+pg[0]+'</button>':'')+'<button onclick="add('+k+')">+ Incluir</button></div>').join('')||'<div class=note>Sem produto liberado. Consulte a aba Conferência.</div>'}
 function add(k){quantity(k,(draft().items[k]||0)+1);if(draft().client&&!draft().asked)paymentDialog()}
 function quantity(k,v){if(v===0)delete draft().items[k];else if(Number.isInteger(v)&&v>0&&v<=99999)draft().items[k]=v;else alert('Informe uma quantidade inteira de 1 a 99999.');save();cart()}
@@ -304,7 +358,7 @@ return ['1|1|'+br(o.date)+'|  :  ||0,00|'+o.code+'||'+doc+'|0|'+o.cond+'|'+o.obs
 let pending
 function review(){let a=draft(),c=clients().find(c=>c.id==a.client)
 if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Selecione um cadastro com CPF ou CNPJ.');if(a.forDoc!==cleanDoc(c.doc))return alert('Confira o documento e selecione o cliente novamente.')
-if(entries().length&&!a.payment)return paymentDialog()
+if(entries().length&&!sameCondition(a))return paymentDialog()
 if(!entries().length||!a.date||!/^\d{1,8}$/.test(a.cond))return alert('Escolha cliente, produtos, data e código de condição.')
 if(/[|\r\n]/.test(a.obs))return alert('Use uma linha sem o caractere |.')
 pending={payment:a.payment,ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
@@ -700,7 +754,7 @@ async function load(id,n=0){
  try{
  const v=await call('load',{sid:id})
  if(!images)images=await (await fetch('fotos.json')).json()
- admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
+ conditions=v.conditions||{};admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
  scope="mine";allClients=null;db={inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
  $('seller').disabled=!admin;ready=true;go(n)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
