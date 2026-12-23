@@ -630,6 +630,59 @@ function consultarPendentesSandbox(token,mtls){
 
 
 // V294 — consulta somente leitura da carteira de títulos pendentes Bradesco.
+
+function combinarBr646(rows,bank){
+ const nn=v=>String(v||'').replace(/\D/g,'').replace(/^0+/,'')
+ const key=x=>nn(x.nosso_numero||x.banco_nosso_numero)
+ const encerrado=s=>/\b(pag[ao]s?|liquidad\w*|baixad\w*|cancelad\w*|quitad\w*)\b/i.test(String(s||''))
+ const locais=new Map(),saida=new Map(),semNumero=[]
+ for(const x of rows){
+  const k=key(x),status=String(x.status||'').toLowerCase()
+  const open=['aberto','vencido','parcial','pendente'].includes(status)&&!encerrado(x.bradesco_status_detalhe)
+  if(k)locais.set(k,{x,open})
+  if(!open)continue
+  const item={nosso_numero:x.nosso_numero||x.banco_nosso_numero||'',cliente:x.cliente_nome,cpf_cnpj:x.cpf_cnpj,numero_nf:x.numero_nf,referencia:x.referencia,seu_numero:String(x.referencia||x.numero_nf||'').replace(/^BRADESCO-/i,''),parcela_numero:x.parcela_numero,parcela_total:x.parcela_total,status,status_banco:x.bradesco_status_detalhe,descontado:!!x.bradesco_descontado,vencimento:x.vencimento,valor:Number(x.valor),linha_digitavel:x.linha_digitavel||x.banco_linha_digitavel,codigo_barras:x.codigo_barras||x.banco_codigo_barras,origem:'PORTAL'}
+  if(k)saida.set(k,item);else semNumero.push(item)
+ }
+ for(const t of bank){
+  const k=key(t)
+  if(encerrado(t.status)||encerrado(t.status_banco)){if(k)saida.delete(k);continue}
+  if(!['aberto','vencido','parcial'].includes(t.status))continue
+  if(!k){semNumero.push({...t,origem:'BANCO'});continue}
+  const local=locais.get(k),x=saida.get(k)
+  if(local?.open&&x){
+   const doc=z=>String(z||'').replace(/\D/g,'').replace(/^0+/,'')
+   const conflito=Boolean(doc(t.cpf_cnpj)&&doc(x.cpf_cnpj)&&doc(t.cpf_cnpj)!==doc(x.cpf_cnpj))
+   saida.set(k,{...x,origem:'BANCO + PORTAL',descontado:x.descontado||t.descontado,status_banco:t.status_banco||x.status_banco,conflito})
+  }else saida.set(k,{...t,origem:'BANCO',conflito:!!local})
+ }
+ return [...saida.values(),...semNumero]
+}
+async function carteiraBr646(req,amb){
+ const portal=require('../lib/portal/secure')
+ if(req.method!=='POST'||amb!=='producao'||!portal.sameOrigin(req))throw Error('Consulta inválida.')
+ const u=await portal.activeUser(req)
+ if(!u||!['admin','financeiro','banco','cobranca'].includes(u.tipo))throw Error('Perfil sem acesso à cobrança.')
+ const fromPortal=async()=>{
+  const rows=[]
+  const fields='id,nosso_numero,banco_nosso_numero,cliente_nome,cpf_cnpj,numero_nf,referencia,parcela_numero,parcela_total,status,bradesco_status_detalhe,bradesco_descontado,vencimento,valor,linha_digitavel,banco_linha_digitavel,codigo_barras,banco_codigo_barras'
+  let last=''
+  for(;;){
+   const q='/rest/v1/cobrancas_bancarias?select='+fields+'&or=(banco_nome.ilike.*bradesco*,banco.ilike.*bradesco*,banco.eq.237)&order=id.asc&limit=500'+(last?'&id=gt.'+encodeURIComponent(last):'')
+   const page=await (await portal.db(q)).json()
+   if(!Array.isArray(page))throw Error('Portal indisponível')
+   if(!page.length)break
+   if(!page.at(-1).id||last===page.at(-1).id)throw Error('Paginação do portal interrompida')
+   rows.push(...page);last=page.at(-1).id
+  }
+  return rows
+ }
+ const [b,p]=await Promise.allSettled([listarPendenciasCarteiraBradesco(amb),fromPortal()])
+ if(!b.value&&!p.value)throw Error('Não foi possível ler o banco nem o portal. Tente novamente.')
+ const titulos=b.value?.titulos||[]
+ return {ok:true,somente_leitura:true,titulos,combinada:combinarBr646(p.value||[],titulos),portal_ok:p.status==='fulfilled',banco_ok:b.status==='fulfilled',paginacao_completa:b.value?.paginacao_completa===true}
+}
+
 async function listarPendenciasCarteiraBradesco(amb){
   if(amb!=='producao')throw new Error('Use Produção para consultar a carteira real do Bradesco.');
   const bancoReg=await obter(idRegistro(amb,'dados-bancarios')),credReg=await obter(idRegistro(amb,'credenciais')),mtlsReg=await obter(idRegistro(amb,'mtls'));
@@ -1363,7 +1416,7 @@ module.exports=async function(req,res){
       const d=q.data||{},t=d.titulo||d.Titulo||d.boleto||d;
       const buscar=(...ks)=>{for(const obj of [t,d,t?.dados,d?.dados])for(const k of ks){const v=obj?.[k];if(v!==null&&v!==undefined&&String(v).trim())return String(v)}return null};
       const sit=interpretarConsultaBradesco(d,{nosso_numero:nn});
-      return json(res,200,{ok:true,somente_leitura:true,consulta:{nosso_numero:nn,linha_digitavel:buscar('linhaDigitavel','linha_digitavel','linhaDig'),codigo_barras:buscar('cdBarras','codigoBarras','codigoBarraNumerico','codigo_barras'),url_boleto:buscar('urlImagemBoleto','urlBoleto','pdfUrl'),vencimento:sit.vencimento,status:sit.statusNovo,status_descricao:sit.descricao,valor_titulo:sit.valorTitulo,valor_boleto:sit.valorBoleto,valor_pago:sit.valorPago,juros:buscar('vlJuros','valorJuros'),multa:buscar('vlMulta','valorMulta'),vencimento_original:dataBradescoIso(t.dataVencto),encargos_configurados:{codigo_juros:numeroBradesco(t.codComisPerm),valor_juros:numeroBradesco(t.valPerm),percentual_juros:numeroBradesco(t.qmoedaComisPerm),dias_juros:numeroBradesco(t.diasJuros),codigo_multa:numeroBradesco(t.codValMul),valor_multa:numeroBradesco(t.valMulta),casas_multa:numeroBradesco(t.qtdeCasMul),dias_multa:numeroBradesco(t.diasMulta),abatimento:numeroBradesco(t.valAbat),descontos:[t.valDesc1,t.valDesc2,t.valDesc3].map(numeroBradesco),iof:numeroBradesco(t.valorIof),despesas:numeroBradesco(t.despCart)}}});
+      return json(res,200,{ok:true,somente_leitura:true,consulta:{nosso_numero:nn,codigo_status:sit.codStatus,exibe_linha:buscar('exibeLinDig'),linha_digitavel:buscar('linhaDigitavel','linha_digitavel','linhaDig'),codigo_barras:buscar('codBarras','cdBarras','codigoBarras','codigoBarraNumerico','codigo_barras'),url_boleto:buscar('urlImagemBoleto','urlBoleto','pdfUrl'),vencimento:sit.vencimento,status:sit.statusNovo,status_descricao:sit.descricao,valor_titulo:sit.valorTitulo,valor_boleto:sit.valorBoleto,valor_pago:sit.valorPago,juros:buscar('vlJuros','valorJuros'),multa:buscar('vlMulta','valorMulta'),vencimento_original:dataBradescoIso(t.dataVencto),encargos_configurados:{codigo_juros:numeroBradesco(t.codComisPerm),valor_juros:numeroBradesco(t.valPerm),percentual_juros:numeroBradesco(t.qmoedaComisPerm),dias_juros:numeroBradesco(t.diasJuros),codigo_multa:numeroBradesco(t.codValMul),valor_multa:numeroBradesco(t.valMulta),casas_multa:numeroBradesco(t.qtdeCasMul),dias_multa:numeroBradesco(t.diasMulta),abatimento:numeroBradesco(t.valAbat),descontos:[t.valDesc1,t.valDesc2,t.valDesc3].map(numeroBradesco),iof:numeroBradesco(t.valorIof),despesas:numeroBradesco(t.despCart)}}});
     }
 
 
@@ -3053,7 +3106,7 @@ function prepararRegularizacaoV530(banco,ret,local){
       return json(res,200,{ok:true,resumo});
     }
     if(action==='listar-pendencias-carteira'){
-      const out=await listarPendenciasCarteiraBradesco(amb);
+      const out=req.body?.unificar646===true?await carteiraBr646(req,amb):await listarPendenciasCarteiraBradesco(amb);
       return json(res,200,out);
     }
     if(action==='consultar-pendentes'){

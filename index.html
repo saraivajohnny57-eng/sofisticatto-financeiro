@@ -3415,7 +3415,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
     <h3 style="margin:0 0 6px">🏦 Bradesco — títulos vencidos e em aberto</h3>
     <p style="font-size:12px;margin:0 0 10px">Consulta os títulos pendentes no banco, inclusive emitidos fora do portal quando disponibilizados pela API. Nenhum registro será alterado.</p>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <label>Referência <select id="brV384Referencia" onchange="brV384MudarReferencia()"><option value="vencidos">Vencidos / em aberto</option><option value="abertos">Todos em aberto</option><option value="periodo">Período de vencimento</option></select></label>
+      <label>Referência <select id="brV384Referencia" onchange="brV384MudarReferencia()"><option value="abertos">Todos os pendentes</option><option value="vencidos">Somente vencidos</option><option value="periodo">Período de vencimento</option></select></label>
       <span id="brV384Datas" style="display:none;gap:8px;flex-wrap:wrap"><label>De <input id="brV384Ini" type="date" onchange="brV384Render()"></label><label>Até <input id="brV384Fim" type="date" onchange="brV384Render()"></label></span>
       <input id="brV384Busca" style="min-width:200px;flex:1;padding:9px" placeholder="Cliente, CPF/CNPJ, Seu Nº, Nosso Nº" oninput="brV384Render()">
       <button type="button" id="brV384Consultar" class="btn azul" onclick="brV384Consultar()">🔎 Consultar Bradesco</button>
@@ -4190,8 +4190,8 @@ document.getElementById("toggleMenuSof")?.setAttribute("aria-expanded",String(!d
 <script src="remessas-gerador-v371.js?v=371"></script>
 <script src="remessas-retorno-v372.js?v=372"></script>
 <script src="remessas-consulta-automatica-v374.js?v=374"></script>
-<script src="consulta-bradesco-v384.js?v=469-balao-consulta"></script>
-<script src="segunda-via-v388.js?v=536"></script>
+<script src="consulta-bradesco-v384.js?v=646"></script>
+<script src="segunda-via-v388.js?v=646"></script>
 <script src="consulta-bb-v385.js?v=469-balao-consulta"></script>
 <script src="remessas-conciliacao-v376.js?v=376"></script>
 <script src="remessas-cnab-teste-v378.js?v=379"></script>

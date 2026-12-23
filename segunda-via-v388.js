@@ -172,7 +172,7 @@ async function consultarIndividual(bank,x,el){
  try{
   const nn=dig(x.nosso_numero);if(!nn)throw new Error('Nosso Número ausente.');
   const key=bank+':'+nn;let raw=cache.get(key)?.raw;
-  if(!raw||Date.now()-cache.get(key).time>120000){
+  if(bank==='bradesco'||!raw||Date.now()-cache.get(key).time>120000){
    const j=bank==='bb'?await bbReq('consultar-boleto',{method:'POST',body:{nosso_numero:nn}}):await bradescoReqProducao('consultar-segunda-via-v389',{nosso_numero:nn});
    raw=bank==='bb'?(j.consulta||j):(j.consulta||{});cache.set(key,{raw,time:Date.now()});
   }
@@ -180,7 +180,7 @@ async function consultarIndividual(bank,x,el){
   const camposBb=bank==='bb'?bbCamposV403(raw):[];
    const val=(...keys)=>{if(bank==='bb')return bbValorV403(camposBb,...keys);for(const o of objs)for(const k of keys){if(o[k]!==undefined&&o[k]!==null&&String(o[k]).trim())return String(o[k])}return ''};
   const line=dig(val('codigoLinhaDigitavel','linha_digitavel','linhaDigitavel','linhaDig','linhaDigitavelBoleto','numeroLinhaDigitavel'));
-  const rawBar=dig(val('textoCodigoBarrasTituloCobranca','codigoBarraNumerico','codigoBarras','codigoBarra','codigo_barras','cdBarras','numeroCodigoBarras'));
+  const rawBar=dig(val('codBarras','textoCodigoBarrasTituloCobranca','codigoBarraNumerico','codigoBarras','codigoBarra','codigo_barras','cdBarras','numeroCodigoBarras'));
   const lineOk=validateLine(line), bar=rawBar.length===44?rawBar:(lineOk?barcodeFromLine(line):'');
   const barValid=barcodeBankMatches(bank,bar);
   const barAmount=barValid?barcodeAmount(bar):null;
@@ -449,7 +449,8 @@ async function consultarIndividual(bank,x,el){
 
   // V393: exibir os dados retornados pelo banco, sem fabricar boleto oficial.
   // A linha deve pertencer ao Bradesco e o valor da API deve coincidir com o código.
-  if(bank==='bradesco'&&lineOk&&barValid&&barAmount!==null&&/^\d+$/.test(bankValue)&&Number(bankValue)===Math.round(barAmount*100)){
+  if(bank==='bradesco'&&String(raw.exibe_linha||'').trim().toUpperCase()!=='N'&&['aberto','vencido','parcial'].includes(raw.status)&&raw.vencimento===todayLocal()&&barcodeDvOk(bar)&&(!rawBar||rawBar===barcodeFromLine(line))&&lineOk&&barValid&&barAmount!==null&&/^\d+$/.test(bankValue)&&Number(bankValue)===Math.round(barAmount*100)){
+   result.innerHTML='';
    const area=document.createElement('div');area.style.cssText='margin-top:12px;padding:12px;border:1px solid #a9c4af;border-radius:8px;background:#f5fff6;overflow-wrap:anywhere';
    area.innerHTML='<b>Dados de pagamento conferidos com a consulta do Bradesco</b><p style="font-size:12px">A linha digitável e o valor retornados pela API são consistentes. Confirme no aplicativo bancário o beneficiário, o valor e a data de validade antes de pagar. Isto não é uma segunda via oficial em PDF.</p><p><b>Valor:</b> '+esc(money(barAmount))+'</p><p style="font-family:monospace;overflow-wrap:anywhere">'+esc(line.replace(/(\d{5})(\d{5})(\d{5})(\d{6})(\d{5})(\d{6})(\d)(\d{14})/,'$1.$2 $3.$4 $5.$6 $7 $8'))+'</p><button type="button" data-copyline>Copiar linha digitável</button>';
    result.appendChild(area);
@@ -467,6 +468,7 @@ async function consultarIndividual(bank,x,el){
      const v2=(...keys)=>{for(const o of objs2)for(const k of keys)if(o[k]!==undefined&&o[k]!==null&&String(o[k]).trim())return String(o[k]);return ''};
      const l2=dig(v2('linha_digitavel','linhaDigitavel','linhaDig'));
      const b2=barcodeFromLine(l2);
+     if(!['aberto','vencido','parcial'].includes(rr.status)||String(rr.exibe_linha||'').trim().toUpperCase()==='N'||(dig(rr.codigo_barras)&&dig(rr.codigo_barras)!==b2)||line!==l2)throw Error('Retorno alterado ou divergente. Refaça a consulta antes de imprimir.');
      const value2=v2('valor_boleto','valorBoleto','valorMoedaBol','valor_titulo','valorTitulo');
      const dt=v2('vencimento','dataVencimento','dataVencimentoTitulo');
      if(!validateLine(l2)||!barcodeBankMatches('bradesco',b2)||!barcodeDvOk(b2))throw new Error('Linha digitável ou código de barras não passaram na validação.');
@@ -479,7 +481,15 @@ async function consultarIndividual(bank,x,el){
    };
 
   }
-  const original=el.querySelector('[data-original-note]');if(original)original.textContent='Dados acima: consulta da carteira. Dados abaixo: resposta individual do banco (sem alteração no Histórico).';
+  if(bank==='bradesco'){
+    const box=el.querySelector('[data-oficial]')
+    if(box){
+     const ok=!!result.querySelector('[data-copyline]')
+     box.hidden=ok||['cancelado','pago'].includes(raw.status)
+     if(!ok&&raw.codigo_status===65)box.querySelector('b').textContent='Título descontado (65). A API não confirmou uma via pagável para hoje.'
+    }
+   }
+   const original=el.querySelector('[data-original-note]');if(original)original.textContent='Dados acima: consulta da carteira. Dados abaixo: resposta individual do banco (sem alteração no Histórico).';
  }catch(e){el.querySelector('[data-resultado]').textContent='Não foi possível consultar o título: '+(e.message||e)}finally{btn.disabled=false;btn.textContent='Consultar título individual na API'}
 }
 function show(bank,x){
@@ -493,9 +503,12 @@ function show(bank,x){
  if(bank==='bb'){
    el.innerHTML=`<section style="background:white;color:#17202a;border-radius:14px;max-width:540px;width:100%;max-height:90vh;overflow:auto;box-sizing:border-box;padding:24px;font:14px Arial"><h2 style="margin:0 0 12px">Banco do Brasil — 2ª via em PDF</h2><div data-resultado style="margin:12px 0">Consultando título no Banco do Brasil...</div><div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button data-close class="btn">Fechar</button><button data-consultar class="btn azul">Atualizar consulta</button></div></section>`;
  }else{
- el.innerHTML=`<section style="background:white;color:#17202a;border-radius:14px;max-width:720px;width:100%;max-height:92vh;overflow-x:hidden;overflow-y:auto;box-sizing:border-box;padding:24px;font:14px Arial"><h2 style="margin:0 0 8px">${nome} — consulta de segunda via</h2><p style="background:#fff1c2;padding:12px;border-radius:8px"><b>Prévia informativa, não é boleto para pagamento.</b> O sistema não recebeu confirmação de valor atualizado com encargos nem autorização para gerar uma nova linha digitável. Nenhum título será modificado.</p><table style="width:100%;border-collapse:collapse"><tbody>${[['Cliente',pick(x,'cliente','cliente_nome')],['CPF/CNPJ',pick(x,'cpf_cnpj','documento_pagador')],['Referência',documentoBoletoBradescoV536(x)],['Nosso Número',pick(x,'nosso_numero')],['Vencimento original',pick(x,'vencimento')],['Valor nominal',money(x.valor)],['Linha digitável registrada',validLine?line:'Não disponível na consulta'],['Código de barras registrado',validBar?barcode:'Não disponível na consulta']].map(([k,v])=>`<tr><th style="text-align:left;width:45%;padding:8px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(k)}</th><td style="padding:8px;border-bottom:1px solid #ddd;overflow-wrap:anywhere;word-break:break-word">${esc(v)}</td></tr>`).join('')}</tbody></table><p data-original-note style="font-size:12px;color:#555">${validLine||validBar?'Os dados bancários acima são os registrados na consulta, não uma atualização do valor.':'A consulta da carteira não trouxe linha digitável ou código de barras suficiente para produzir uma segunda via pagável.'}</p><div data-resultado style="margin:12px 0"></div><div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button data-close style="padding:10px">Fechar</button><button data-consultar style="padding:10px;background:#2256a3;color:white">Consultar título individual na API</button><button data-print style="padding:10px">Imprimir prévia informativa</button></div></section>`;
+ el.innerHTML=`<section style="background:white;color:#17202a;border-radius:14px;max-width:790px;width:100%;max-height:92vh;overflow-x:hidden;overflow-y:auto;box-sizing:border-box;padding:24px;font:14px Arial"><h2 style="margin:0 0 8px">${nome} — consulta de segunda via</h2><p style="background:#fff1c2;padding:12px;border-radius:8px"><b>Consulta de segunda via.</b> Só use o PDF após conferir o retorno atualizado e os dados do beneficiário. A consulta não altera o título.</p><table style="width:100%;table-layout:fixed;border-collapse:collapse"><tbody>${[['Cliente',pick(x,'cliente','cliente_nome')],['CPF/CNPJ',pick(x,'cpf_cnpj','documento_pagador')],['Referência',documentoBoletoBradescoV536(x)],['Nosso Número',pick(x,'nosso_numero')],['Vencimento original',pick(x,'vencimento')],['Valor nominal',money(x.valor)],['Linha digitável registrada',validLine?line:'Não disponível na consulta'],['Código de barras registrado',validBar?barcode:'Não disponível na consulta']].map(([k,v])=>`<tr><th style="text-align:left;width:45%;padding:8px;border-bottom:1px solid #ddd;overflow-wrap:anywhere">${esc(k)}</th><td style="padding:8px;border-bottom:1px solid #ddd;overflow-wrap:anywhere;word-break:break-word">${esc(v)}</td></tr>`).join('')}</tbody></table><p data-original-note style="font-size:12px;color:#555">${validLine||validBar?'Os dados bancários acima são os registrados na consulta, não uma atualização do valor.':'A consulta da carteira não trouxe linha digitável ou código de barras suficiente para produzir uma segunda via pagável.'}</p><div data-oficial style="padding:14px;background:#fff4df;border-radius:10px;line-height:1.5"><b>Se a API não confirmar os dados, consulte a segunda via oficial.</b><p>Use a linha original apenas para pesquisa no site do banco. Complete o CAPTCHA e confira o valor e a validade no documento emitido.</p>${validLine&&line.startsWith('237')&&barcodeDvOk(barcodeFromLine(line))?'<button type="button" data-copy-original style="padding:10px">Copiar linha para consulta</button> ':''}<a style="display:inline-block;background:#a80430;color:white;padding:9px;border-radius:6px" target="_blank" rel="noopener noreferrer" href="https://www.ib12.bradesco.com.br/ibpfsegundaviaboleto/segundaViaBoletoPesquisarLinhaDigitavel.do">2ª via no Bradesco ↗</a> · <a target="_blank" rel="noopener noreferrer" href="https://banco.bradesco/html/classic/produtos-servicos/mais-produtos-servicos/segunda-via-boleto.shtm">Pesquisar por Nosso Número</a></div><div data-resultado style="margin:12px 0"></div><div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button data-close style="padding:10px">Fechar</button><button data-consultar style="padding:10px;background:#2256a3;color:white">Consultar título individual na API</button><button data-print style="padding:10px">Imprimir prévia informativa</button></div></section>`;
  };
- document.body.appendChild(el);el.querySelector('[data-consultar]').onclick=()=>consultarIndividual(bank,x,el);el.querySelector('[data-close]').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove()};if(bank==='bb')el.querySelector('[data-consultar]').click();if(bank!=='bb')el.querySelector('[data-print]').onclick=()=>{const win=window.open('','_blank');if(!win){alert('Permita pop-ups para imprimir a prévia.');return;}const html=el.querySelector('section').cloneNode(true);html.querySelector('div:last-child')?.remove();win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Prévia informativa</title></head><body>'+html.outerHTML+'</body></html>');win.document.close();win.focus();win.print()};
+ document.body.appendChild(el);
+ const cp=el.querySelector('[data-copy-original]');
+ if(cp)cp.onclick=async()=>{try{await navigator.clipboard.writeText(line);cp.textContent='Linha copiada para consulta'}catch{prompt('Copie somente para a pesquisa no Bradesco',line)}};
+ el.querySelector('[data-consultar]').onclick=()=>consultarIndividual(bank,x,el);el.querySelector('[data-close]').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove()};if(bank==='bb')el.querySelector('[data-consultar]').click();if(bank!=='bb')el.querySelector('[data-print]').onclick=()=>{const win=window.open('','_blank');if(!win){alert('Permita pop-ups para imprimir a prévia.');return;}const html=el.querySelector('section').cloneNode(true);html.querySelector('div:last-child')?.remove();win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Prévia informativa</title></head><body>'+html.outerHTML+'</body></html>');win.document.close();win.focus();win.print()};
 }
 window.sv388Abrir=show;
 })();
