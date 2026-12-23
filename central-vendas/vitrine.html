@@ -159,11 +159,12 @@ el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalh
 function dock(){let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b></div><button data-cart="1">Ver pedido</button>'}
 function set(k,v){v=Math.min(99999,Math.max(0,Math.floor(+v||0)));if(v)basket[k]=v;else delete basket[k];if(el('n'+k))el('n'+k).value=v;dock()}
 function pop(body){el('pop').innerHTML='<button data-close="1">Voltar</button>'+body;if(!el('pop').open)el('pop').showModal()}
-function validCnpj(s){
- if(!/^\d{14}$/.test(s)||/^(\d)\1+$/.test(s))return false
- for(let i=12;i<=13;i++){
- let n=0;for(let j=0;j<i;j++)n+=Number(s[j])*((i-j-1)%8+2)
- if(Number(s[i])!==((n%11<2)?0:11-n%11))return false
+function docOk(s){
+ if(!/^([0-9]{11}|[0-9]{14})$/.test(s)||/^(\d)\1+$/.test(s))return false
+ for(let i=s.length-2;i<s.length;i++){
+ let n=0
+ for(let j=0;j<i;j++)n+=Number(s[j])*(s.length===11?i-j+1:(i-j-1)%8+2)
+ if(Number(s[i])!==(n%11<2?0:11-n%11))return false
  }
  return true
 }
@@ -177,15 +178,15 @@ function summary(){
 function preview(){
  let rows=keys.filter(k=>companies.some(c=>c.items[k]))
  if(!rows.length)return pop('<p>Escolha produtos na vitrine para começar.</p>')
- pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada empresa antes de confirmar os valores.</p>
+ pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>
  <label>Seu nome<input data-person="name" maxlength="100" value="${safe(contact)}" autocomplete="name"></label>
  <label>WhatsApp com DDD<input type="tel" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
- <p>A vitrine mostra a quantidade da primeira empresa. Para dividir a compra, ajuste as quantidades de cada CNPJ abaixo.</p>
- ${companies.map((c,i)=>`<section style="background:#f6f3fa;padding:14px;border-radius:18px;margin:14px 0"><div class=line><b>Empresa ${i+1}</b>${i?`<button data-drop="${i}">Excluir empresa</button>`:''}</div>
- <label>CNPJ<input inputmode=numeric data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
- ${rows.map(k=>`<div style="border-bottom:1px solid #ddd5e6;padding:10px 0"><small>${k}</small> ${safe(items[k][0])}<div class=step><button data-mod="-1" data-pos="${i}-${k}">−</button><input aria-label="Quantidade empresa ${i+1} produto ${k}" id="qty${i}-${k}" data-qty="${i}-${k}" type=number inputmode=numeric min=0 max=99999 value="${c.items[k]||0}"><button data-mod="1" data-pos="${i}-${k}">+</button></div></div>`).join('')}
+ <p>A vitrine mostra a quantidade do primeiro cadastro. Para dividir a compra, ajuste as quantidades de cada CPF ou CNPJ abaixo.</p>
+ ${companies.map((c,i)=>`<section style="background:#f6f3fa;padding:14px;border-radius:18px;margin:14px 0"><div class=line><b>Cadastro ${i+1}</b>${i?`<button data-drop="${i}">Excluir cadastro</button>`:''}</div>
+ <label>CPF ou CNPJ<input inputmode=numeric data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Nome ou razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
+ ${rows.map(k=>`<div style="border-bottom:1px solid #ddd5e6;padding:10px 0"><small>${k}</small> ${safe(items[k][0])}<div class=step><button data-mod="-1" data-pos="${i}-${k}">−</button><input aria-label="Quantidade do cadastro ${i+1} produto ${k}" id="qty${i}-${k}" data-qty="${i}-${k}" type=number inputmode=numeric min=0 max=99999 value="${c.items[k]||0}"><button data-mod="1" data-pos="${i}-${k}">+</button></div></div>`).join('')}
  <p>Estimativa · <b id="sub${i}"></b></p></section>`).join('')}
- ${companies.length<10?'<div class=line><button data-extra="copy">Repetir pedido da primeira empresa</button><button data-extra="empty">+ CNPJ com quantidades zeradas</button></div>':''}
+ ${companies.length<10?'<div class=line><button data-extra="copy">Repetir pedido do primeiro cadastro</button><button data-extra="empty">+ CPF ou CNPJ com quantidades zeradas</button></div>':''}
  <h3>Estimativa geral · <span id=grand></span></h3><p>Sem frete. Preço e disponibilidade sujeitos à confirmação. Os dados serão compartilhados com a equipe de vendas para atender ao pedido.</p><button data-submit="1">${online?'Enviar para '+safe(name):'Preparar mensagem'}</button>`)
  summary()
 }
@@ -201,10 +202,10 @@ async function submitCart(btn){
  if(!contact.trim()||!/^(55)?\d{10,11}$/.test(phone))return alert('Informe seu nome e WhatsApp com DDD.')
  const groups=companies.map(c=>({...c,name:c.name.trim(),doc:c.doc.replace(/\D/g,'')}))
  for(let [i,c] of groups.entries()){
- if(!validCnpj(c.doc)||seen.has(c.doc)||!c.name||!Object.keys(c.items).length)return alert('Empresa '+(i+1)+' · Confira a razão social, o CNPJ válido e sem repetição e inclua pelo menos um item.')
+ if(!docOk(c.doc)||seen.has(c.doc)||!c.name||!Object.keys(c.items).length)return alert('Cadastro '+(i+1)+' · Confira o nome ou razão social, o CPF ou CNPJ válido e sem repetição e inclua pelo menos um item.')
  seen.add(c.doc)
  }
- if(!confirm('Conferiu os dados de '+groups.length+' empresa(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
+ if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
  request??=crypto.randomUUID()
  const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){

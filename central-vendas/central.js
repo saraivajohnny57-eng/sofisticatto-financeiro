@@ -14,7 +14,7 @@ function draw(){
  if(tab===8)refreshArea();if(tab===1)filterClients();if(tab===2){products();cart()}
 }
 function home(){let due=clients().filter(c=>c.next&&c.next<=today()).sort((a,b)=>a.next.localeCompare(b.next))
-return managerLinks()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
+return managerLinks()+awaitingSales()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
 let allClients=null,scope='mine',limit=60,editing
 const cleanDoc=s=>String(s||'').replace(/\D/g,'')
 function docOk(s){
@@ -180,7 +180,8 @@ async function clientSave(){
  try{
  const {client:c}=await call('client',{sid,client:{...editing,name,doc,phone,next,note,ref,city:$('town').value.trim(),uf:$('state').value.trim().toUpperCase(),cep:$('zip').value.trim()}})
  db.clients=db.clients.filter(a=>a.id!==c.id)
- if(c.ref&&c.ref===team().ref){db.clients.unshift(c);if(tab===2&&!draft().client)draft().client=c.id}
+ if(db.drafts[sid]?.client===c.id&&(c.ref!==team().ref||draft().forDoc!==cleanDoc(c.doc))){delete draft().ticket;prepareSale(c.ref===team().ref?c:null)}
+ if(c.ref&&c.ref===team().ref){db.clients.unshift(c);if(tab===2&&!draft().client)prepareSale(c)}
  if(allClients)allClients=[c,...allClients.filter(a=>a.id!==c.id)]
  $('modal').close();if(tab===8)prepareArea();else if(tab===1)filterClients();else draw()
  }catch(e){alert(e.message)}finally{busy=false}
@@ -193,9 +194,9 @@ function findTicket(s){
  })
 }
 function inbox(){
- return '<article><div class=row><h2 class=grow>Solicitações da vitrine</h2><button onclick="load(sid,tab)">Atualizar</button></div><small>Últimas 100 · Confira o responsável e a razão social antes de aceitar. O CNPJ informado não comprova identidade.</small><input placeholder="Protocolo, nome, WhatsApp ou CNPJ" oninput="findTicket(this.value)">'+ (db.inbox.map(({dados:d,chave,alterado},i)=>{
+ return '<article><div class=row><h2 class=grow>Solicitações da vitrine</h2><button onclick="load(sid,tab)">Atualizar</button></div><small>Últimas 100 · Confira o responsável e a razão social antes de aceitar. O CPF ou CNPJ informado não comprova identidade.</small><input placeholder="Protocolo, nome, WhatsApp ou CNPJ" oninput="findTicket(this.value)">'+ (db.inbox.map(({dados:d,chave,alterado},i)=>{
  let ticket=chave.slice(-36)
- return `<details class=item data-incoming><summary style="cursor:pointer"><b>${esc(d.contact)}</b> · ${d.groups.length} CNPJ(s) · ${ticket.slice(0,8).toUpperCase()} · ${new Date(alterado).toLocaleString('pt-BR')}</summary><a target="_blank" rel=noopener href="https://wa.me/${d.phone.length<=11?'55':''}${d.phone}">WhatsApp ${esc(d.phone)}</a>${d.groups.map((g,j)=>{
+ return `<details class=item data-incoming><summary style="cursor:pointer"><b>${esc(d.contact)}</b> · ${d.groups.length} cadastro(s) · ${ticket.slice(0,8).toUpperCase()} · ${new Date(alterado).toLocaleString('pt-BR')}</summary><a target="_blank" rel=noopener href="https://wa.me/${d.phone.length<=11?'55':''}${d.phone}">WhatsApp ${esc(d.phone)}</a>${d.groups.map((g,j)=>{
  let match=clients().filter(c=>cleanDoc(c.doc)===g.doc),done=orders().find(o=>o.ticket===ticket&&cleanDoc(o.doc)===g.doc)
  return `<div class=item><b>${esc(g.name)} · ${g.doc}</b><small>${g.lines.map(([k,q,n])=>q+' × '+k+' '+esc(n)).join('<br>')}</small>Estimativa ${money(g.lines.reduce((s,[k,q,n,u])=>s+Math.round(q*u/100),0))}<p>${done?'Pedido salvo · '+done.id:match.length===1?`Cadastro · ${esc(match[0].name)} <button onclick="take(${i},${j})">Conferir pedido</button>`:match.length?'Cadastro duplicado. Consulte a gerente.':'Sem vínculo nesta carteira. Confira com a gerente antes de cadastrar.'}</p></div>`
  }).join('')}</details>`
@@ -204,13 +205,79 @@ function inbox(){
 function take(i,j){
  let r=db.inbox[i],g=r.dados.groups[j],c=clients().find(c=>cleanDoc(c.doc)===g.doc)
  if(!c||g.lines.some(([k])=>!P[k]))return alert('Confira cadastro e produtos.')
- if(!confirm('Conferiu o contato e o CNPJ de '+c.name+'? Abrir com os preços atuais substitui o rascunho.'))return
- db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),date:today(),cond:'',obs:''};go(2)
+ if(!confirm('Conferiu o contato e o CPF ou CNPJ de '+c.name+'? Abrir com os preços atuais substitui o rascunho.'))return
+ db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),date:today(),cond:'',obs:''};prepareSale(c);go(2);paymentDialog()
 }
 function field(k,t,v='',type='text',attrs=''){return '<label>'+t+'<input id="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attrs+'></label>'}
 function modal(t,body,action){$('modal').innerHTML='<h2>'+t+'</h2><form onsubmit="event.preventDefault();'+action+'">'+body+'<div class=row><button type=button onclick="$(\'modal\').close()">Fechar</button>'+(action?'<button class=primary>Salvar</button>':'')+'</div></form>';$('modal').showModal()}
 function done(){save();$('modal').close();draw()}
-function start(id){if(entries().length&&draft().client!=id&&!confirm('Transferir os itens do rascunho para este cliente?')){draw();return};if(draft().client!==id)delete draft().ticket;draft().client=id;save();go(2)}
+function lastSale(c){
+ const doc=cleanDoc(c?.doc)
+ return doc&&orders().find(o=>o.client===c.id&&cleanDoc(o.doc)===doc)
+}
+function prepareSale(c){
+ const a=draft(),last=lastSale(c)
+ Object.assign(a,{client:c?.id||'',forDoc:cleanDoc(c?.doc),payment:'',cond:'',obs:last?.obs||'',asked:false})
+}
+function start(id){
+ const a=draft(),c=clients().find(c=>c.id===id)
+ if(a.client!==id){
+ if((entries().length||a.payment||a.obs||a.cond)&&!confirm('Trocar de cliente? Os produtos ficam no rascunho. O vínculo da solicitação, o desconto e os dados de pagamento e observações serão redefinidos.')){draw();return}
+ delete a.ticket;delete a.pct;prepareSale(c)
+ }
+ go(2)
+ if(c&&entries().length&&!a.asked)paymentDialog()
+}
+function paymentDialog(){
+ const a=draft(),c=clients().find(c=>c.id===a.client)
+ if(!c||!entries().length)return alert('Escolha o cliente e inclua os produtos.')
+ const last=lastSale(c),reuse=last?.payment&&!a.payment&&!a.cond
+ a.asked=true
+ modal('Pagamento do pedido',`<b>${esc(c.name)}</b><small>${esc(c.doc)}</small>
+ <div class="row total"><span class=grow>Total dos produtos</span><b>${money(total())}</b></div>
+ ${reuse?'<p>Manter a forma de pagamento do último pedido?</p><b>'+esc(last.payment)+'</b><p><button type=button onclick="changePayment()">Escolher outra forma</button></p>':'<p>Qual será a forma de pagamento?</p>'}
+ <label>Forma de pagamento e prazo<input id=payText list=ways required maxlength=100 placeholder="Ex. Boleto 30, 45 e 60 dias" value="${esc(a.payment||last?.payment||'')}"></label>
+ <datalist id=ways><option value="Pix à vista"><option value="Depósito à vista"><option value="Boleto 30 dias"><option value="Boleto 30, 45 e 60 dias"><option value="Cartão"></datalist>
+ <label>Código da condição no C&amp;S<input id=payCode maxlength=8 inputmode=numeric pattern="[0-9]{1,8}" value="${esc(a.cond||(reuse?last.cond:'')||'')}"></label>
+ <small>Confira o código antes de revisar o pedido. A descrição fica no portal.</small>
+ <label>Observações para o C&amp;S<textarea id=payObs maxlength=120>${esc(a.obs)}</textarea></label>
+ ${last?.obs?'<small>Confira a observação do último pedido. Edite ou apague se necessário.</small>':''}`,'applyPayment()')
+ $('modal').querySelector('.primary').textContent='Confirmar forma de pagamento'
+ $('payText').oninput=()=>{if($('payText').value!==(a.payment||last?.payment||'')&&$('payCode').value===String(a.cond||(reuse?last.cond:'')))$('payCode').value=''}
+}
+function changePayment(){
+ $('payText').value='';$('payCode').value='';$('payText').focus()
+}
+function applyPayment(){
+ const payment=$('payText').value.trim(),obs=$('payObs').value,cond=$('payCode').value
+ if(!payment||/[|\r\n]/.test(payment+obs))return alert('Informe o pagamento e use uma linha por campo, sem |.')
+ Object.assign(draft(),{payment,cond,obs})
+ done()
+}
+function awaitingSales(){
+ let rows=[]
+ db.inbox.forEach(({dados:d,chave},i)=>d.groups.forEach((g,j)=>{
+ if(orders().some(o=>o.ticket===chave.slice(-36)&&cleanDoc(o.doc)===g.doc))return
+ const matches=clients().filter(c=>cleanDoc(c.doc)===g.doc)
+ const estimate=g.lines.reduce((s,[k,q,n,u])=>s+Math.floor((q*u+50)/100),0)
+ rows.push(`<div class="item row"><div class=grow><b>${esc(g.name)}</b><small>${esc(g.doc)} · ${esc(d.contact)} · ${esc(d.phone)}</small></div><strong>${money(estimate)}</strong>${matches.length===1?`<button class=primary onclick="take(${i},${j})">Conferir e definir pagamento</button>`:'<button onclick="go(3)">Conferir cadastro</button>'}</div>`)
+ }))
+ return rows.length?`<article><h3>Pedidos da vitrine aguardando conferência (${rows.length})</h3><small>Valores estimados. Confira o contato e o documento antes de prosseguir.</small>${rows.slice(0,5).join('')}${rows.length>5?'<button onclick="go(3)">Ver todas as solicitações</button>':''}</article>`:''
+}
+function separation(){
+ const o=pending,c=clients().find(c=>c.id===o.client&&cleanDoc(c.doc)===cleanDoc(o.doc))
+ const items=o.lines.slice().sort((a,b)=>Number(a[0])-Number(b[0]))
+ modal('Lista de separação',`<div class=pick><b>Sofisticatto Cosméticos · Pedido do portal ${esc(o.id)}</b>
+ <small>Conferência interna · Sem valor fiscal · Não comprova pagamento</small>
+ <p>${esc(o.name)} · ${esc(o.doc)} ${esc([c?.city,c?.uf].filter(Boolean).join('/'))}<br>
+ Vendedora ${esc(o.code)} · ${esc(o.seller)} · ${br(o.date)}</p>
+ <p>Obs. ${esc(o.obs||'—')}</p>
+ <table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>Item</th><th>Código</th><th>Descrição</th><th>Qtd.</th></tr></thead>
+ ${items.map(([k,q,n],i)=>`<tbody style="break-inside:avoid;border-top:1px solid #999"><tr><td>□ ${i+1}</td><td>${esc(k)}</td><td>${esc(n)}</td><td>${q} UN</td></tr><tr><td colspan=4 style="padding:6px 0 12px">Lote __________ Validade ___/___/_____ Qtd. _____ Estoque __________</td></tr></tbody>`).join('')}</table>
+ <p><b>${items.length} itens · ${items.reduce((s,l)=>s+l[1],0)} unidades</b></p>
+ <p>Peso bruto __________ Peso líquido __________</p><p>Separado por __________________ Conferido por __________________</p>
+ <button type=button onclick="window.print()">Imprimir lista</button> <button type=button onclick="detail(pending)">Voltar ao pedido</button></div>`,'')
+}
 function staff(){return '<article><div class=row><h2 class=grow>Cadastro da equipe</h2><button class=primary onclick="editSeller(-1)">+ Vendedora</button></div><p>O código é texto. Alterações preservam a carteira e não modificam pedidos já salvos.</p>'+db.team.map((a,i)=>'<div class="item row"><b style="width:84px">'+a.code+'</b><div class=grow>'+esc(a.name)+'<small>'+a.role+' · '+esc(a.phone)+' '+esc(a.email)+'</small></div><button onclick="editSeller('+i+')">Editar dados</button></div>').join('')+'</article>'}
 function editSeller(i){let a=db.team[i]||{};modal('Dados da equipe',field('sn','Nome',a.name,'text','required')+field('sc','Código C&S',a.code,'text','required pattern="[0-9]{1,12}"')+field('sp','Telefone',a.phone)+field('se','E-mail',a.email,'email')+bindProfile(i)+field('sa','Região / observações',a.area)+'<label>Função<select id=sr>'+['Vendas','Gerência','Pendente'].map(r=>'<option '+(a.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label>','sellerSave('+i+')')}
 function sellerSave(i){let [name,code,phone,email,area,role]=['sn','sc','sp','se','sa','sr'].map(k=>$(k).value.trim());if(!name||db.team.some((a,j)=>j!==i&&(a.code===code||norm(a.name)===norm(name))))return alert('Confira o nome e o código. Não repita cadastros.')
@@ -224,9 +291,11 @@ async function openBook(n){if(!pages){try{pages=await(await fetch('paginas.json'
 function flip(n){showPage(Math.min(65,Math.max(1,current+n)))}
 function showPage(n){current=n;$('pg').value=n;$('page').src='data:image/jpeg;base64,'+pages[n-1];$('book').scrollTop=0}
 $('pg').innerHTML=Array.from({length:65}).map((_,i)=>'<option value="'+(i+1)+'">PDF '+(i+1)+' / 65</option>').join('')
-function order(){let a=draft();return '<div class=wrap><article><div class=row><h2 class=grow>Produtos</h2><button onclick="openBook(1)">Ver catálogo</button></div><small>Tabela de referência · O desconto confirmado aparece no pedido</small><input id=search placeholder="Código ou descrição" oninput="query=this.value;products()"><select onchange="cat=this.value;products()"><option value="">Todas as linhas</option>'+[...new Set(Object.values(P).map(p=>p[3]))].map(t=>'<option '+(cat==t?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class=list id=plist></div></article><article><h2>Pedido · '+team().code+'</h2><div class=row><label>Cliente<select id=buyer onchange="start(this.value)"><option value="">Escolher cliente</option>'+clients().map(c=>'<option value="'+c.id+'" '+(a.client==c.id?'selected':'')+'>'+esc(c.name+' · '+c.doc)+'</option>').join('')+'</select></label><button onclick="editClient()">+ Cliente</button></div><div class=row>'+field('dt','Data',a.date,'date','onchange="draft().date=this.value;save()"')+field('cond','Condição C&S',a.cond,'text','oninput="draft().cond=this.value;save()"')+'</div><small>Informe a condição de cada pedido.</small><label>Observações<textarea maxlength=120 oninput="draft().obs=this.value;save()">'+esc(a.obs)+'</textarea></label><div id=cart></div></article></div>'}
+function order(){let a=draft(),buyer=clients().find(c=>c.id===a.client)
+ if(a.client&&(!buyer||a.forDoc!==cleanDoc(buyer.doc))){delete a.ticket;prepareSale(buyer)}
+ return '<div class=wrap><article><div class=row><h2 class=grow>Produtos</h2><button onclick="openBook(1)">Ver catálogo</button></div><small>Tabela de referência · O desconto confirmado aparece no pedido</small><input id=search placeholder="Código ou descrição" oninput="query=this.value;products()"><select onchange="cat=this.value;products()"><option value="">Todas as linhas</option>'+[...new Set(Object.values(P).map(p=>p[3]))].map(t=>'<option '+(cat==t?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class=list id=plist></div></article><article><h2>Pedido · '+team().code+'</h2><div class=row><label>Cliente<select id=buyer onchange="start(this.value)"><option value="">Escolher cliente</option>'+clients().map(c=>'<option value="'+c.id+'" '+(a.client==c.id?'selected':'')+'>'+esc(c.name+' · '+c.doc)+'</option>').join('')+'</select></label><button onclick="editClient()">+ Cliente</button></div><div class=row>'+field('dt','Data',a.date,'date','onchange="draft().date=this.value;save()"')+field('cond','Condição C&S',a.cond,'text','oninput="draft().cond=this.value;save()"')+'</div><div class=item><b>Forma de pagamento e prazo</b><p>'+esc(a.payment||'A definir')+'</p><button onclick="paymentDialog()">Definir ou alterar pagamento</button><small>Informe também o código numérico da condição no C&amp;S.</small></div><label>Observações<textarea maxlength=120 oninput="draft().obs=this.value;save()">'+esc(a.obs)+'</textarea></label><div id=cart></div></article></div>'}
 function products(){$('plist').innerHTML=Object.entries(P).filter(([k,p])=>(!cat||cat===p[3])&&norm(k+' '+p[0]+' '+(p[5]||'')).includes(norm(query.trim()))).sort((a,b)=>a[0]===query?-1:b[0]===query?1:0).map(([k,[n,b,d,g,pg]])=>'<div class="item row"><div class=grow><b>'+k+'</b> · '+esc(n)+'<small>Catálogo R$ '+dec(b,3)+'　 <strong>Distribuidor R$ '+dec(d,4)+'</strong></small></div>'+(pg.length?'<button onclick="openBook('+pg[0]+')">p. '+pg[0]+'</button>':'')+'<button onclick="add('+k+')">+ Incluir</button></div>').join('')||'<div class=note>Sem produto liberado. Consulte a aba Conferência.</div>'}
-function add(k){quantity(k,(draft().items[k]||0)+1)}
+function add(k){quantity(k,(draft().items[k]||0)+1);if(draft().client&&!draft().asked)paymentDialog()}
 function quantity(k,v){if(v===0)delete draft().items[k];else if(Number.isInteger(v)&&v>0&&v<=99999)draft().items[k]=v;else alert('Informe uma quantidade inteira de 1 a 99999.');save();cart()}
 function cart(){$('cart').innerHTML=(draft().changed?'<div class=note>Tabela alterada. Confira novamente os preços e o desconto.</div>':'')+'<button class=primary onclick="discount()">'+(draft().pct==null?'Informar desconto (%)':'Desconto de '+draft().pct+'% · Alterar')+'</button>'+entries().map(([k,q])=>'<div class="item row"><div class=grow>'+k+' · '+esc(P[k][0])+'<small>R$ '+dec(unit(k)/10000,4)+' / UN</small></div><input aria-label="Quantidade" type=number class=qty min=1 value="'+q+'" onchange="quantity('+k+',+this.value)"><b>'+money(subtotal(k,q))+'</b><button onclick="quantity('+k+',0)">×</button></div>').join('')+'<div class="total row"><span class=grow>'+entries().reduce((s,[k,q])=>s+q,0)+' unidades</span><h3 style="margin:0">'+money(total())+'</h3></div><div class=row><button class=primary onclick="review()">Revisar pedido</button><button onclick="if(confirm(\'Limpar este rascunho?\')){delete db.drafts[sid];save();draw()}">Limpar</button></div>'}
 function txt(o){let doc=o.doc.replace(/\D/g,'')
@@ -234,19 +303,21 @@ doc=doc.length===11?doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3/$4'):do
 return ['1|1|'+br(o.date)+'|  :  ||0,00|'+o.code+'||'+doc+'|0|'+o.cond+'|'+o.obs+'||1|0,00|0,00|0,00|S|0|','2|||',...o.lines.map(([k,q,n,u,c])=>['3',k,'UN ',n.slice(0,40),dec(q,4),dec(u,4),dec(c/100,2),'',''].join('|'))].join('\r\n')+'\r\n'}
 let pending
 function review(){let a=draft(),c=clients().find(c=>c.id==a.client)
-if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Selecione um cadastro com CPF ou CNPJ.');if(!entries().length||!a.date||!/^\d{1,8}$/.test(a.cond))return alert('Escolha cliente, produtos, data e código de condição.')
+if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Selecione um cadastro com CPF ou CNPJ.');if(a.forDoc!==cleanDoc(c.doc))return alert('Confira o documento e selecione o cliente novamente.')
+if(entries().length&&!a.payment)return paymentDialog()
+if(!entries().length||!a.date||!/^\d{1,8}$/.test(a.cond))return alert('Escolha cliente, produtos, data e código de condição.')
 if(/[|\r\n]/.test(a.obs))return alert('Use uma linha sem o caractere |.')
-pending={ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
+pending={payment:a.payment,ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
 if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(txt(pending)))return alert('Remova emojis e caracteres incompatíveis com o TXT.')
 detail(pending,true)}
-function detail(o,fresh=false){pending=o;modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição '+o.cond+'</p>'+o.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<div class=total>Total '+money(o.total)+'</div><p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT</summary><pre>'+esc(txt(o))+'</pre></details><p></p><div class=row><button type=button onclick="window.print()">Imprimir</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':'<button type=button class=go onclick="download()">Baixar TXT de teste</button><button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
+function detail(o,fresh=false){pending=o;modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição C&amp;S '+esc(o.cond)+'</p><p>Pagamento · '+esc(o.payment||'Não informado')+'</p>'+o.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<div class=total>Total '+money(o.total)+'</div><p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT</summary><pre>'+esc(txt(o))+'</pre></details><p></p><div class=row><button type=button onclick="window.print()">Imprimir</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':'<button type=button class=go onclick="download()">Baixar TXT de teste</button><button type=button onclick="separation()">Lista de separação</button><button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
 async function proposal(){
-let o=pending,msg=['Olá, '+o.name+'! Segue a proposta da Sofisticatto para sua conferência.',...o.lines.map(([k,q,n,u,c])=>q+' un. • '+P[k][0]+' — '+money(c)),'Total dos produtos '+money(o.total),'Pode confirmar os itens e o endereço de entrega?','Atendimento • '+o.seller].join('\n')
+let o=pending,msg=['Olá, '+o.name+'! Segue a proposta da Sofisticatto para sua conferência.',...o.lines.map(([k,q,n,u,c])=>q+' un. • '+P[k][0]+' — '+money(c)),'Total dos produtos '+money(o.total),...(o.payment?['Pagamento · '+o.payment]:[]),'Pode confirmar os itens e o endereço de entrega?','Atendimento • '+o.seller].join('\n')
 try{await navigator.clipboard.writeText(msg);alert('Proposta copiada para colar no WhatsApp. Nenhuma mensagem foi enviada.')}catch{prompt('Copie a proposta para o WhatsApp',msg)}
 }
 function commit(){const o=pending;send('order',{order:o},()=>{db.orders.unshift(o);delete db.drafts[sid];save();$('modal').close();go(3);if(!$('modal').open)detail(o)})}
 function download(){let a=document.createElement('a');a.download='TESTE-CS-'+pending.id+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(txt(pending),s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:pending.cond,pct:pending.pct};save();$('modal').close();go(2)}
+function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:'',pct:pending.pct};const c=clients().find(c=>c.id===pending.client&&cleanDoc(c.doc)===cleanDoc(pending.doc));prepareSale(c);save();$('modal').close();go(2);if(c)paymentDialog()}
 function historyView(){return inbox()+'<article><h2>Pedidos da carteira</h2>'+(orders().map(o=>'<div class="row item"><div class=grow>'+esc(o.name)+'<small>'+esc(o.doc)+' · '+(o.ticket?esc(o.ticket.slice(0,8).toUpperCase())+' · ':'')+br(o.date)+' · '+o.lines.length+' itens · '+o.code+'</small></div><strong>'+money(o.total)+'</strong><button onclick="detail(orders().find(o=>o.id==='+o.id+'))">Ver / TXT</button></div>').join('')||'Os pedidos salvos aparecem aqui para impressão, repetição e exportação.')+'</article>'}
 
 const enc=new TextEncoder(),decode=b=>new TextDecoder().decode(b)
@@ -476,11 +547,12 @@ el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalh
 function dock(){let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b></div><button data-cart="1">Ver pedido</button>'}
 function set(k,v){v=Math.min(99999,Math.max(0,Math.floor(+v||0)));if(v)basket[k]=v;else delete basket[k];if(el('n'+k))el('n'+k).value=v;dock()}
 function pop(body){el('pop').innerHTML='<button data-close="1">Voltar</button>'+body;if(!el('pop').open)el('pop').showModal()}
-function validCnpj(s){
- if(!/^\d{14}$/.test(s)||/^(\d)\1+$/.test(s))return false
- for(let i=12;i<=13;i++){
- let n=0;for(let j=0;j<i;j++)n+=Number(s[j])*((i-j-1)%8+2)
- if(Number(s[i])!==((n%11<2)?0:11-n%11))return false
+function docOk(s){
+ if(!/^([0-9]{11}|[0-9]{14})$/.test(s)||/^(\d)\1+$/.test(s))return false
+ for(let i=s.length-2;i<s.length;i++){
+ let n=0
+ for(let j=0;j<i;j++)n+=Number(s[j])*(s.length===11?i-j+1:(i-j-1)%8+2)
+ if(Number(s[i])!==(n%11<2?0:11-n%11))return false
  }
  return true
 }
@@ -494,15 +566,15 @@ function summary(){
 function preview(){
  let rows=keys.filter(k=>companies.some(c=>c.items[k]))
  if(!rows.length)return pop('<p>Escolha produtos na vitrine para começar.</p>')
- pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada empresa antes de confirmar os valores.</p>
+ pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>
  <label>Seu nome<input data-person="name" maxlength="100" value="${safe(contact)}" autocomplete="name"></label>
  <label>WhatsApp com DDD<input type="tel" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
- <p>A vitrine mostra a quantidade da primeira empresa. Para dividir a compra, ajuste as quantidades de cada CNPJ abaixo.</p>
- ${companies.map((c,i)=>`<section style="background:#f6f3fa;padding:14px;border-radius:18px;margin:14px 0"><div class=line><b>Empresa ${i+1}</b>${i?`<button data-drop="${i}">Excluir empresa</button>`:''}</div>
- <label>CNPJ<input inputmode=numeric data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
- ${rows.map(k=>`<div style="border-bottom:1px solid #ddd5e6;padding:10px 0"><small>${k}</small> ${safe(items[k][0])}<div class=step><button data-mod="-1" data-pos="${i}-${k}">−</button><input aria-label="Quantidade empresa ${i+1} produto ${k}" id="qty${i}-${k}" data-qty="${i}-${k}" type=number inputmode=numeric min=0 max=99999 value="${c.items[k]||0}"><button data-mod="1" data-pos="${i}-${k}">+</button></div></div>`).join('')}
+ <p>A vitrine mostra a quantidade do primeiro cadastro. Para dividir a compra, ajuste as quantidades de cada CPF ou CNPJ abaixo.</p>
+ ${companies.map((c,i)=>`<section style="background:#f6f3fa;padding:14px;border-radius:18px;margin:14px 0"><div class=line><b>Cadastro ${i+1}</b>${i?`<button data-drop="${i}">Excluir cadastro</button>`:''}</div>
+ <label>CPF ou CNPJ<input inputmode=numeric data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Nome ou razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
+ ${rows.map(k=>`<div style="border-bottom:1px solid #ddd5e6;padding:10px 0"><small>${k}</small> ${safe(items[k][0])}<div class=step><button data-mod="-1" data-pos="${i}-${k}">−</button><input aria-label="Quantidade do cadastro ${i+1} produto ${k}" id="qty${i}-${k}" data-qty="${i}-${k}" type=number inputmode=numeric min=0 max=99999 value="${c.items[k]||0}"><button data-mod="1" data-pos="${i}-${k}">+</button></div></div>`).join('')}
  <p>Estimativa · <b id="sub${i}"></b></p></section>`).join('')}
- ${companies.length<10?'<div class=line><button data-extra="copy">Repetir pedido da primeira empresa</button><button data-extra="empty">+ CNPJ com quantidades zeradas</button></div>':''}
+ ${companies.length<10?'<div class=line><button data-extra="copy">Repetir pedido do primeiro cadastro</button><button data-extra="empty">+ CPF ou CNPJ com quantidades zeradas</button></div>':''}
  <h3>Estimativa geral · <span id=grand></span></h3><p>Sem frete. Preço e disponibilidade sujeitos à confirmação. Os dados serão compartilhados com a equipe de vendas para atender ao pedido.</p><button data-submit="1">${online?'Enviar para '+safe(name):'Preparar mensagem'}</button>`)
  summary()
 }
@@ -518,10 +590,10 @@ async function submitCart(btn){
  if(!contact.trim()||!/^(55)?\d{10,11}$/.test(phone))return alert('Informe seu nome e WhatsApp com DDD.')
  const groups=companies.map(c=>({...c,name:c.name.trim(),doc:c.doc.replace(/\D/g,'')}))
  for(let [i,c] of groups.entries()){
- if(!validCnpj(c.doc)||seen.has(c.doc)||!c.name||!Object.keys(c.items).length)return alert('Empresa '+(i+1)+' · Confira a razão social, o CNPJ válido e sem repetição e inclua pelo menos um item.')
+ if(!docOk(c.doc)||seen.has(c.doc)||!c.name||!Object.keys(c.items).length)return alert('Cadastro '+(i+1)+' · Confira o nome ou razão social, o CPF ou CNPJ válido e sem repetição e inclua pelo menos um item.')
  seen.add(c.doc)
  }
- if(!confirm('Conferiu os dados de '+groups.length+' empresa(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
+ if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
  request??=crypto.randomUUID()
  const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){
@@ -624,7 +696,7 @@ async function call(op,params={}){
 }
 async function load(id,n=0){
  if(busy)return
- generation++;busy=true
+ generation++;busy=true;document.querySelectorAll('#hrefShare,#hrefShare+div button,#shareSeller').forEach(el=>el.disabled=true)
  try{
  const v=await call('load',{sid:id})
  if(!images)images=await (await fetch('fotos.json')).json()
@@ -632,7 +704,7 @@ async function load(id,n=0){
  scope="mine";allClients=null;db={inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
  $('seller').disabled=!admin;ready=true;go(n)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
- finally{busy=false}
+ finally{busy=false;document.querySelectorAll('#hrefShare,#hrefShare+div button,#shareSeller').forEach(el=>el.disabled=false)}
 }
 async function send(op,params,next){
  if(busy)return
@@ -649,9 +721,24 @@ function syncCatalog(x,ok){
 }
 function shareLink(){
  const url=new URL('vitrine.html',location.href);url.hash=token||''
- return '<article><h3>Link da vendedora</h3>'+(token?'<input id=hrefShare readonly value="'+esc(url.href)+'" onclick="this.select()"><div class=row><button onclick="copyShare()">Copiar link</button><button onclick="publish(false)">Desativar link</button></div>':'<p>Ao ativar, quem receber o link verá os preços estimados, nome, e-mail e WhatsApp da vendedora. A carteira e o histórico permanecem privados.</p><button class=go onclick="publish(true)">Ativar vitrine online</button>')+'</article>'
+ const who=esc(team().name)+' · '+esc(team().code)
+ const picker=admin?`<label>Escolha a vendedora<select id=shareSeller onchange="chooseSeller(this)">${db.team.map((a,i)=>a?.role==='Vendas'?`<option value="${i}" ${i===sid?'selected':''}>${esc(a.name)} · ${esc(a.code)}</option>`:'').join('')}</select></label><small>A seleção também troca a carteira ativa da Central.</small>`:''
+ return `<article><h3>Link da vendedora</h3>${picker}<p>Vitrine de <b>${who}</b></p>`+(token?`<input id=hrefShare readonly value="${esc(url.href)}" onclick="this.select()"><div class=row><button class=primary onclick="copyShare()">Copiar link de ${esc(team().name)}</button><button onclick="shareWhatsapp()">Compartilhar no WhatsApp</button><button onclick="publish(false)">Desativar link</button></div>`:'<p>Ao ativar, quem receber o link verá os preços estimados, nome, e-mail e WhatsApp da vendedora. A carteira e o histórico permanecem privados.</p><button class=go onclick="publish(true)">Ativar vitrine online</button>')+'</article>'
 }
-async function copyShare(){let a=$('hrefShare');a.select();try{await navigator.clipboard.writeText(a.value);alert('Link copiado.')}catch{alert('Copie o texto selecionado.')}}
+async function chooseSeller(el){
+ const id=+el.value
+ el.value=sid
+ if(busy||id===sid)return
+ el.disabled=true
+ await load(id,7)
+ el.disabled=false
+}
+function shareWhatsapp(){
+ const url=$('hrefShare')?.value
+ if(!token||busy||!url)return
+ window.open('https://wa.me/?text='+encodeURIComponent('Conheça a vitrine Sofisticatto de '+team().name+' e faça seu pedido aqui. '+url),'_blank','noopener,noreferrer')
+}
+async function copyShare(){if(busy||!token)return;let a=$('hrefShare');a.select();try{await navigator.clipboard.writeText(a.value);alert('Link copiado.')}catch{alert('Copie o texto selecionado.')}}
 function publish(active){
  if(active&&(!team().email||!/^((55)?\d{10,11})$/.test(team().phone?.replace(/\D/g,'')||'')))return alert('Peça à gerência que confira telefone e e-mail.')
  if(confirm(active?'Disponibilizar a vitrine e seus contatos para quem tiver o link?':'Desativar o link atual?'))send('link',{active},()=>draw())
