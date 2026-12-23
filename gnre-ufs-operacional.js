@@ -67,7 +67,7 @@ function criarSe(p){
    add(box,'strong','Destinatário em MG • '+(previa.completa?'Simulação pelo catálogo':'Conferência necessária'));
    add(box,'p',itens.filter(i=>i.cestReferencia).length+' de '+itens.length+' itens com referência por NCM • '+itens.filter(i=>!i.cest).length+' sem CEST • '+previa.quantidade+' calculados');
    add(box,'strong',previa.quantidade?(previa.completa?'Estimativa':'Subtotal parcial')+' • ST '+br(previa.st)+' • FEM '+br(previa.fem):'Valor a determinar');
-   add(box,'p','Se houver ST devida na entrada, conferir receita estadual 313-7. Confirmar regime, prazo e eventual FEM junto à SEF/MG. Nenhuma guia liberada por esta análise.');
+   add(box,'p','Confirmar regime, prazo e eventual FEM junto à SEF/MG. Nenhuma guia liberada por esta análise.');
    const d=add(box,'details','');
    add(d,'summary','Conferir produtos e fontes');
    add(d,'p','Anexo VII • capítulo 20. Triagem local por NCM, descrição e CEST. Referências não confirmam incidência. Prévia automática para PMPF ou preço sugerido com regra compatível no catálogo local.');
@@ -76,11 +76,13 @@ function criarSe(p){
     row.style.cssText='border-top:1px solid #ddd;padding:8px 0';
     add(row,'strong',i.item+' · '+i.descricao);
     add(row,'div','NCM '+i.ncm+' • CEST no XML '+(i.cest||'ausente')+' • Referência '+(i.cestReferencia||'pendente'));
+    if(l.cestCatalogo)add(row,'div','CEST do catálogo revisado '+l.cestCatalogo+' • ausente no XML. Conferir o documento.');
     add(row,'div',l.motivo||('Base '+br(l.base)+' • ST '+br(l.st)+' • FEM '+br(l.fem)+' • '+l.fonte));
    });
    const link=add(d,'a','Conferir receitas estaduais na SEF/MG');
    link.href='https://www.fazenda.mg.gov.br/empresas/impostos/icms/tabela.html';link.target='_blank';link.rel='noopener noreferrer';
    host.append(box);
+   if(window.montarRevisaoMg)window.montarRevisaoMg({box,add,itens,n,catalogo,catKey,previa,atualizar:()=>{if(detected===n)mostrarMg605(n)}});
   }
   const wrap=document.createElement('details');wrap.open=false;wrap.style.cssText='border:1px solid #c9bddf;padding:12px;border-radius:9px;margin:10px 0;background:white';
   const summary=document.createElement('summary');summary.textContent='MG — memória de cálculo ST e FEM (simulação, sem emissão)';wrap.append(summary);

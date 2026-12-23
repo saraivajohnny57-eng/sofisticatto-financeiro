@@ -72,6 +72,7 @@ const ROTAS = Object.freeze({
   "gnre-piloto-51185-preflight": gnreV490,
   "gnre-producao-real-51185": gnreV491,
   "gnre-arquivo-guias": gnreArquivo,
+  "gnre-mg-fontes": require("../lib/integracoes/gnre-mg-fontes"),
   "gnre-fiscal-v603": gnreFiscalV603,
   "gnre-config-multiuf": gnreConfigMultiUf,
   "gnre-preenvio-mg": gnrePreEnvioMg,

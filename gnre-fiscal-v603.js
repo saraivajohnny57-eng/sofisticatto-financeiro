@@ -75,7 +75,7 @@
     bc=Math.round(p.precoUnidade*q*100)+(p.freteIncluido?0:frete);
    }
    if(!Number.isSafeInteger(bc)||bc<=0)return {...d,catalogo:null,pendencia:'Base calculada inválida.'};
-   return {...d,modo,base:(bc/100).toFixed(2),interna:String(p.interna),fem:String(p.fem),mva:String(p.mva),carga:String(p.carga),semPmpf:false,catalogo:{marca:String(p.marca),cest:String(p.cest),fonte:String(p.fonte),fim:p.fim},pendencia:'',hipotese:true};
+   return {...d,modo,base:(bc/100).toFixed(2),interna:String(p.interna),fem:String(p.fem),mva:String(p.mva),carga:String(p.carga),semPmpf:false,catalogo:{revisaoManual:p.revisaoManual===true,marca:String(p.marca),cest:String(p.cest),fonte:String(p.fonte),fim:p.fim},pendencia:'',hipotese:true};
   });
  }
  // Prévia somente para regras vigentes e unívocas. Nunca alimenta a emissão.
@@ -86,13 +86,14 @@
    const r=rascunhos[j];
    const pendente=motivo=>({item:i.item,motivo});
    if(i.revisao||i.divergencia)return pendente(i.revisao||'Revisar NCM.');
-   if(!i.cest)return pendente('CEST ausente no XML.');
+   const cestCatalogo=String(r?.catalogo?.cest||'').replaceAll('.','');
+   if(!i.cest&&(!r?.catalogo?.revisaoManual||!i.cestReferencia.replaceAll('.','').split('/').includes(cestCatalogo)))return pendente('CEST ausente no XML. Conferir no cadastro fiscal.');
    if(!r?.catalogo||r.item!==i.item)return pendente(r?.pendencia||'Falta regra vigente.');
    if(r.modo==='mva')return pendente('Confirmar bases prioritárias e ajuste da MVA no simulador.');
    try{
     const valor=simularMg({...n,itens:[i]},[r],true).itens[0];
     if(![valor.st,valor.fem,valor.base].every(Number.isSafeInteger))return pendente('Conferir valores.');
-    return {...valor,fonte:r.catalogo.fonte};
+    return {...valor,fonte:r.catalogo.fonte,cestCatalogo:i.cest?'':cestCatalogo};
    }catch(e){return pendente(e.message)}
   });
   const calculadas=linhas.filter(l=>!l.motivo);
