@@ -33,9 +33,13 @@ function go(n){
  if(n!==8)generation++;if(!admin&&[4,5,6,8].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
 function draw(){
  $('seller').innerHTML=db.team.map((a,i)=>a?.role=='Vendas'?'<option value="'+i+'" '+(i===sid?'selected':'')+'>'+esc(a.name)+' · '+a.code+'</option>':'').join('')
- $('nav').innerHTML=['Painel','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira','Histórico de cotações'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+(i===0?'<span id=cvCount></span>':'')+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
- $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel,quoteLog][tab]();if(tab===9)fetchLog();if(ready)updateCount();if(tab===6)adminRows();if(tab===7&&$('preview'))$('preview').srcdoc=shopFile()
+ $('nav').innerHTML=['Painel','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira','Histórico de cotações','Tutorial'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+(i===0?'<span id=cvCount></span>':'')+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
+ $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel,quoteLog,tutorials][tab]();if(tab===9)fetchLog();if(ready)updateCount();if(tab===6)adminRows();if(tab===7&&$('preview'))$('preview').srcdoc=shopFile()
  if(tab===8)refreshArea();if(tab===1)filterClients();if(tab===2){products();cart()}
+}
+const lessonNames=["Conhecendo a Central de Vendas","Cadastro de clientes","Configuração de descontos","Compartilhamento da vitrine","Personalização da vitrine","Como o cliente faz o pedido","Recebendo pedidos","Condições de pagamento","Gerando o orçamento","Complemento de pedido","Material de apoio","Exportação para o C&S","Listas de separação","Cotações de frete","Comunicação interna","Histórico e rastreamento","Gerenciamento de carteiras","Ativação e personalização das vitrines da equipe","Cadastro de produtos e atualização de preços","Importação de catálogos","Acompanhamento da equipe","Como usar a vitrine (clientes)"]
+function tutorials(){
+ return '<article><h2>Tutoriais da Central de Vendas</h2><p>Treinamento em etapas. Assista ao vídeo disponível e acompanhe os próximos módulos.</p><div class=total>1 de 22 tutoriais disponível</div><h3>01 · Conhecendo a Central de Vendas</h3><video controls playsinline preload="none" width="100%" poster="tutorials/01-poster.jpg" style="border-radius:12px;max-height:70vh;background:#211c46" src="tutorials/01-central-de-vendas.mp4"></video><p><small>Demonstração com dados fictícios. O vídeo é carregado somente ao reproduzir.</small></p><a href="tutorials/01-central-de-vendas.mp4" download>Baixar tutorial 01</a></article><article><h3>Trilha de aprendizado</h3>'+lessonNames.map((n,i)=>'<div class="item row"><span style="width:28px;color:'+(i===0?'#087f5b':'#7c7890')+';font-size:20px;font-weight:700">'+(i===0?'✓':'○')+'</span><div class=grow><b>'+String(i+1).padStart(2,'0')+' · '+esc(n)+'</b><small>'+(i===0?'Disponível':i>=16&&i<=20?'Gerência · em preparação':i===21?'Clientes · em preparação':'Em preparação')+'</small></div></div>').join('')+'</article>'
 }
 let quotes=[],feedStamp='',polling=false,feedError='',lastPoll='',feedEpoch=0
 function freightLabel(q){
@@ -784,33 +788,55 @@ function dl(blob,name){let a=document.createElement('a');a.download=name;a.href=
 function exportList(){dl(spreadsheet([['PRODUTO','CÓDIGO','PREÇO CATÁLOGO','EAN','TAB. DIST.','LINHA'],...Object.entries(P).map(([k,[n,b,d,g,,e]])=>[n,k,b,e||'',d,g])]),'Produtos-Sofisticatto.xlsx')}
 let changes=[]
 const numeric=x=>Number(String(x??'').replace(/R\$|\s/g,'').replace(/\.(?=.*?,)/g,'').replace(',','.')),round4=x=>Math.round(x*10000)/10000
-function stage(rows){
+
+function priceRows(rows,products){
  let i=rows.findIndex(a=>norm(a[0]).trim()==='produto'&&norm(a[1]).trim()==='codigo'),g='',map=new Map(),invalid=[]
  if(i<0||!norm(rows[i][2]).includes('catalog')||!norm(rows[i][4]).includes('dist'))throw Error('Use a planilha original ou o modelo exportado. Confira as colunas A, B, C e E.')
- let bar=norm(rows[i][3]).trim()==='ean'
+ const bar=/^(ean|gtin|cod(?:igo)?\.?\s*(?:de\s*)?barras)$/.test(norm(rows[i][3]).trim()),lineCol=/^(linha|categoria|grupo)$/.test(norm(rows[i][5]).trim())
  rows.slice(i+1).forEach((a,j)=>{
- let [n,k,b,e,d,f]=a.map(x=>String(x??'').trim().replace(/\s+/g,' '));if(!n&&!k)return
- if(!k&&!b&&!d){if(n)g=n;return}
- if(!k&&!b)return
- b=numeric(b);d=numeric(d)
- if(!n||!/^\d{1,14}$/.test(k)||!(b>0&&d>0&&d<=b&&b<1000000)||/[|]/.test(n)||bar&&e&&!/^\d{1,18}$/.test(e)){invalid.push('Linha '+(i+j+2)+' · '+(n||k));return}
- let r=[n.replace(/[ -]+$/,""),round4(b),round4(d),bar&&f||g||P[k]?.[3]||'Outros',P[k]?.[4]||[],bar?e||'':P[k]?.[5]||'']
- let list=map.get(k)||[];if(!list.some(a=>same(a,r)))list.push(r);map.set(k,list)})
+  let [n='',k='',b='',e='',d='',f='']=Array.from({length:6},(_,i)=>String(a[i]??'').trim().replace(/\s+/g,' '))
+  if(!n&&!k)return
+  if(!k&&!b&&!d){if(n)g=n;return}
+  if(!k&&!b)return
+  b=numeric(b);d=numeric(d)
+  if(!n||!/^\d{1,14}$/.test(k)||!(b>0&&d>0&&d<=b&&b<1000000)||/[|]/.test(n)||bar&&e&&!/^\d{1,18}$/.test(e)){invalid.push('Linha '+(i+j+2)+' · '+(n||k));return}
+  let r=[n.replace(/[ -]+$/,""),round4(b),round4(d),(lineCol?f:'')||g||products[k]?.[3]||'Outros',products[k]?.[4]||[],bar?e||products[k]?.[5]||'':products[k]?.[5]||'']
+  let list=map.get(k)||[];if(!list.some(a=>same(a,r)))list.push(r);map.set(k,list)
+ })
  if(!map.size)throw Error('Nenhuma linha válida. Confira os valores calculados da primeira aba.')
  let list=[]
- for(let [k,a] of map){let old=P[k];if(old)a=a.filter(t=>!same(t,old));if(a.length)list.push([k,a])}
- previewChanges(list,invalid)
+ for(const [k,opts] of map){const old=products[k];if(opts.length>1||!old||opts.some(t=>t[1]!==old[1]||t[2]!==old[2]))list.push([k,opts])}
+ return {list,invalid}
 }
+function stage(rows){const {list,invalid}=priceRows(rows,P);previewChanges(list,invalid,true)}
 function same(a,b){return [0,1,2,3,5].every(i=>(a[i]||'')===(b[i]||''))}
-function previewChanges(list,invalid=[]){
- changes=list
- let desc=a=>esc(a[0])+' · catálogo '+dec(a[1],4)+' · distribuidor '+dec(a[2],4)+' · '+esc(a[3])+' · EAN '+esc(a[5]||'—')
- modal('Revisar preços','<p>'+list.length+' códigos para revisar. Os produtos ausentes serão mantidos. Escolha a versão correta antes de aplicar.</p>'+(invalid.length?'<div class=note>Ignoradas por falta de código ou dados inválidos<br>'+invalid.map(esc).join('<br>')+'</div>':'')+'<div class=list>'+list.map(([k,opts],j)=>'<div class=item><b>'+k+' · '+(opts.length>1?'Dados conflitantes':P[k]?'Alteração':'Novo')+'</b><select required id="pick'+j+'"><option value="">Escolher versão</option><option value="-1">'+(P[k]?'Manter · '+desc(P[k]):'Pular este código')+'</option>'+opts.map((a,m)=>'<option '+(!P[k]&&opts.length===1?'selected':'')+' value="'+m+'">'+desc(a)+'</option>').join('')+'</select>'+opts.map(a=>'<small>'+desc(a)+'</small>').join('')+'</div>').join('')+'</div>',list.length?'applyRows()':'')}
+let importPricesOnly=false
+function identityConflict(old,opts){const all=old?[old,...opts]:opts;return new Set(all.map(a=>norm(a[0]).trim())).size>1||new Set(all.map(a=>a[5]).filter(Boolean)).size>1}
+function priceSuggestion(old,opts){
+ if(identityConflict(old,opts))return 'Atenção: descrições ou códigos de barras diferentes para o mesmo código. Confira o cadastro oficial no C&S antes de ajustar o preço.'
+ const prices=new Set(opts.map(a=>a[1]+'|'+a[2]))
+ if(prices.size===1)return 'Todos os registros têm os mesmos preços. Sugestão: unificar pelo preço da planilha.'
+ if(old&&opts.some(a=>a[1]===old[1]&&a[2]===old[2]))return 'Sugestão conservadora: manter o valor vigente enquanto a gerência confirma qual categoria está correta.'
+ return 'Os valores divergem e nenhum coincide com o preço vigente. Confirme a tabela oficial; não há uma correção automática segura.'
+}
+function previewChanges(list,invalid=[],pricesOnly=false){
+ if(!admin)return alert('Somente a gerência pode importar preços.')
+ changes=list;importPricesOnly=pricesOnly
+ const desc=a=>esc(a[0])+' · catálogo '+dec(a[1],4)+' · distribuidor '+dec(a[2],4)+' · '+esc(a[3])+' · EAN '+esc(a[5]||'—')
+ const conflicts=list.filter(([k,opts])=>opts.length>1).length
+ modal('Revisar preços','<p>'+list.length+' códigos para revisar · '+conflicts+' com múltiplas ocorrências. Nenhum produto ausente será excluído. '+(pricesOnly?'Produtos existentes preservam nome, EAN, categoria e fotos.':'')+'</p>'+(list.length?'<div class=row><button type=button onclick="chooseSafePrices()">Selecionar somente preços sem conflito</button></div>':'')+(invalid.length?'<div class=note>Linhas ignoradas por falta de código ou dados inválidos<br>'+invalid.map(esc).join('<br>')+'</div>':'')+'<div class=list>'+list.map(([k,opts],j)=>'<div class=item><b>'+esc(k)+' · '+(opts.length>1?'Revisar ocorrências':P[k]?'Alteração':'Novo')+'</b>'+(P[k]?'<small>Vigente: '+desc(P[k])+'</small>':'')+(opts.length>1||identityConflict(P[k],opts)?'<div class=note>'+esc(priceSuggestion(P[k],opts))+'</div>':'')+'<select required id="pick'+j+'"><option value="">Escolher versão</option><option value="-1">'+(P[k]?'Manter preço vigente':'Pular este código')+'</option>'+opts.map((a,m)=>'<option value="'+m+'">'+desc(a)+'</option>').join('')+'</select>'+opts.map(a=>'<small>'+desc(a)+'</small>').join('')+'</div>').join('')+'</div>',list.length?'applyRows()':'')
+}
+function chooseSafePrices(){changes.forEach(([k,opts],j)=>{if(opts.length===1&&!identityConflict(P[k],opts))$('pick'+j).value='0'})}
 function applyRows(){
+ if(!admin)return
  let edits={}
- for(let [j,[k,opts]] of changes.entries()){let sel=$('pick'+j).value;if(sel==='')return alert('Resolva todas as divergências.');if(sel!=='-1')edits[k]=opts[+sel]}
- update(edits)}
-async function uploadSheet(f){if(!f)return;try{stage(await readSheet(await f.arrayBuffer()))}catch(e){alert('Importação cancelada. '+e.message)}}
+ for(let [j,[k,opts]] of changes.entries()){let sel=$('pick'+j).value;if(sel==='')return alert('Resolva todas as divergências.');if(sel!=='-1'){const opt=opts[+sel];if(!opt)return alert('Seleção inválida.');const old=P[k];const next=importPricesOnly&&old?[old[0],opt[1],opt[2],old[3],old[4],old[5]]:opt;if(!old||!same(old,next))edits[k]=next}}
+ if(!Object.keys(edits).length){$('modal').close();return alert('Nenhuma alteração necessária.')}
+ if(confirm('Aplicar '+Object.keys(edits).length+' atualizações na tabela comercial? Os pedidos já salvos não serão modificados.'))update(edits)
+}
+let importingSheet=false
+async function uploadSheet(f){if(!admin||!f||importingSheet||busy)return;if(!/\.xlsx$/i.test(f.name||''))return alert('Selecione um arquivo .xlsx.');importingSheet=true;try{stage(await readSheet(await f.arrayBuffer()))}catch(e){alert('Importação cancelada. '+e.message)}finally{importingSheet=false}}
+function priceDrop(e){e.preventDefault();e.currentTarget.classList.remove('dragging');if(!admin)return;const files=e.dataTransfer?.files;if(files?.length!==1)return alert('Arraste uma planilha por vez.');uploadSheet(files[0])}
 function storefront(){
 const online=typeof customKeys!=='undefined'&&typeof liveMode!=='undefined'&&liveMode
 let {name,email,phone}=rep,number=(phone||'').replace(/\D/g,'');if([10,11].includes(number.length))number='55'+number
@@ -1187,7 +1213,7 @@ function discount(){
  $('modal').querySelector('.primary').textContent='Confirmar desconto';calcDiscount()}
 function calcDiscount(){let p=+$('pct').value,v=entries().reduce((s,[k,q])=>s+Math.floor((at(k,p)*q+50)/100),0);$('calc').innerHTML=p<0||p>70?'<p class=note>Fora da faixa permitida.</p>':'<p>Atual · '+money(total())+'</p><div class=total>Novo total · <b>'+money(v)+'</b></div><small>'+entries().filter(([k])=>special(k)).length+' itens com preço especial preservado</small>'}
 function acceptDiscount(){let p=+$('pct').value;if(p>=0&&p<=70){draft().pct=p;done()}}
-function manage(){return '<article><div class=row><h2 class=grow>Produtos e preços</h2><button onclick="editProduct()">+ Produto</button><button onclick="exportList()">Exportar Excel</button><button class=primary onclick="$(\'fileX\').click()">Importar Excel</button><input hidden style="display:none" id=fileX type=file accept=".xlsx" onchange="uploadSheet(this.files[0]);this.value=\'\'"></div><p>'+Object.keys(P).length+' códigos · '+Object.keys(P).filter(k=>photo(k)).length+' com imagem de produto ou linha. Exporte antes de atualizar. Use arquivos XLSX com o mesmo cabeçalho e valores calculados.</p><input id=filterP placeholder="Nome, código ou EAN" oninput="adminRows(this.value)"><div id=adminList class=list></div></article>'}
+function manage(){return '<article><div class=row><h2 class=grow>Produtos e preços</h2><button onclick="editProduct()">+ Produto</button><button onclick="exportList()">Exportar Excel</button><button class=primary onclick="$(\'fileX\').click()">Importar Excel</button><input hidden style="display:none" id=fileX type=file accept=".xlsx" onchange="uploadSheet(this.files[0]);this.value=\'\'"></div><p>'+Object.keys(P).length+' códigos · '+Object.keys(P).filter(k=>photo(k)).length+' com imagem de produto ou linha. Exporte antes de atualizar. Use arquivos XLSX com o mesmo cabeçalho e valores calculados.</p><button type=button class=priceDrop onclick="$(\'fileX\').click()" ondragover="event.preventDefault();this.classList.add(\'dragging\')" ondragleave="this.classList.remove(\'dragging\')" ondrop="priceDrop(event)"><b>Arraste a planilha de preços aqui</b><small>ou clique para selecionar o arquivo XLSX · revisão antes de salvar</small></button><input id=filterP placeholder="Nome, código ou EAN" oninput="adminRows(this.value)"><div id=adminList class=list></div></article>'}
 function adminRows(s=''){$('adminList').innerHTML=Object.entries(P).filter(([k,a])=>norm(k+' '+a[0]+' '+(a[5]||'')).includes(norm(s))).map(([k,a])=>'<div class="row item">'+(photo(k)?'<img loading=lazy style="object-fit:contain" width=60 height=56 src="data:image/jpeg;base64,'+photo(k)+'">':'Sem foto')+'<div class=grow><b>'+k+'</b> · '+esc(a[0])+'<small>Catálogo '+dec(a[1],4)+' · Distribuidor '+dec(a[2],4)+' · EAN '+esc(a[5]||'—')+'</small></div><button onclick="editProduct(\''+k+'\')">Editar</button></div>').join('')}
 function editProduct(k='',fromPhotos=false){if(!admin)return alert('Cadastro de produtos exclusivo da gerência.');let a=P[k]||[];modal('Cadastro do produto',field('pk','Código C&S',k,'text',k?'readonly':'required pattern="[0-9]{1,14}"')+field('pn','Produto',a[0],'text','required')+field('pe','Código de barras',a[5],'text','pattern="[0-9]{1,18}"')+field('pgp','Linha',a[3]||'Outros')+'<div class=row>'+field('pb','Preço de catálogo',a[1],'text','required')+field('pd','Preço distribuidor',a[2],'text','required')+'</div><small>O distribuidor é o preço líquido. Valores diferentes de 30% do catálogo são tratados como especiais.</small><label>Foto JPG ou PNG<input type=file id=pf accept="image/jpeg,image/png"></label><label><input style="display:inline;width:auto" type=checkbox id=ph> Remover foto</label>',"storeProduct("+Boolean(k)+","+fromPhotos+")");if(fromPhotos)$('modal').querySelector('button[type=button]').onclick=()=>mediaEdit(0,k)}
 async function storeProduct(existing,fromPhotos=false){
