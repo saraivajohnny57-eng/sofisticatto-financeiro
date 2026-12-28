@@ -197,9 +197,31 @@ async function browse(n){
  scope=['mine','all','free'][n];go(1)
  }catch(e){alert(e.message)}finally{busy=false}
 }
+function clientRate(c){
+ const d=c&&db.discounts?.[c.id]
+ return d&&d.ref===team().ref&&c.ref===d.ref&&d.doc===cleanDoc(c.doc)?d.pct:null
+}
+function editRate(id){
+ const c=clients().find(x=>x.id===id)
+ if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Confira o CPF ou CNPJ no cadastro.')
+ modal('Desconto do cliente','<b>'+esc(c.name)+'</b><small>'+esc(c.doc)+'</small><p>Informe o desconto total sobre o catálogo, de 0 a 70%. Ele substitui a tabela nos novos pedidos deste cliente nesta carteira. Produtos com preço especial mantêm o valor da planilha.</p>'+field('rate','Desconto (%)',clientRate(c)??'','number','min=0 max=70 step=0.01 required')+'<p>A vitrine compartilhada mostra a estimativa padrão. O desconto entra na revisão do pedido pela vendedora.</p><button type=button id=resetRate>Restaurar tabela</button>',"saveRate('"+id+"',false)")
+ $('resetRate').onclick=()=>saveRate(id,true)
+}
+function saveRate(id,reset){
+ const c=clients().find(x=>x.id===id),pct=reset?null:$('rate').valueAsNumber
+ if(!c||(!reset&&(!Number.isFinite(pct)||pct<0||pct>70)))return alert('Confira o cliente e o percentual.')
+ const doc=cleanDoc(c.doc),a=draft(),active=a.client===id&&a.forDoc===doc
+ if(!confirm((reset?'Restaurar a tabela':'Aplicar '+pct+'% de desconto')+' para '+c.name+'?'+(active?' O rascunho atual será recalculado.':'')))return
+ send('clientDiscount',{client:id,doc,pct},()=>{
+ if(reset)delete db.discounts[id]
+ else db.discounts[id]={doc,pct,ref:team().ref}
+ if(active&&a.client===id&&a.forDoc===doc){delete a.pct;if(!reset)a.pct=pct}
+ $('modal').close();if(tab===1)filterClients();else draw()
+ })
+}
 function clientLine(c){
  const own=!!team().ref&&team().ref===c.ref,prev=own&&orders().find(o=>o.client===c.id)
- return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${needsState(c)?'<small style="color:#904900">Revisar UF · CEP '+esc(c.cep||'sem cadastro')+'</small>':''}${esc(c.note)}</div>${own&&token&&whatsNumber(c.phone)&&clients().some(x=>x.id===c.id)?`<button class=go onclick="openClientChat(true,'${c.id}')">Vitrine pelo WhatsApp</button>`:''}<button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
+ return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${needsState(c)?'<small style="color:#904900">Revisar UF · CEP '+esc(c.cep||'sem cadastro')+'</small>':''}${esc(c.note)}</div>${own&&token&&whatsNumber(c.phone)&&clients().some(x=>x.id===c.id)?`<button class=go onclick="openClientChat(true,'${c.id}')">Vitrine pelo WhatsApp</button>`:''}${own&&db.clients.some(x=>x.id===c.id)?`<button onclick="editRate('${c.id}')">Desconto${clientRate(c)==null?'':' · '+clientRate(c)+'%'}</button>`:''}<button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
 }
 function portfolio(){
  limit=60
@@ -260,6 +282,9 @@ function lastSale(c){
 }
 function prepareSale(c){
  const a=draft(),last=lastSale(c)
+ delete a.pct
+ const rate=clientRate(c)
+ if(rate!=null)a.pct=rate
  Object.assign(a,{client:c?.id||'',forDoc:cleanDoc(c?.doc),payment:'',cond:'',obs:last?.obs||'',asked:false})
 }
 function start(id){
@@ -328,6 +353,7 @@ function paymentDialog(){
  const last=lastSale(c),prior=a.cond?a:last
  a.asked=true
  modal('Pagamento do pedido',`<b>${esc(c.name)}</b><small>${esc(c.doc)}</small>
+ ${a.pct!=null?'<p>Desconto sobre o catálogo · '+a.pct+'% (exceto preços especiais)</p>':''}
  <div class="row total"><span class=grow>Total dos produtos</span><b>${money(total())}</b></div>
  ${!a.cond&&last?'<p>Último pedido · '+esc(last.cond)+' · '+esc(last.payment||'Sem descrição')+'</p>':''}
  <input type=hidden id=payCode>
@@ -394,7 +420,7 @@ function order(){let a=draft(),buyer=clients().find(c=>c.id===a.client)
 function products(){$('plist').innerHTML=Object.entries(P).filter(([k,p])=>(!cat||cat===p[3])&&norm(k+' '+p[0]+' '+(p[5]||'')).includes(norm(query.trim()))).sort((a,b)=>a[0]===query?-1:b[0]===query?1:0).map(([k,[n,b,d,g,pg]])=>'<div class="item row"><div class=grow><b>'+k+'</b> · '+esc(n)+'<small>Catálogo R$ '+dec(b,3)+'　 <strong>Distribuidor R$ '+dec(d,4)+'</strong></small></div>'+(pg.length?'<button onclick="openBook('+pg[0]+')">p. '+pg[0]+'</button>':'')+'<button onclick="add('+k+')">+ Incluir</button></div>').join('')||'<div class=note>Sem produto liberado. Consulte a aba Conferência.</div>'}
 function add(k){quantity(k,(draft().items[k]||0)+1);if(draft().client&&!draft().asked)paymentDialog()}
 function quantity(k,v){if(v===0)delete draft().items[k];else if(Number.isInteger(v)&&v>0&&v<=99999)draft().items[k]=v;else alert('Informe uma quantidade inteira de 1 a 99999.');save();cart()}
-function cart(){$('cart').innerHTML=(draft().changed?'<div class=note>Tabela alterada. Confira novamente os preços e o desconto.</div>':'')+'<button class=primary onclick="discount()">'+(draft().pct==null?'Informar desconto (%)':'Desconto de '+draft().pct+'% · Alterar')+'</button>'+entries().map(([k,q])=>'<div class="item row"><div class=grow>'+k+' · '+esc(P[k][0])+'<small>R$ '+dec(unit(k)/10000,4)+' / UN</small></div><input aria-label="Quantidade" type=number class=qty min=1 value="'+q+'" onchange="quantity('+k+',+this.value)"><b>'+money(subtotal(k,q))+'</b><button onclick="quantity('+k+',0)">×</button></div>').join('')+'<div class="total row"><span class=grow>'+entries().reduce((s,[k,q])=>s+q,0)+' unidades</span><h3 style="margin:0">'+money(total())+'</h3></div><div class=row><button class=primary onclick="review()">Revisar pedido</button><button onclick="if(confirm(\'Limpar este rascunho?\')){delete db.drafts[sid];save();draw()}">Limpar</button></div>'}
+function cart(){$('cart').innerHTML=(draft().changed?'<div class=note>Tabela alterada. Confira novamente os preços e o desconto.</div>':'')+(clientRate(clients().find(c=>c.id===draft().client))!=null?'<small>Desconto cadastrado · '+clientRate(clients().find(c=>c.id===draft().client))+'% · Alterações aqui valem só para este pedido.</small>':'')+'<button class=primary onclick="discount()"> '+(draft().pct==null?'Informar desconto (%)':'Desconto de '+draft().pct+'% · Alterar')+'</button>'+entries().map(([k,q])=>'<div class="item row"><div class=grow>'+k+' · '+esc(P[k][0])+'<small>R$ '+dec(unit(k)/10000,4)+' / UN</small></div><input aria-label="Quantidade" type=number class=qty min=1 value="'+q+'" onchange="quantity('+k+',+this.value)"><b>'+money(subtotal(k,q))+'</b><button onclick="quantity('+k+',0)">×</button></div>').join('')+'<div class="total row"><span class=grow>'+entries().reduce((s,[k,q])=>s+q,0)+' unidades</span><h3 style="margin:0">'+money(total())+'</h3></div><div class=row><button class=primary onclick="review()">Revisar pedido</button><button onclick="if(confirm(\'Limpar este rascunho?\')){delete db.drafts[sid];save();draw()}">Limpar</button></div>'}
 function txt(o){let doc=o.doc.replace(/\D/g,'')
 doc=doc.length===11?doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3/$4'):doc.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,'$1.$2.$3/$4-$5')
 return ['1|1|'+br(o.date)+'|  :  ||0,00|'+o.code+'||'+doc+'|0|'+o.cond+'|'+o.obs+'||1|0,00|0,00|0,00|S|0|','2|||',...o.lines.map(([k,q,n,u,c])=>['3',k,'UN ',n.slice(0,40),dec(q,4),dec(u,4),dec(c/100,2),'',''].join('|'))].join('\r\n')+'\r\n'}
@@ -414,7 +440,7 @@ try{await navigator.clipboard.writeText(msg);alert('Proposta copiada para colar 
 }
 function commit(){const o=pending;send('order',{order:o},()=>{db.orders.unshift(o);delete db.drafts[sid];save();$('modal').close();go(3);if(!$('modal').open)detail(o)})}
 function download(){let a=document.createElement('a');a.download='TESTE-CS-'+pending.id+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(txt(pending),s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:'',pct:pending.pct};const c=clients().find(c=>c.id===pending.client&&cleanDoc(c.doc)===cleanDoc(pending.doc));prepareSale(c);save();$('modal').close();go(2);if(c)paymentDialog()}
+function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual e usar o desconto vigente do cliente?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:''};const c=clients().find(c=>c.id===pending.client&&cleanDoc(c.doc)===cleanDoc(pending.doc));prepareSale(c);save();$('modal').close();go(2);if(c)paymentDialog()}
 function historyView(){return inbox()+'<article><h2>Pedidos da carteira</h2>'+(orders().map(o=>'<div class="row item"><div class=grow>'+esc(o.name)+'<small>'+esc(o.doc)+' · '+(o.ticket?esc(o.ticket.slice(0,8).toUpperCase())+' · ':'')+br(o.date)+' · '+o.lines.length+' itens · '+o.code+'</small></div><strong>'+money(o.total)+'</strong><button onclick="detail(orders().find(o=>o.id==='+o.id+'))">Ver / TXT</button></div>').join('')||'Os pedidos salvos aparecem aqui para impressão, repetição e exportação.')+'</article>'}
 
 const enc=new TextEncoder(),decode=b=>new TextDecoder().decode(b)
@@ -564,8 +590,8 @@ let tab=0
 const trio=featured.filter(k=>items[k]&&type(k)===1).map(k=>'<img alt="" src="'+(teamPhoto(k)?'data:image/jpeg;base64,'+photos[k]:url(ids(k)[0]))+'">').join('')
 el('store').innerHTML=`<header><img alt="Sofisticatto Cosméticos" src="data:image/png;base64,${logo}"></header>
 <div class=advisor><b>${safe(name)}</b>${email?'<a href="mailto:'+encodeURIComponent(email)+'">'+safe(email)+'</a>':''}${wa?'<a class=chat target="_blank" rel="noopener" href="'+wa+'">WhatsApp · '+safe(phone)+'</a>':''}</div>
-<div class=cover><div><small>SOFISTICATTO COSMÉTICOS</small><h1>Feito em Goiânia,<br>presente em todo o Brasil</h1><button data-start="1">Conhecer produtos ↓</button></div>${trio?'<aside>'+trio+'</aside>':''}</div>
-<section id=products><h2>Nossos produtos</h2><nav id=filters></nav>
+<div id=showcase role=region aria-label="Destaques Sofisticatto"><div class=cover><div><small>SOFISTICATTO COSMÉTICOS</small><h1>Feito em Goiânia,<br>presente em todo o Brasil</h1><button data-start="1">Conhecer produtos ↓</button></div>${trio?'<aside>'+trio+'</aside>':''}</div>
+</div><section id=products><h2>Nossos produtos</h2><nav id=filters></nav>
 <div class=line><input type=search id=q aria-label="Pesquisar produtos" placeholder="Produto, código ou EAN"><select id=g aria-label="Linha de produtos"><option value="">Todas as linhas</option></select></div><p id=count></p><div id=cards></div><div id=dock></div><dialog id=pop></dialog></section>`
 function filters(){
 el('filters').innerHTML=tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===tab)+'">'+t+'</button>').join('')
@@ -724,6 +750,77 @@ el('store').addEventListener('change',e=>{if(e.target.dataset.qty)change(e.targe
 el('store').onclick=e=>{let d=e.target.closest('button')?.dataset;if(!d)return;if(d.minus)set(d.minus,(basket[d.minus]||0)-1);if(d.plus)set(d.plus,(basket[d.plus]||0)+1);if(d.cart){preview();el("pop").scrollTop=0};if(d.remove){set(d.remove,0);preview()}if(d.close)el('pop').close();if(d.view)detail(d.view);if(d.start)el('products').scrollIntoView({behavior:'smooth'});if(d.tab!=null){tab=+d.tab;filters();render()}}
 el('store').oninput=e=>{if(e.target.id==='q')render();else if(e.target.dataset.num&&e.target.value!=='')set(e.target.dataset.num,e.target.value)}
 el('store').onchange=e=>{if(e.target.id==='g')render();else if(e.target.dataset.num)set(e.target.dataset.num,e.target.value)}
+function startShowcase(){
+ const box=el('showcase'),slides=[
+ ['Feito em Goiânia, presente em todo o Brasil','06/Banner2','07/banner-mobile-1',featured,'#f8efe4'],
+ ['Linha Viva!','08/4-1','08/4-1-1',['3846','3848','3843'],'#ffded2'],
+ ['Candy Girl · Hidratante antiatrito','08/3-1','08/3-2',['3808'],'#ffdce8'],
+ ['Delírio Tropical','08/2-1','08/2-2',['3861','3859'],'#d9ebdf'],
+ ['Destaques da Sofisticatto','08/1-1','08/1-2',featured,'#e7e4fa']]
+ const narrow=window.matchMedia('(max-width:600px)'),reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
+ let paused=reduce.matches,index=0,timer,serial=0,touch
+ const cover=box.querySelector('.cover'),first=cover.innerHTML
+ box.insertAdjacentHTML('beforeend',`<style>
+ #showcase{position:relative;overflow:hidden;background:#f8efe4;touch-action:pan-y pinch-zoom}
+ #showcase .cover{padding:28px 9% 44px;min-height:clamp(270px,35vw,520px)}
+ #showcase .cover aside>span{width:33%;height:clamp(132px,18vw,272px);display:flex}
+ #showcase .cover aside>span:only-child{width:100%}
+ #showcase .cover aside>span img{max-height:100%;width:100%;transform:none}
+ #showcase .cover[hidden],#showcase #campaign[hidden]{display:none}
+ #campaign{display:block;width:100%;background:transparent;padding:0;border-radius:0}
+ #campaign img{display:block;width:100%;max-height:65vh;object-fit:contain}
+ #showcase .arrow,#motion{position:absolute;top:50%;transform:translateY(-50%);background:#181432ac;color:white;border-radius:100%;width:clamp(30px,4vw,44px);aspect-ratio:1;padding:0;font:26px/1 system-ui}
+ #motion{top:auto;bottom:7px;right:2%;transform:none;font:bold 14px system-ui;width:32px}
+ #showcase output{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);border-radius:18px;background:#181432ac;color:white;font:13px system-ui;padding:4px 12px;pointer-events:none}
+ @media(max-width:600px){#showcase .cover{padding-inline:11%}#campaign img{max-height:58vh}}
+ </style><button id=campaign hidden data-start="1"></button><button class=arrow style="left:1%" aria-label="Destaque anterior">‹</button><button class=arrow style="right:1%" aria-label="Próximo destaque">›</button><output aria-live=off></output><button id=motion></button>`)
+ const ad=el('campaign'),motion=el('motion'),arrows=box.querySelectorAll('.arrow')
+ function schedule(){
+ clearTimeout(timer)
+ motion.textContent=paused?'▶':'Ⅱ'
+ motion.setAttribute('aria-label',paused?'Reproduzir destaques':'Pausar destaques')
+ if(!paused)timer=setTimeout(()=>{
+ if(!box.isConnected)return
+ if(document.hidden||el('pop').open||box.matches(':hover')&&window.matchMedia('(hover:hover)').matches)schedule()
+ else show(index+1)
+ },5500)
+ }
+ function show(n){
+ const stamp=++serial
+ index=(n+slides.length)%slides.length
+ const [title,desktop,mobile,group,color]=slides[index]
+ box.querySelector('output').textContent=(index+1)+' / '+slides.length
+ const art=group.filter(k=>items[k]&&type(k)).map(k=>'<span>'+picture(k)+'</span>').join('')
+ cover.innerHTML=index?'<div><small>SOFISTICATTO COSMÉTICOS</small><h1>'+title+'</h1><button data-start="1">Conhecer produtos ↓</button></div><aside>'+art+'</aside>':first
+ cover.style.backgroundColor=color
+ cover.style.backgroundImage='linear-gradient(115deg,#ffffff85,transparent)'
+ const local=()=>{if(stamp===serial){ad.hidden=true;cover.hidden=false;paint()}}
+ if(ad.hidden)local()
+ if(navigator.onLine!==false){
+ const img=new Image()
+ img.referrerPolicy='no-referrer'
+ img.alt=title+' · Conhecer produtos'
+ img.onload=()=>{
+ if(stamp!==serial)return
+ ad.replaceChildren(img);ad.hidden=false;cover.hidden=true
+ if(!reduce.matches&&img.animate)img.animate([{opacity:.65},{opacity:1}],{duration:350})
+ }
+ img.onerror=local
+ img.src='https://sofisticatto.com.br/wp-content/uploads/2026/'+(narrow.matches?mobile:desktop)+'.png'
+ if(!ad.hidden)setTimeout(()=>{if(ad.firstChild!==img)local()},1200)
+ }else local()
+ schedule()
+ }
+ arrows[0].onclick=()=>show(index-1)
+ arrows[1].onclick=()=>show(index+1)
+ motion.onclick=()=>{paused=!paused;schedule()}
+ box.ontouchstart=e=>{touch=e.touches[0]}
+ box.ontouchend=e=>{const end=e.changedTouches[0];if(!touch||!end)return;const dx=end.clientX-touch.clientX;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(end.clientY-touch.clientY))show(index+(dx<0?1:-1));touch=null}
+ narrow.onchange=()=>show(index)
+ show(0)
+}
+if(typeof window!=='undefined'&&window.matchMedia&&typeof Image==='function')startShowcase()
+
 render()
 }
 
@@ -780,7 +877,7 @@ function shop(){
  }
  return shareLink()+'<article id=previewLoad>Carregando fotos da vitrine…</article>'
  }
- return shareLink()+'<article><div class=row><div class=grow><h3>Vitrine de '+esc(team().name)+'</h3><small>O cliente vê a estimativa da tabela de distribuição, sem frete. Para negociar o desconto, abra a aba Pedido e clique em Informar desconto (%) após incluir os produtos. A cópia inclui apenas produtos, preços estimados e contato. Gere outra após mudanças.</small></div>'+(admin?'<button onclick="editSeller(sid)">Editar contato</button>':'')+'<button class=primary onclick="downloadShop()">Baixar vitrine do cliente</button></div></article><iframe id=preview title="Vitrine" style="width:100%;height:78vh;border:0"></iframe>'}
+ return shareLink()+'<article><div class=row><div class=grow><h3>Vitrine de '+esc(team().name)+'</h3><small>O cliente vê a estimativa da tabela de distribuição, sem frete. Use Clientes → Desconto para definir o percentual individual ou Pedido → Informar desconto para uma única compra. A condição individual aparece na revisão interna. A cópia inclui apenas produtos, preços estimados e contato. Gere outra após mudanças.</small></div>'+(admin?'<button onclick="editSeller(sid)">Editar contato</button>':'')+'<button class=primary onclick="downloadShop()">Baixar vitrine do cliente</button></div></article><iframe id=preview title="Vitrine" style="width:100%;height:78vh;border:0"></iframe>'}
 function downloadShop(){let a=team();if(!a.email||!/^((55)?\d{10,11})$/.test((a.phone||'').replace(/\D/g,'')))return alert('Preencha e-mail e WhatsApp com DDD em Editar contato.');dl(new Blob([shopFile()],{type:'text/html'}),'Vitrine-Sofisticatto-'+a.code+'.html')}
 
 let admin=false,version,cv,token,refs=[],busy=false,ready=false,source=[]
@@ -798,7 +895,7 @@ async function load(id,n=0){
  const v=await call('load',{sid:id})
  if(!images)images=await (await fetch('fotos.json')).json()
  conditions=v.conditions||{};admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
- scope="mine";allClients=null;db={inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
+ scope="mine";allClients=null;db={discounts:v.discounts||{},inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
  $('seller').disabled=!admin;ready=true;go(n)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
  finally{busy=false;document.querySelectorAll('#hrefShare,#hrefShare+div button,#shareSeller').forEach(el=>el.disabled=false)}
