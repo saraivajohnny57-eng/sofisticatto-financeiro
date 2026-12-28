@@ -630,7 +630,34 @@ if(i>=0&&(db.team[i].ref||'')!==ref&&!confirm('Trocar o vínculo transfere o ace
 let team=db.team.slice();team[i<0?team.length:i]={name,code,phone,email,area,role,ref}
 syncCatalog({...db,team},()=>{db.team=team;$('modal').close();location.reload()})}
 
-async function openBook(n){if(!pages){try{pages=await(await fetch('paginas.json')).json()}catch{return alert('Não foi possível abrir o catálogo.')}}showPage(n);$('book').showModal()}
+let pdfBusy=false
+async function openBook(n,original=false){
+ const book=$('book');if(!book.open)book.showModal()
+ $('pdfImport').hidden=!admin;$('pdfOld').hidden=true;$('pdfLink').hidden=true;$('pdfFrame').hidden=true;$('pdfFrame').removeAttribute('src');$('bookPages').hidden=true;$('page').hidden=true;$('pdfInfo').textContent='Carregando catálogo…'
+ try{
+ const data=original?{}:await call('pdfView')
+ if(data.url){$('pdfInfo').textContent=data.name+' · PDF atualizado';$('pdfLink').href=data.url;$('pdfLink').hidden=false;$('pdfOld').hidden=false;$('pdfFrame').src=data.url;$('pdfFrame').hidden=false;return}
+ if(!pages){const r=await fetch('paginas.json');if(!r.ok)throw Error('Catálogo indisponível.');pages=await r.json()}
+ $('pdfInfo').textContent='Catálogo original';$('bookPages').hidden=false;$('page').hidden=false;showPage(n)
+ }catch(e){$('pdfInfo').textContent=e.message+' Você pode abrir o catálogo original.';$('pdfOld').hidden=false}
+}
+async function importBook(){
+ if(!admin||pdfBusy)return
+ const input=$('pdfFile'),file=input.files[0];input.value=''
+ if(!file)return
+ if(!/\.pdf$/i.test(file.name)||file.size>40000000||file.size<5||await file.slice(0,5).text()!=='%PDF-')return alert('Selecione um arquivo PDF válido de até 40 MB.')
+ if(!confirm('Publicar o novo PDF para todas as vendedoras? Os preços e as fotos cadastradas não serão alterados.'))return
+ pdfBusy=true;$('pdfImport').disabled=true;$('pdfInfo').textContent='Enviando catálogo… aguarde.'
+ try{
+ const p=await call('pdfPrepare',{name:file.name,size:file.size})
+ const body=new FormData();body.append('cacheControl','3600');body.append('',new Blob([file],{type:'application/pdf'}),file.name)
+ const reply=await fetch(p.upload,{method:'PUT',body});if(!reply.ok)throw Error('O envio do PDF não foi confirmado ('+reply.status+').')
+ await call('pdfPublish',{path:p.path,name:file.name,size:file.size,revision:p.revision})
+ alert('Novo catálogo publicado.');if($('book').open)await openBook(1)
+ }catch(e){alert('Não foi possível importar o catálogo. '+e.message);if($('book').open)await openBook(1)}
+ finally{pdfBusy=false;$('pdfImport').disabled=false}
+}
+$('pdfFile').onchange=importBook;$('book').addEventListener('close',()=>{$('pdfFrame').removeAttribute('src')})
 function flip(n){showPage(Math.min(65,Math.max(1,current+n)))}
 function showPage(n){current=n;$('pg').value=n;$('page').src='data:image/jpeg;base64,'+pages[n-1];$('book').scrollTop=0}
 $('pg').innerHTML=Array.from({length:65}).map((_,i)=>'<option value="'+(i+1)+'">PDF '+(i+1)+' / 65</option>').join('')
@@ -1162,21 +1189,21 @@ function calcDiscount(){let p=+$('pct').value,v=entries().reduce((s,[k,q])=>s+Ma
 function acceptDiscount(){let p=+$('pct').value;if(p>=0&&p<=70){draft().pct=p;done()}}
 function manage(){return '<article><div class=row><h2 class=grow>Produtos e preços</h2><button onclick="editProduct()">+ Produto</button><button onclick="exportList()">Exportar Excel</button><button class=primary onclick="$(\'fileX\').click()">Importar Excel</button><input hidden style="display:none" id=fileX type=file accept=".xlsx" onchange="uploadSheet(this.files[0]);this.value=\'\'"></div><p>'+Object.keys(P).length+' códigos · '+Object.keys(P).filter(k=>photo(k)).length+' com imagem de produto ou linha. Exporte antes de atualizar. Use arquivos XLSX com o mesmo cabeçalho e valores calculados.</p><input id=filterP placeholder="Nome, código ou EAN" oninput="adminRows(this.value)"><div id=adminList class=list></div></article>'}
 function adminRows(s=''){$('adminList').innerHTML=Object.entries(P).filter(([k,a])=>norm(k+' '+a[0]+' '+(a[5]||'')).includes(norm(s))).map(([k,a])=>'<div class="row item">'+(photo(k)?'<img loading=lazy style="object-fit:contain" width=60 height=56 src="data:image/jpeg;base64,'+photo(k)+'">':'Sem foto')+'<div class=grow><b>'+k+'</b> · '+esc(a[0])+'<small>Catálogo '+dec(a[1],4)+' · Distribuidor '+dec(a[2],4)+' · EAN '+esc(a[5]||'—')+'</small></div><button onclick="editProduct(\''+k+'\')">Editar</button></div>').join('')}
-function editProduct(k=''){let a=P[k]||[];modal('Cadastro do produto',field('pk','Código C&S',k,'text',k?'readonly':'required pattern="[0-9]{1,14}"')+field('pn','Produto',a[0],'text','required')+field('pe','Código de barras',a[5],'text','pattern="[0-9]{1,18}"')+field('pgp','Linha',a[3]||'Outros')+'<div class=row>'+field('pb','Preço de catálogo',a[1],'text','required')+field('pd','Preço distribuidor',a[2],'text','required')+'</div><small>O distribuidor é o preço líquido. Valores diferentes de 30% do catálogo são tratados como especiais.</small><label>Foto JPG ou PNG<input type=file id=pf accept="image/jpeg,image/png"></label><label><input style="display:inline;width:auto" type=checkbox id=ph> Remover foto</label>',"storeProduct("+Boolean(k)+")")}
-async function storeProduct(existing){
+function editProduct(k='',fromPhotos=false){if(!admin)return alert('Cadastro de produtos exclusivo da gerência.');let a=P[k]||[];modal('Cadastro do produto',field('pk','Código C&S',k,'text',k?'readonly':'required pattern="[0-9]{1,14}"')+field('pn','Produto',a[0],'text','required')+field('pe','Código de barras',a[5],'text','pattern="[0-9]{1,18}"')+field('pgp','Linha',a[3]||'Outros')+'<div class=row>'+field('pb','Preço de catálogo',a[1],'text','required')+field('pd','Preço distribuidor',a[2],'text','required')+'</div><small>O distribuidor é o preço líquido. Valores diferentes de 30% do catálogo são tratados como especiais.</small><label>Foto JPG ou PNG<input type=file id=pf accept="image/jpeg,image/png"></label><label><input style="display:inline;width:auto" type=checkbox id=ph> Remover foto</label>',"storeProduct("+Boolean(k)+","+fromPhotos+")");if(fromPhotos)$('modal').querySelector('button[type=button]').onclick=()=>mediaEdit(0,k)}
+async function storeProduct(existing,fromPhotos=false){
  let k=$('pk').value,n=$('pn').value.trim(),b=numeric($('pb').value),d=numeric($('pd').value),f=$('pf').files[0]
- if(!existing&&P[k]||!n||/[|]/.test(n)||!(b>0&&d>0&&d<=b&&b<1000000))return alert('Confira código, descrição e preços.')
+ if(!admin||!/^\d{1,14}$/.test(k)||!existing&&Object.hasOwn(P,k)||!n||/[|]/.test(n)||!(b>0&&d>0&&d<=b&&b<1000000))return alert('Confira código, descrição e preços.')
  let edits={[k]:[n,round4(b),round4(d),$('pgp').value||'Outros',P[k]?.[4]||[],$('pe').value]},hide=$('ph').checked,photoData
  if(f){if(f.size>4000000||!['image/jpeg','image/png'].includes(f.type))return alert('Use JPG ou PNG de até 4 MB.')
  let im=await createImageBitmap(f),r=Math.min(1,540/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*r;c.height=im.height*r;let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);photoData=c.toDataURL('image/jpeg',.83).split(',')[1]}
- update(edits,k,photoData,hide)}
-function update(edits,k,img,hide){
+ update(edits,k,photoData,hide,fromPhotos)}
+function update(edits,k,img,hide,fromPhotos=false){
  let x=structuredClone(db);x.edits={...x.edits,...edits};x.custom??={};x.hide??={}
  if(k&&hide){delete x.custom[k];x.hide[k]=1}
  if(img)x.custom[k]=img
  for(let [id,a] of Object.entries(edits))if(P[id]&&norm(P[id][0])!==norm(a[0])&&!img){x.hide[id]=1;delete x.custom[id]}
  for(let t of Object.values(x.drafts))if(Object.keys(edits).some(id=>t.items[id])){delete t.pct;t.changed=true}
- syncCatalog({...x,products:{...P,...edits}},()=>{db=x;Object.assign(P,edits);$('modal').close();go(6)})}
+ syncCatalog({...x,products:{...P,...edits}},()=>{db=x;Object.assign(P,edits);$('modal').close();if(fromPhotos){draw();mediaEdit(0,k)}else go(6)})}
 function conflicts(){return initialConflicts.filter(([k])=>!P[k])}
 function checks(){return '<article><h2>Conferência da tabela</h2><p>'+Object.keys(P).length+' códigos disponíveis. As camisetas ficaram de fora por falta de código. O arquivo de 2019 é referência de estrutura e não fornece preços ou itens.</p>'+(conflicts().length?'<button onclick="previewChanges(conflicts())">Resolver divergências · '+conflicts().map(x=>x[0]).join(', ')+'</button>':'<strong>Conflitos iniciais resolvidos</strong>')+'</article><article><h3>Exportação C&S</h3><p>Confirme a condição de pagamento no pedido. Salve e baixe o TXT pelo histórico. No C&S de testes, abra Venda → Pré-venda e pressione F8. Compare cliente, condição, frete e valores antes de gravar.</p><p>O TXT utiliza o formato do exemplo. Os campos fixos, CNPJ e a unidade UN precisam de validação no C&S.</p></article>'}
 let salesGallery,loadingGallery=false
@@ -1211,10 +1238,11 @@ async function jpeg(file,max){
  }
  img.close();throw Error('Escolha uma imagem menor.')
 }
-function mediaEdit(mode){
+function photoMatches(products,q){const words=String(q||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().split(/\s+/).filter(Boolean);return Object.entries(products).filter(([k,p])=>{const value=(k+' '+p[0]+' '+(p[5]||'')).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return words.every(w=>value.includes(w))}).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR'))}
+function mediaEdit(mode,selected=''){
  const m=db.media,section=['photos','banners','videos'][mode],list=m[section]
  let body='<p>'+esc(team().name)+' · '+Math.round(JSON.stringify(m).length/19000)+'% do espaço de imagens utilizado.</p>'
- if(!mode)body+='<label>Produto<select id=mediaSku>'+Object.entries(P).sort((a,b)=>a[1][0].localeCompare(b[1][0])).map(([k,p])=>'<option value="'+k+'">'+esc(k+' · '+p[0])+(list[k]?' ✓':'')+'</option>').join('')+'</select></label><div id=currentPic></div>'
+ if(!mode)body+='<div class=row><label class=grow>Localizar produto<input id=mediaSearch type=search placeholder="Código, nome ou código de barras" autocomplete=off></label>'+(admin?'<button type=button class=primary onclick="editProduct(\'\',true)">+ Novo produto</button>':'')+'</div><label>Produto<select id=mediaSku></select></label><small id=mediaFound></small><div id=currentPic></div>'+(!admin?'<small>Novos produtos e preços: solicite à gerência.</small>':'')
  else{
  body+=mode===1?'<small>Use imagens horizontais. O primeiro banner substitui o carrossel oficial. Remova todos para restaurá-lo.</small>':'<small>Use YouTube, Shorts ou link direto HTTPS de MP4 ou WebM. Reels e publicações abrem no Instagram. Use apenas vídeos públicos.</small>'
  body+=list.map((a,i)=>'<div class="item row">'+((a.cover||a.image)?'<img width=72 height=52 style="object-fit:contain" src="data:image/jpeg;base64,'+(a.cover||a.image)+'">':'')+'<span class=grow>'+esc(a.title)+'</span>'+(i?'<button type=button data-up="'+i+'">Subir</button>':'')+'<button type=button data-del="'+i+'">Remover</button></div>').join('')
@@ -1235,7 +1263,7 @@ function mediaEdit(mode){
  if(mode&&items.length>=8)return alert('Remova um destaque antes de adicionar outro.')
  const file=$('mediaFile').files[0],title=$('mediaTitle')?.value.trim(),url=$('mediaUrl')?.value.trim()
  const image=mode===2&&!file?'':await jpeg(file,mode===1?1600:640)
- if(mode===0)items[k]=image
+ if(mode===0){if(!k||!Object.hasOwn(P,k))throw Error('Selecione um produto válido.');items[k]=image}
  else items.push(mode===1?{title,image}:{title,url,cover:image})
  }
  if(original!==db||!form.isConnected||!$('modal').open)return
@@ -1250,9 +1278,16 @@ function mediaEdit(mode){
  $('mediaFile').onchange=async e=>{const img=$('mediaSample');img.hidden=true;try{img.src='data:image/jpeg;base64,'+await jpeg(e.target.files[0],480);img.hidden=false}catch(err){alert(err.message)}}
  if(!mode){
  const show=()=>{const k=$('mediaSku').value;$('mediaFile').value='';$('mediaSample').hidden=true
+ form.querySelector('button.primary').disabled=!k;$('mediaFile').disabled=!k
+ if(!k){$('currentPic').innerHTML='';return}
  $('currentPic').innerHTML=list[k]?'<img width=95 height=95 style="object-fit:contain" src="data:image/jpeg;base64,'+list[k]+'"><button type=button id=clearPic>Restaurar foto padrão</button>':'<small>Usando a foto padrão do catálogo.</small>'
  if(list[k])$('clearPic').onclick=()=>change('remove')}
- $('mediaSku').onchange=show;show()
+ const search=()=>{const q=$('mediaSearch').value.trim(),old=$('mediaSku').value||selected,rows=photoMatches(P,q)
+ $('mediaSku').innerHTML=rows.map(([k,p])=>'<option value="'+esc(k)+'">'+esc(k+' · '+p[0]+(p[5]?' · EAN '+p[5]:''))+(list[k]?' ✓':'')+'</option>').join('')
+ if(rows.some(([k])=>k===old))$('mediaSku').value=old
+ $('mediaFound').textContent=rows.length?rows.length+' produto(s) encontrado(s)':'Nenhum produto localizado.'
+ show()}
+ $('mediaSearch').oninput=search;$('mediaSku').onchange=show;search()
  }
 }
 
@@ -1300,7 +1335,7 @@ async function send(op,params,next){
  finally{busy=false}
 }
 function syncCatalog(x,ok){
- send('catalog',{data:{products:x.products||P,team:x.team,custom:x.custom,hide:x.hide}},ok)
+ send('catalog',{version:cv,data:{products:x.products||P,team:x.team,custom:x.custom,hide:x.hide}},ok)
 }
 function shareLink(){
  const url=new URL('vitrine.html',location.href);url.hash=token||''
