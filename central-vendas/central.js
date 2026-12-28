@@ -603,18 +603,18 @@ function awaitingSales(){
  }))
  return rows.length?`<article><h3>Pedidos da vitrine aguardando conferência (${rows.length})</h3><small>Valores estimados. Confira o contato e o documento antes de prosseguir.</small>${rows.slice(0,5).join('')}${rows.length>5?'<button onclick="go(3)">Ver todas as solicitações</button>':''}</article>`:''
 }
-function separation(){
- const o=pending,c=clients().find(c=>c.id===o.client&&cleanDoc(c.doc)===cleanDoc(o.doc))
- const items=o.lines.slice().sort((a,b)=>Number(a[0])-Number(b[0]))
- modal('Lista de separação',`<div class=pick><b>Sofisticatto Cosméticos · Pedido do portal ${esc(o.id)}</b>
+function separation(key,customer=false){
+ const o=pending,part=partFor(o,key);if(!part)return;const c=clients().find(c=>c.id===o.client&&cleanDoc(c.doc)===cleanDoc(o.doc))
+ const items=part.lines.slice().sort((a,b)=>Number(a[0])-Number(b[0]))
+ modal(customer?'Lista de conferência do cliente':'Lista de separação',`<div class=pick>${printHeader(o,part.label)}<b>${customer?'Conferência de recebimento':'Separação interna'} · ${part.label}</b>
  <small>Conferência interna · Sem valor fiscal · Não comprova pagamento</small>
  <p>${esc(o.name)} · ${esc(o.doc)} ${esc([c?.city,c?.uf].filter(Boolean).join('/'))}<br>
  Vendedora ${esc(o.code)} · ${esc(o.seller)} · ${br(o.date)}</p>
- <p>Obs. ${esc(o.obs||'—')}</p>
+ ${customer?'':`<p>Obs. ${esc(o.obs||'—')}</p>`}
  <table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>Item</th><th>Código</th><th>Descrição</th><th>Qtd.</th></tr></thead>
- ${items.map(([k,q,n],i)=>`<tbody style="break-inside:avoid;border-top:1px solid #999"><tr><td>□ ${i+1}</td><td>${esc(k)}</td><td>${esc(n)}</td><td>${q} UN</td></tr><tr><td colspan=4 style="padding:6px 0 12px">Lote __________ Validade ___/___/_____ Qtd. _____ Estoque __________</td></tr></tbody>`).join('')}</table>
+ ${items.map(([k,q,n],i)=>`<tbody style="break-inside:avoid;border-top:1px solid #999"><tr><td>□ ${i+1}</td><td>${esc(k)}</td><td>${esc(n)}</td><td>${q} UN</td></tr><tr><td colspan=4 style="padding:6px 0 12px">${customer?'Quantidade recebida ________ · Conferido □':'Lote __________ Validade ___/___/_____ Qtd. _____ Estoque __________'}</td></tr></tbody>`).join('')}</table>
  <p><b>${items.length} itens · ${items.reduce((s,l)=>s+l[1],0)} unidades</b></p>
- <p>Peso bruto __________ Peso líquido __________</p><p>Separado por __________________ Conferido por __________________</p>
+ ${customer?'<p>Recebido por __________________ Data ___/___/_____</p>':'<p>Peso bruto __________ Peso líquido __________</p><p>Separado por __________________ Conferido por __________________</p>'}
  <button type=button onclick="window.print()">Imprimir lista</button> <button type=button onclick="detail(pending)">Voltar ao pedido</button></div>`,'')
 }
 function staff(){return '<article><div class=row><h2 class=grow>Cadastro da equipe</h2><button class=primary onclick="editSeller(-1)">+ Vendedora</button></div><p>O código é texto. Alterações preservam a carteira e não modificam pedidos já salvos.</p>'+db.team.map((a,i)=>'<div class="item row"><b style="width:84px">'+a.code+'</b><div class=grow>'+esc(a.name)+'<small>'+a.role+' · '+esc(a.phone)+' '+esc(a.email)+'</small></div><button onclick="editSeller('+i+')">Editar dados</button></div>').join('')+'</article>'}
@@ -646,16 +646,27 @@ if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Selecione um cada
 if(entries().length&&!sameCondition(a))return paymentDialog()
 if(!entries().length||!a.date||!/^\d{1,8}$/.test(a.cond))return alert('Escolha cliente, produtos, data e código de condição.')
 if(/[|\r\n]/.test(a.obs))return alert('Use uma linha sem o caractere |.')
-pending={payment:a.payment,ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
+pending={payment:a.payment,ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),support:entries().filter(([k])=>isSupport(k)).map(([k])=>k),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
 if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(txt(pending)))return alert('Remova emojis e caracteres incompatíveis com o TXT.')
 detail(pending,true)}
-function detail(o,fresh=false){pending=o;modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição C&amp;S '+esc(o.cond)+'</p><p>Pagamento · '+esc(o.payment||'Não informado')+'</p>'+o.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<div class=total>Total '+money(o.total)+'</div><p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT</summary><pre>'+esc(txt(o))+'</pre></details><p></p><div class=row><button type=button onclick="window.print()">Imprimir</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':'<button type=button class=go onclick="download()">Baixar TXT de teste</button><button type=button onclick="separation()">Lista de separação</button><button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
+function orderParts(o){
+ const support=k=>Array.isArray(o.support)?o.support.includes(k):isSupport(k)
+ return [['produtos','Produtos',o.lines.filter(l=>!support(l[0]))],['apoio','Material de apoio',o.lines.filter(l=>support(l[0]))]].filter(g=>g[2].length).map(([key,label,lines])=>({key,label,lines,total:lines.reduce((a,l)=>a+l[4],0)}))
+}
+function partFor(o,key){return orderParts(o).find(p=>p.key===key)}
+function partOrder(o,p){return {...o,lines:p.lines,total:p.total}}
+function printHeader(o,kind){return '<div class="docbrand"><img alt="Sofisticatto" src="'+esc(document.querySelector('header img').src)+'"><div><b>Sofisticatto Cosméticos</b><small>'+esc(kind)+' · Pedido '+esc(o.id)+'</small><small>'+br(o.date)+' · '+esc(o.seller)+'</small></div></div><p><b>'+esc(o.name)+'</b><br>'+esc(o.doc)+'</p>'}
+function printBudget(){
+ const o=pending
+ modal('Orçamento do cliente',printHeader(o,'Orçamento comercial')+orderParts(o).map(p=>'<h3>'+p.label+'</h3><table class="orderprint"><thead><tr><th>Cód.</th><th>Produto</th><th>Qtd.</th><th>Unitário</th><th>Total</th></tr></thead><tbody>'+p.lines.map(([k,q,n,u,c])=>'<tr><td>'+esc(k)+'</td><td>'+esc(n)+'</td><td>'+q+'</td><td>R$ '+dec(u,4)+'</td><td>'+money(c)+'</td></tr>').join('')+'</tbody></table><p class="doctotal">Subtotal '+p.label+': '+money(p.total)+'</p>').join('')+'<div class="total">Total do orçamento '+money(o.total)+'</div><p><b>Pagamento:</b> '+esc(o.payment||'A confirmar')+'</p><small>Frete e disponibilidade sujeitos à confirmação. Orçamento sem valor fiscal; não comprova pagamento.</small><p><button type="button" onclick="window.print()">Imprimir / salvar PDF</button> <button type="button" onclick="detail(pending,$(\'modal\').dataset.fresh===\'1\')">Voltar</button></p>','')
+}
+function detail(o,fresh=false){pending=o;$('modal').dataset.fresh=fresh?'1':'0';modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição C&amp;S '+esc(o.cond)+'</p><p>Pagamento · '+esc(o.payment||'Não informado')+'</p>'+orderParts(o).map(p=>'<h3>'+p.label+'</h3>'+p.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<p><b>Subtotal: '+money(p.total)+'</b></p>').join('')+'<div class=total>Total '+money(o.total)+'</div><p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT por grupo</summary>'+orderParts(o).map(p=>'<h4>'+p.label+'</h4><pre>'+esc(txt(partOrder(o,p)))+'</pre>').join('')+'</details><p></p><div class=row><button type=button onclick="printBudget()">Orçamento do cliente</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':orderParts(o).map(p=>'<button type=button class=go onclick="download(\''+p.key+'\')">TXT · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\')">Separação · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\',true)">Conferência cliente · '+p.label+'</button>').join('')+'<button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
 async function proposal(){
-let o=pending,msg=['Olá, '+o.name+'! Segue a proposta da Sofisticatto para sua conferência.',...o.lines.map(([k,q,n,u,c])=>q+' un. • '+P[k][0]+' — '+money(c)),'Total dos produtos '+money(o.total),...(o.payment?['Pagamento · '+o.payment]:[]),'Pode confirmar os itens e o endereço de entrega?','Atendimento • '+o.seller].join('\n')
-try{await navigator.clipboard.writeText(msg);alert('Proposta copiada para colar no WhatsApp. Nenhuma mensagem foi enviada.')}catch{prompt('Copie a proposta para o WhatsApp',msg)}
+ let o=pending,msg=['Olá, '+o.name+'! Segue a proposta da Sofisticatto para sua conferência.',...orderParts(o).flatMap(p=>[p.label,...p.lines.map(([k,q,n,u,c])=>q+' un. • '+n+' — '+money(c)),'Subtotal '+money(p.total)]),'Total do orçamento '+money(o.total),...(o.payment?['Pagamento · '+o.payment]:[]),'Pode confirmar os itens e o endereço de entrega?','Atendimento • '+o.seller].join('\n')
+ try{await navigator.clipboard.writeText(msg);alert('Proposta copiada para colar no WhatsApp. Nenhuma mensagem foi enviada.')}catch{prompt('Copie a proposta para o WhatsApp',msg)}
 }
 function commit(){const o=pending;send('order',{order:o},()=>{db.orders.unshift(o);delete db.drafts[sid];save();$('modal').close();go(3);if(!$('modal').open)detail(o)})}
-function download(){let a=document.createElement('a');a.download='TESTE-CS-'+pending.id+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(txt(pending),s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+function download(key){const p=partFor(pending,key);if(!p)return;const content=txt(partOrder(pending,p));if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(content))return alert('Há caracteres incompatíveis com o TXT. Confira o pedido.');let a=document.createElement('a');a.download='TESTE-CS-'+pending.id+'-'+p.key+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(content,s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual e usar o desconto vigente do cliente?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:''};const c=clients().find(c=>c.id===pending.client&&cleanDoc(c.doc)===cleanDoc(pending.doc));prepareSale(c);save();$('modal').close();go(2);if(c)paymentDialog()}
 function historyView(){return inbox()+'<article><h2>Pedidos da carteira</h2>'+(orders().map(o=>'<div class="row item"><div class=grow>'+esc(o.name)+'<small>'+esc(o.doc)+' · '+(o.ticket?esc(o.ticket.slice(0,8).toUpperCase())+' · ':'')+br(o.date)+' · '+o.lines.length+' itens · '+o.code+'</small></div><strong>'+money(o.total)+'</strong><button onclick="detail(orders().find(o=>o.id==='+o.id+'))">Ver / TXT</button></div>').join('')||'Os pedidos salvos aparecem aqui para impressão, repetição e exportação.')+'</article>'}
 
@@ -882,8 +893,8 @@ function paint(){
 function render(){
 let rows=keys.filter(k=>(!tab||category(k)===tab)&&(!el('g').value||items[k][2]===el('g').value)&&fold(k+' '+items[k][0]+' '+items[k][3]).includes(fold(el('q').value.trim())))
 el('count').textContent=rows.length?rows.length+(rows.length===1?' produto':' produtos')+' · Valores estimados, sujeitos à confirmação. Toque na foto para ver detalhes.':'Nenhum produto encontrado. Tente outra busca ou selecione Todos.'
-el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalhes de ${safe(items[k][0])}" data-view="${k}">${picture(k)}</button><small>Cód. ${k}${type(k)===2?' · Foto da linha':''}</small><b>${safe(items[k][0])}</b><strong>${price(k)}</strong><div class=step><button data-minus="${k}" aria-label="Diminuir">−</button><input aria-label="Quantidade ${k}" inputmode=numeric type=number min=0 max=99999 id="n${k}" data-num="${k}" value="${basket[k]||0}"><button data-plus="${k}" aria-label="Aumentar">+</button></div></article>`).join('');paint();dock()}
-function dock(){let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b></div><button data-cart="1">Ver pedido</button>'}
+el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalhes de ${safe(items[k][0])}" data-view="${k}">${picture(k)}</button><small>Cód. ${k}${type(k)===2?' · Foto da linha':''}${/^material de apoio(?:\s|$)/.test(fold(items[k][2]).trim())?' · Sem desconto':''}</small><b>${safe(items[k][0])}</b><strong>${price(k)}</strong><div class=step><button data-minus="${k}" aria-label="Diminuir">−</button><input aria-label="Quantidade ${k}" inputmode=numeric type=number min=0 max=99999 id="n${k}" data-num="${k}" value="${basket[k]||0}"><button data-plus="${k}" aria-label="Aumentar">+</button></div></article>`).join('');paint();dock()}
+function dock(){persistCart();let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b>'+(cartSaved&&n?'<small style="display:block">Carrinho salvo neste navegador</small>':'')+'</div><button data-cart="1">Ver pedido</button>'}
 function set(k,v){v=Math.min(99999,Math.max(0,Math.floor(+v||0)));if(v)basket[k]=v;else delete basket[k];if(el('n'+k))el('n'+k).value=v;dock()}
 function pop(body){el('pop').innerHTML='<button data-close="1">Voltar</button>'+body;if(!el('pop').open)el('pop').showModal()}
 function docOk(s){
@@ -896,6 +907,20 @@ function docOk(s){
  return true
 }
 let companies=[{name:'',doc:'',items:basket}],contact='',mobile='',request=null,submitting=false
+const draftKey=online?'sofisticatto-cart-v1:'+location.hash.slice(1):null
+let cartSaved=false
+function persistCart(){
+ if(!draftKey)return
+ try{const groups=companies.map(c=>({items:c.items}));if(groups.some(g=>Object.keys(g.items).length)||request){localStorage.setItem(draftKey,JSON.stringify({groups,request}));cartSaved=true}else{localStorage.removeItem(draftKey);cartSaved=false}}catch{cartSaved=false}
+}
+if(draftKey)try{
+ const saved=JSON.parse(localStorage.getItem(draftKey)||'null')
+ if(Array.isArray(saved?.groups)&&saved.groups.length&&saved.groups.length<=10){
+ companies=saved.groups.map(g=>({name:'',doc:'',items:Object.fromEntries(Object.entries(g.items||{}).filter(([k,q])=>Object.hasOwn(items,k)&&Number.isSafeInteger(q)&&q>0&&q<=99999))}))
+ basket=companies[0].items;request=/^[a-f0-9-]{36}$/.test(saved.request||'')?saved.request:null;cartSaved=true
+ }
+}catch{}
+
 function estimate(c){return Object.entries(c.items).reduce((s,[k,q])=>s+Math.round(q*items[k][1]/100),0)}
 function summary(){
  let total=0
@@ -905,7 +930,7 @@ function summary(){
 function preview(){
  let rows=keys.filter(k=>companies.some(c=>c.items[k]))
  if(!rows.length)return pop('<p>Escolha produtos na vitrine para começar.</p>')
- pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>
+ pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>${online?'<p>As quantidades ficam salvas neste navegador mesmo que você volte outro dia. Informe os dados de identificação novamente antes de enviar.</p><button data-clear="1">Limpar carrinho</button>':''}
  <label>Seu nome<input data-person="name" maxlength="100" value="${safe(contact)}" autocomplete="name"></label>
  <label>WhatsApp com DDD<input type="tel" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
  <p>A vitrine mostra a quantidade do primeiro cadastro. Para dividir a compra, ajuste as quantidades de cada CPF ou CNPJ abaixo.</p>
@@ -933,7 +958,7 @@ async function submitCart(btn){
  seen.add(c.doc)
  }
  if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
- request??=crypto.randomUUID()
+ request??=crypto.randomUUID();persistCart()
  const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){
  submitting=true;btn.disabled=true;btn.textContent='Enviando…';el('pop').inert=true;el('pop').oncancel=e=>e.preventDefault()
@@ -942,7 +967,7 @@ async function submitCart(btn){
  const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.')
  }catch(e){btn.disabled=false;btn.textContent='Tentar novamente';return alert(e.message)}
  finally{el('pop').inert=false;el('pop').oncancel=null;submitting=false}
- basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';render()
+ const confirmedRequest=request;basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();request=confirmedRequest
  }
  pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p><textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
  request=null
@@ -952,6 +977,7 @@ el('store').addEventListener('click',e=>{
  if(d.mod)change(d.pos,+el('qty'+d.pos).value+Number(d.mod))
  if(d.extra){companies.push({name:'',doc:'',items:d.extra==='copy'?{...basket}:{}});preview();el('pop').querySelectorAll('[data-doc]')[companies.length-1].focus();dock()}
  if(d.drop){companies.splice(+d.drop,1);preview();dock()}
+ if(d.clear&&confirm(request?'Já houve uma tentativa de envio. Confirme com a vendedora antes de descartar para evitar pedidos duplicados. Limpar mesmo assim?':'Limpar todas as quantidades do carrinho?')){basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();preview()}
  if(d.submit)submitCart(b)
 })
 el('store').addEventListener('input',e=>{
@@ -1079,11 +1105,13 @@ render()
 
 const unused=null,cssShop="*{box-sizing:border-box}body{background:#f9f8fb;margin:0;font:15px/1.45 system-ui;color:#272036}section{max-width:1190px;margin:auto;padding:14px 4% 115px}.line,#dock,.step,.hero{display:flex;align-items:center;gap:12px}a,strong{color:#126654}a{text-decoration:none}button,.send{cursor:pointer;border:none;border-radius:10px;background:#48306e;color:white;font:bold 15px system-ui;padding:12px}input,select,textarea{font:inherit;border:1px solid #dad5e4;border-radius:9px;background:white;padding:12px;min-width:0;width:100%;color:inherit}small,#count{color:#736780;font-size:12px;letter-spacing:.5px}.hero{margin:18px 0;background:#251742;color:white;overflow:hidden;border-radius:22px;justify-content:space-between}.hero div{padding:24px 5%;max-width:600px}.hero img{width:36%;height:236px;object-fit:cover}.hero small{color:#a4f2d6}h1{font:normal clamp(30px,4vw,55px)/1 Georgia;margin:13px 0}#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(206px,1fr));gap:14px}article{padding:14px;background:white;display:flex;flex-direction:column;gap:10px;border:1px solid #e9e4ed;border-radius:17px;overflow-wrap:anywhere}article b{font-size:13px;font-weight:600}strong{font-size:19px;margin-top:auto}.pic{background:#faf8fb;color:#726784;height:190px;padding:0}.pic img{height:100%;width:100%;object-fit:contain;border-radius:9px}.step{gap:4px}.step button{font-size:20px;padding:7px;width:50px}.step input{text-align:center;padding:9px 0;appearance:textfield}.step input::-webkit-inner-spin-button{appearance:none}#dock{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);width:min(93%,600px);justify-content:space-between;background:#221838;color:white;border-radius:17px;box-shadow:0 5px 28px #180c372e;padding:12px 22px}#dock button{background:#aef0d7;color:#103f3b}dialog{color:inherit;width:min(94%,510px);border:0;border-radius:16px;padding:22px}dialog::backdrop{background:#201639aa}@media(max-width:570px){#cards{grid-template-columns:1fr 1fr;gap:8px}article{padding:9px;min-width:0}.pic{height:144px}.line{font-size:12px;flex-wrap:wrap}.hero{font-size:13px}.hero div{padding:18px 12px}.hero img{height:235px;width:32%}article b{font-size:11px}.step button{width:38px;flex-shrink:0}.line img{width:86px}.line div{overflow-wrap:anywhere;max-width:65%}}body{background:white;color:#343056;font-family:system-ui,sans-serif}header,#dock{background:linear-gradient(105deg,#59568d,#2e2a50)}header{position:relative;height:90px;isolation:isolate;overflow:hidden}header img{position:absolute;left:50%;top:50%;width:210px;height:auto;max-width:none;transform:translate(-50%,-46%);clip-path:inset(20% 16% 24%);filter:grayscale(1) invert(1) contrast(2.7);mix-blend-mode:screen}.advisor{display:flex;align-items:center;justify-content:center;gap:8px 24px;flex-wrap:wrap;padding:12px;font-size:14px;overflow-wrap:anywhere}.advisor a{color:#504b78}.chat{display:inline-block;border:1px solid;border-radius:30px;padding:8px 16px}button{background:#504d82}.cover{background:radial-gradient(ellipse at 75% 50%,#fff9e4,transparent 39%),linear-gradient(107deg,#f8efe4 30%,#edd4b6);display:flex;align-items:center;justify-content:center;gap:5%;padding:28px 5%;color:#514e80}.cover small{letter-spacing:2px;color:inherit}.cover h1{font:normal clamp(30px,4.1vw,62px)/1.06 Georgia;letter-spacing:-.04em;margin:14px 0 24px}.cover button,#dock button{border-radius:30px;padding:12px 22px;font-size:14px}.cover aside{display:flex;width:30%;justify-content:center;align-items:center;mix-blend-mode:multiply}.cover img{width:32%;height:clamp(170px,24vw,320px);object-fit:contain;filter:drop-shadow(6px 9px 6px #623b2229)}.cover img:nth-child(2){transform:translateY(8px) scale(1.06)}\n#products h2{font:normal 36px Georgia;margin:18px 0;color:#504d82}nav{display:flex;overflow:auto;gap:22px;margin-bottom:18px}nav button{background:white;border-radius:0;color:#655e80;font-weight:500;padding:9px 0;white-space:nowrap;border-bottom:3px solid transparent}nav button[aria-pressed=true],nav button:hover{color:#363163;border-color:#514e80}#g{max-width:38%}article{border-radius:12px;transition:box-shadow .2s}article:hover{box-shadow:0 7px 23px #32215115}.pic{background:#faf9f7;overflow:hidden;padding:8px;position:relative;height:224px}.pack{display:flex;align-items:center;justify-content:center;mix-blend-mode:multiply}.pack img{min-width:0;max-height:100%;transition:transform .25s}.pic:hover img{transform:scale(1.04)}.missing{display:block;font:italic 19px Georgia;padding:10px;color:#524f82}.missing small{display:block;margin-top:12px;font:12px system-ui}.line select,.line input{font-size:16px}.step button{background:#efedf7;color:#423b6a}.step button:hover{background:#514e80;color:white}.step input{border:1px solid #e7e3ee}#dock{z-index:2}#dock button{background:#fff;color:#373259}dialog .pack img{object-fit:contain;width:100%}\n@media(max-width:650px){header{height:72px}header img{width:172px;height:auto}.advisor{font-size:12px;gap:5px 12px}.cover{gap:2%;padding:23px 4%}.cover>div{flex:1}.cover h1{font-size:clamp(24px,6vw,35px);margin:8px 0 15px}.cover small{font-size:9px;letter-spacing:1px}.cover aside{width:38%}.cover button{font-size:12px;padding:10px 13px}#products h2{font-size:29px}#products>.line{flex-direction:column;gap:7px}#g{max-width:none}.pic{height:168px}.missing{font-size:14px;padding:2px}#dock{padding:10px 14px}#dock button{padding:10px 14px}.step button{width:32px}article small{font-size:10px}.step input{font-size:16px}}\n",initialConflicts=[["3365", [["RENOVA LO\u00c7\u00c3O ILUMINADORA - COLO E PESCO\u00c7O 60g", 34.99, 10.497, "LINHA FACIAL", [34]], ["SABONETE \u00cdNTIMO SENSUALIZE", 35.99, 10.797, "LINHA SENSUAL", []]]], ["3749", [["BODY SPLASH JOLIE COM BRILHO - GLOW NA PELE - 200ML", 59.99, 17.997, "BODY SPLASH", [35]], ["DESODORANTE \u00cdNTIMO MADAME S 100 ML", 54.99, 16.497, "LINHA SENSUAL", []]]]];
 function photo(k){return db.custom?.[k]||(!db.hide?.[k]?images[k]:'')}
-const special=k=>Math.abs(P[k][2]-round4(P[k][1]*.3))>.00005
-function at(k,pct){return pct==null||special(k)?Math.round(P[k][2]*10000):Math.round(P[k][1]*10000*(10000-Math.round(pct*100))/10000)}
+const supportLine=line=>/^MATERIAL DE APOIO(?:\s|$)/.test(String(line||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase())
+const isSupport=k=>supportLine(P[k]?.[3])
+const special=k=>isSupport(k)||Math.abs(P[k][2]-round4(P[k][1]*.3))>.00005
+function at(k,pct){return isSupport(k)?Math.round(P[k][1]*10000):pct==null||special(k)?Math.round(P[k][2]*10000):Math.round(P[k][1]*10000*(10000-Math.round(pct*100))/10000)}
 function discount(){
  if(!entries().length)return alert('Inclua os produtos antes de informar o desconto.')
- modal('Confirmar desconto','<p>O percentual substitui o desconto padrão sobre o preço de catálogo. Produtos de preço especial mantêm o valor da planilha.</p>'+field('pct','Desconto (%)',draft().pct??70,'number','min=0 max=70 step=0.01 required oninput="calcDiscount()"')+'<div id=calc></div><p>Acima de 70% exige aprovação da gerência e está bloqueado neste teste.</p><button type=button onclick="delete draft().pct;done()">Restaurar tabela</button>','acceptDiscount()')
+ modal('Confirmar desconto','<p>O percentual substitui o desconto padrão sobre o preço de catálogo. Material de apoio mantém o preço integral de catálogo. Outros produtos de preço especial mantêm o valor da planilha.</p>'+field('pct','Desconto (%)',draft().pct??70,'number','min=0 max=70 step=0.01 required oninput="calcDiscount()"')+'<div id=calc></div><p>Acima de 70% exige aprovação da gerência e está bloqueado neste teste.</p><button type=button onclick="delete draft().pct;done()">Restaurar tabela</button>','acceptDiscount()')
  $('modal').querySelector('.primary').textContent='Confirmar desconto';calcDiscount()}
 function calcDiscount(){let p=+$('pct').value,v=entries().reduce((s,[k,q])=>s+Math.floor((at(k,p)*q+50)/100),0);$('calc').innerHTML=p<0||p>70?'<p class=note>Fora da faixa permitida.</p>':'<p>Atual · '+money(total())+'</p><div class=total>Novo total · <b>'+money(v)+'</b></div><small>'+entries().filter(([k])=>special(k)).length+' itens com preço especial preservado</small>'}
 function acceptDiscount(){let p=+$('pct').value;if(p>=0&&p<=70){draft().pct=p;done()}}

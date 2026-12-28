@@ -155,8 +155,8 @@ function paint(){
 function render(){
 let rows=keys.filter(k=>(!tab||category(k)===tab)&&(!el('g').value||items[k][2]===el('g').value)&&fold(k+' '+items[k][0]+' '+items[k][3]).includes(fold(el('q').value.trim())))
 el('count').textContent=rows.length?rows.length+(rows.length===1?' produto':' produtos')+' · Valores estimados, sujeitos à confirmação. Toque na foto para ver detalhes.':'Nenhum produto encontrado. Tente outra busca ou selecione Todos.'
-el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalhes de ${safe(items[k][0])}" data-view="${k}">${picture(k)}</button><small>Cód. ${k}${type(k)===2?' · Foto da linha':''}</small><b>${safe(items[k][0])}</b><strong>${price(k)}</strong><div class=step><button data-minus="${k}" aria-label="Diminuir">−</button><input aria-label="Quantidade ${k}" inputmode=numeric type=number min=0 max=99999 id="n${k}" data-num="${k}" value="${basket[k]||0}"><button data-plus="${k}" aria-label="Aumentar">+</button></div></article>`).join('');paint();dock()}
-function dock(){let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b></div><button data-cart="1">Ver pedido</button>'}
+el('cards').innerHTML=rows.map(k=>`<article><button class=pic aria-label="Detalhes de ${safe(items[k][0])}" data-view="${k}">${picture(k)}</button><small>Cód. ${k}${type(k)===2?' · Foto da linha':''}${/^material de apoio(?:\s|$)/.test(fold(items[k][2]).trim())?' · Sem desconto':''}</small><b>${safe(items[k][0])}</b><strong>${price(k)}</strong><div class=step><button data-minus="${k}" aria-label="Diminuir">−</button><input aria-label="Quantidade ${k}" inputmode=numeric type=number min=0 max=99999 id="n${k}" data-num="${k}" value="${basket[k]||0}"><button data-plus="${k}" aria-label="Aumentar">+</button></div></article>`).join('');paint();dock()}
+function dock(){persistCart();let n=companies.flatMap(c=>Object.values(c.items)).reduce((a,b)=>a+b,0),total=companies.reduce((s,c)=>s+estimate(c),0);el('dock').innerHTML='<div>'+n+' un. · Estimativa<br><b>'+fmt(total)+'</b>'+(cartSaved&&n?'<small style="display:block">Carrinho salvo neste navegador</small>':'')+'</div><button data-cart="1">Ver pedido</button>'}
 function set(k,v){v=Math.min(99999,Math.max(0,Math.floor(+v||0)));if(v)basket[k]=v;else delete basket[k];if(el('n'+k))el('n'+k).value=v;dock()}
 function pop(body){el('pop').innerHTML='<button data-close="1">Voltar</button>'+body;if(!el('pop').open)el('pop').showModal()}
 function docOk(s){
@@ -169,6 +169,20 @@ function docOk(s){
  return true
 }
 let companies=[{name:'',doc:'',items:basket}],contact='',mobile='',request=null,submitting=false
+const draftKey=online?'sofisticatto-cart-v1:'+location.hash.slice(1):null
+let cartSaved=false
+function persistCart(){
+ if(!draftKey)return
+ try{const groups=companies.map(c=>({items:c.items}));if(groups.some(g=>Object.keys(g.items).length)||request){localStorage.setItem(draftKey,JSON.stringify({groups,request}));cartSaved=true}else{localStorage.removeItem(draftKey);cartSaved=false}}catch{cartSaved=false}
+}
+if(draftKey)try{
+ const saved=JSON.parse(localStorage.getItem(draftKey)||'null')
+ if(Array.isArray(saved?.groups)&&saved.groups.length&&saved.groups.length<=10){
+ companies=saved.groups.map(g=>({name:'',doc:'',items:Object.fromEntries(Object.entries(g.items||{}).filter(([k,q])=>Object.hasOwn(items,k)&&Number.isSafeInteger(q)&&q>0&&q<=99999))}))
+ basket=companies[0].items;request=/^[a-f0-9-]{36}$/.test(saved.request||'')?saved.request:null;cartSaved=true
+ }
+}catch{}
+
 function estimate(c){return Object.entries(c.items).reduce((s,[k,q])=>s+Math.round(q*items[k][1]/100),0)}
 function summary(){
  let total=0
@@ -178,7 +192,7 @@ function summary(){
 function preview(){
  let rows=keys.filter(k=>companies.some(c=>c.items[k]))
  if(!rows.length)return pop('<p>Escolha produtos na vitrine para começar.</p>')
- pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>
+ pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>${online?'<p>As quantidades ficam salvas neste navegador mesmo que você volte outro dia. Informe os dados de identificação novamente antes de enviar.</p><button data-clear="1">Limpar carrinho</button>':''}
  <label>Seu nome<input data-person="name" maxlength="100" value="${safe(contact)}" autocomplete="name"></label>
  <label>WhatsApp com DDD<input type="tel" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
  <p>A vitrine mostra a quantidade do primeiro cadastro. Para dividir a compra, ajuste as quantidades de cada CPF ou CNPJ abaixo.</p>
@@ -206,7 +220,7 @@ async function submitCart(btn){
  seen.add(c.doc)
  }
  if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
- request??=crypto.randomUUID()
+ request??=crypto.randomUUID();persistCart()
  const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){
  submitting=true;btn.disabled=true;btn.textContent='Enviando…';el('pop').inert=true;el('pop').oncancel=e=>e.preventDefault()
@@ -215,7 +229,7 @@ async function submitCart(btn){
  const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.')
  }catch(e){btn.disabled=false;btn.textContent='Tentar novamente';return alert(e.message)}
  finally{el('pop').inert=false;el('pop').oncancel=null;submitting=false}
- basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';render()
+ const confirmedRequest=request;basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();request=confirmedRequest
  }
  pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p><textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
  request=null
@@ -225,6 +239,7 @@ el('store').addEventListener('click',e=>{
  if(d.mod)change(d.pos,+el('qty'+d.pos).value+Number(d.mod))
  if(d.extra){companies.push({name:'',doc:'',items:d.extra==='copy'?{...basket}:{}});preview();el('pop').querySelectorAll('[data-doc]')[companies.length-1].focus();dock()}
  if(d.drop){companies.splice(+d.drop,1);preview();dock()}
+ if(d.clear&&confirm(request?'Já houve uma tentativa de envio. Confirme com a vendedora antes de descartar para evitar pedidos duplicados. Limpar mesmo assim?':'Limpar todas as quantidades do carrinho?')){basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();preview()}
  if(d.submit)submitCart(b)
 })
 el('store').addEventListener('input',e=>{
