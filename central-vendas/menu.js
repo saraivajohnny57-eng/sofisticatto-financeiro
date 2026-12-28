@@ -17,11 +17,90 @@
  if(who&&['vendedora','vendedora_rastreio'].includes(usuarioLogado.tipo))setTimeout(()=>{if(canOpen()&&openedFor===who&&!dialog.open)button.click()},100)
  }
  button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
- button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=654';dialog.showModal()}}
+ button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=655';dialog.showModal()}}
  function close(){if(!frame.contentWindow?.dbDirty||confirm('O rascunho ainda não foi salvo. Sair?'))dialog.close()}
  dialog.querySelector('button').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
  dialog.onclose=()=>frame.src='about:blank'
  new MutationObserver(sync).observe(status,{childList:true,subtree:true,characterData:true})
  sync()
+})()
+
+;window.cvNotes=(()=>{
+ const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+ const post=async(op,payload={})=>{
+ const r=await fetch('/api/integracoes?action=central-vendas',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,payload})})
+ const d=await r.json()
+ if(!r.ok||d.error)throw Error(d.error||'Falha de conexão.')
+ return d
+ }
+ function rows(data,finance){
+ return (data.rows||[]).map(x=>{
+ const received=finance===x.financeiro,unread=received&&!x.lido
+ return `<div style="padding:12px;margin:7px 0;border:1px solid #dddce9;border-left:4px solid ${unread?'#078471':'#dddce9'};background:${unread?'#f0fcf8':'white'};border-radius:10px;overflow-wrap:anywhere"><b>${unread?'Novo · ':''}${received?finance?esc(x.nome):'Financeiro':'Enviada para '+(finance?esc(x.nome):'o financeiro')}</b> · ${esc(x.login)} · ${new Date(x.criado).toLocaleString('pt-BR')}<p style="white-space:pre-wrap;margin:6px 0">${esc(x.mensagem)}</p>${unread?'<button type=button data-read="'+esc(x.id)+'">Marcar como lida</button>':''} ${received?'<button type=button data-reply="'+esc(x.carteira)+'">Responder</button>':''}</div>`
+ }).join('')||'<p>Nenhuma mensagem.</p>'
+ }
+ return {esc,post,rows}
+})()
+
+;(function(){
+ const {post,rows,esc}=window.cvNotes
+ const title=document.title,info=document.getElementById('usuarioInfo')
+ const btn=document.createElement('button'),panel=document.createElement('dialog')
+ btn.type='button';btn.style.cssText='position:fixed;bottom:16px;right:20px;z-index:9999;border:0;padding:12px 18px;border-radius:28px;background:#31285b;color:white;box-shadow:0 5px 18px #21093833;font:600 14px system-ui;cursor:pointer;display:none'
+ panel.style.cssText='border:0;border-radius:18px;background:#f7f7fc;color:#221c46;width:min(630px,94vw);max-height:86vh;padding:20px;font:14px/1.5 system-ui'
+ panel.innerHTML=`<style>#cvFinance button{cursor:pointer;border:none;border-radius:9px;color:white;background:#493e82;padding:9px 12px}#cvFinance textarea,#cvFinance select{width:100%;padding:10px;border:1px solid #c9c8da;border-radius:9px;font:inherit;margin:5px 0}</style><div id=cvFinance><button style="float:right" data-close>Fechar ×</button><h2>Avisos de vendas</h2><form><label>Vendedora<select required></select></label><label>Mensagem<textarea rows=3 maxlength=1200 required placeholder="Ex. Pedido pronto para retirada."></textarea></label><button>Enviar aviso</button> <button type=button data-template>Modelo de pedido pronto</button></form><h3>Mensagens e liberações</h3><small>Últimas 80, com prioridade para as não lidas. A leitura é compartilhada pelo financeiro.</small><div data-list></div></div>`
+ document.body.append(btn,panel)
+ const find=x=>panel.querySelector(x),select=find('select'),area=find('textarea')
+ let user='',count=0,timer,finance=false,seller=false,seq=0,last=''
+ function badge(n){
+ count=n;document.title=(n?'('+n+') ':'')+title
+ btn.textContent='Avisos de vendas'+(n?' · '+n:'')
+ btn.style.background=n?'#b42547':'#31285b'
+ const b=document.getElementById('btnCentralVendas')
+ if(b&&seller){let badge=b.querySelector('[data-total]')
+ if(!badge){badge=document.createElement('span');badge.dataset.total='1';badge.style.cssText='background:#b42547;color:white;border-radius:12px;font:bold 11px system-ui;padding:2px 5px';b.prepend(badge)}
+ badge.hidden=!n;badge.textContent=String(n);b.title='Central de vendas · '+n+' pendências';b.style.boxShadow=n?'0 0 0 3px #c62553':''}
+ }
+ async function refresh(id){
+ const current=++seq
+ try{
+ if(finance){
+ const d=await post('messages',{action:id?'read':'list',id,finance:true,contacts:panel.open&&!select.options.length})
+ if(current!==seq)return
+ if(d.people)select.innerHTML='<option value="">Escolha a vendedora</option>'+d.people.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.nome)+'</option>').join('')
+ find('[data-list]').innerHTML=rows(d,true)
+ badge(d.unread)
+ }else if(seller&&!frameOpen()){
+ const d=await post('badge')
+ if(current===seq&&!frameOpen())badge(d.count)
+ }
+ }catch{if(current===seq&&finance)btn.textContent='Avisos · tentar novamente'}
+ }
+ const frame=()=>document.querySelector('iframe[title="Central de vendas"]')
+ const frameOpen=()=>frame()?.closest('dialog')?.open
+ window.addEventListener('message',e=>{if(seller&&e.origin===location.origin&&e.source===frame()?.contentWindow&&Number.isSafeInteger(e.data?.cvTotal))badge(e.data.cvTotal)})
+ function sync(){
+ const u=typeof usuarioLogado!=='undefined'&&usuarioLogado,k=u?u.id+'/'+u.tipo:''
+ if(k===user)return
+ seq++;user=k;clearInterval(timer);panel.close();select.innerHTML='';area.value='';find('[data-list]').innerHTML='';last=''
+ badge(0);finance=['financeiro','admin'].includes(u?.tipo);seller=['vendedora','vendedora_rastreio'].includes(u?.tipo)
+ btn.style.display=finance?'block':'none'
+ if(finance||seller){setTimeout(()=>refresh(),600);timer=setInterval(()=>refresh(),45000)}
+ }
+ new MutationObserver(sync).observe(info,{childList:true,subtree:true,characterData:true})
+ sync()
+ btn.onclick=()=>{panel.showModal();refresh()}
+ find('[data-close]').onclick=()=>panel.close()
+ find('[data-template]').onclick=()=>{if(!area.value||confirm('Substituir a mensagem?')){area.value='O pedido de [cliente] está pronto. Por favor, confirme a transportadora para a liberação.';area.focus();area.setSelectionRange(12,21)}}
+ find('[data-list]').onclick=e=>{const d=e.target.dataset;if(d.read)refresh(d.read);if(d.reply){select.value=d.reply;panel.scrollTop=0;area.focus()}}
+ find('form').onsubmit=async e=>{
+ e.preventDefault()
+ const message=area.value.trim(),ref=select.value,submit=find('form button'),key=ref+message
+ if(!ref||!message||message.includes('[cliente]'))return alert('Confira a vendedora e preencha o nome do cliente na mensagem.')
+ if(!last||last.key!==key)last={key,id:crypto.randomUUID()}
+ submit.disabled=true
+ try{await post('messages',{action:'send',finance:true,request:last.id,ref,message});last='';area.value='';await refresh()}catch(err){alert(err.message)}
+ finally{submit.disabled=false}
+ }
 })()

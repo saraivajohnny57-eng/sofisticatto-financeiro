@@ -1,3 +1,20 @@
+window.cvNotes=(()=>{
+ const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+ const post=async(op,payload={})=>{
+ const r=await fetch('/api/integracoes?action=central-vendas',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,payload})})
+ const d=await r.json()
+ if(!r.ok||d.error)throw Error(d.error||'Falha de conexão.')
+ return d
+ }
+ function rows(data,finance){
+ return (data.rows||[]).map(x=>{
+ const received=finance===x.financeiro,unread=received&&!x.lido
+ return `<div style="padding:12px;margin:7px 0;border:1px solid #dddce9;border-left:4px solid ${unread?'#078471':'#dddce9'};background:${unread?'#f0fcf8':'white'};border-radius:10px;overflow-wrap:anywhere"><b>${unread?'Novo · ':''}${received?finance?esc(x.nome):'Financeiro':'Enviada para '+(finance?esc(x.nome):'o financeiro')}</b> · ${esc(x.login)} · ${new Date(x.criado).toLocaleString('pt-BR')}<p style="white-space:pre-wrap;margin:6px 0">${esc(x.mensagem)}</p>${unread?'<button type=button data-read="'+esc(x.id)+'">Marcar como lida</button>':''} ${received?'<button type=button data-reply="'+esc(x.carteira)+'">Responder</button>':''}</div>`
+ }).join('')||'<p>Nenhuma mensagem.</p>'
+ }
+ return {esc,post,rows}
+})()
+;
 
 let P={},pages=null,images=null; const
  $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;'),norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),money=v=>'R$ '+(v/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),dec=(v,n)=>v.toFixed(n).replace('.',','),today=()=>new Date().toLocaleDateString('sv-SE'),br=s=>s.split('-').reverse().join('/'),key='sofiComercial-v2'
@@ -11,8 +28,8 @@ function go(n){
  if(n!==8)generation++;if(!admin&&[4,5,6,8].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
 function draw(){
  $('seller').innerHTML=db.team.map((a,i)=>a?.role=='Vendas'?'<option value="'+i+'" '+(i===sid?'selected':'')+'>'+esc(a.name)+' · '+a.code+'</option>':'').join('')
- $('nav').innerHTML=['Painel','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
- $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel][tab]();if(tab===6)adminRows();if(tab===7&&$('preview'))$('preview').srcdoc=shopFile()
+ $('nav').innerHTML=['Painel','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira','Histórico de cotações'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+(i===0?'<span id=cvCount></span>':'')+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
+ $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel,quoteLog][tab]();if(tab===9)fetchLog();if(ready)updateCount();if(tab===6)adminRows();if(tab===7&&$('preview'))$('preview').srcdoc=shopFile()
  if(tab===8)refreshArea();if(tab===1)filterClients();if(tab===2){products();cart()}
 }
 let quotes=[],feedStamp='',polling=false,feedError='',lastPoll='',feedEpoch=0
@@ -21,12 +38,108 @@ function freightLabel(q){
 }
 function freightRow(q,i){
  const ready=!q.draft&&q.options.some(o=>o.carrier)
- return `<div class="item row"><div class=grow><b>Nº ${esc(q.number)} · ${esc(q.name)}</b><small>${esc(q.place)} · ${esc(q.stamp?new Date(q.stamp).toLocaleDateString('pt-BR'):'')} · ${freightLabel(q)}</small>${q.options.map(o=>'<small>'+esc([o.carrier||'Transportadora a conferir',o.type,money(o.price),o.term||'Prazo a confirmar'].filter(Boolean).join(' · '))+'</small>').join('')}</div>${ready?'<button onclick="openQuote('+i+',false)">Copiar cotação</button><button class=go onclick="openQuote('+i+',true)">Mensagem ao cliente</button>':''}</div>`
+ return `<div class="item row"><div class=grow><b>Nº ${esc(q.number)} · ${esc(q.name)}</b><small>${esc(q.place)} · ${esc(q.stamp?new Date(q.stamp).toLocaleDateString('pt-BR'):'')} · ${freightLabel(q)}</small>${q.options.map(o=>'<small>'+esc([o.carrier||'Transportadora a conferir',o.type,money(o.price),o.term||'Prazo a confirmar'].filter(Boolean).join(' · '))+'</small>').join('')}</div>${quoteActions(q,i)}${ready?'<button onclick="openQuote('+i+',false)">Copiar cotação</button><button class=go onclick="openQuote('+i+',true)">Mensagem ao cliente</button>':''}</div>`
+}
+let mailbox={unread:0,rows:[]},logRows=[],logPeople=[],logPage=0,logSeq=0
+function updateCount(){
+ const pending=db.inbox.reduce((n,x)=>n+x.dados.groups.filter(g=>!orders().some(o=>o.ticket===x.chave.slice(-36)&&cleanDoc(o.doc)===g.doc)).length,0)
+ const count=pending+mailbox.unread+quotes.length
+ if(window.parent&&window.parent!==window)window.parent.postMessage({cvTotal:count},location.origin)
+ if($('cvCount'))$('cvCount').textContent=count?' · '+count:''
+}
+function mailPanel(){
+ const n=mailbox.unread
+ return `<article><div class=row><h2 class=grow>Financeiro · ${n} não lida(s)</h2><button class=primary onclick="writeFinance()">Escrever ao financeiro</button></div><div onclick="mailAction(event)">${window.cvNotes.rows({rows:mailbox.rows.filter(r=>!r.financeiro&&!r.lido)},false)}<details><summary style="cursor:pointer">Enviadas e lidas</summary>${window.cvNotes.rows({rows:mailbox.rows.filter(r=>r.financeiro||r.lido)},false)}</details></div></article>`
+}
+async function mailAction(e){
+ const d=e.target.dataset
+ if(d.reply)return writeFinance()
+ if(d.read)try{feedEpoch++;const target=db,r=await call('messages',{payload:{action:'read',id:d.read,ref:team().ref}});if(db===target){mailbox=r;draw();updateCount()}}catch(err){alert(err.message)}
+}
+function writeFinance(){
+ modal('Mensagem ao financeiro','<label>Mensagem de '+esc(team().name)+'<textarea id=noteText maxlength=1200 required rows=5 style="width:100%"></textarea></label>','sendNote()')
+ $('modal').querySelector('.primary').textContent='Enviar'
+ $('modal').dataset.request=crypto.randomUUID()
+}
+async function sendNote(){
+ const message=$('noteText').value.trim()
+ if(message)await actionSale({action:'send',message})
+}
+async function actionSale(payload){
+ if(busy)return
+ busy=true;feedEpoch++
+ try{
+ await call('messages',{payload:{...payload,ref:team().ref,request:$('modal').dataset.request}})
+ $('modal').close()
+ if(payload.action==='release')quotes=quotes.filter(q=>q.id!==payload.quote)
+ go(0);updateCount()
+ notifyPanel(payload.action==='release'?'Liberação registrada e financeiro avisado':'Enviado ao financeiro')
+ }catch(e){alert(e.message)}
+ finally{busy=false}
+ if(polling)setTimeout(()=>checkFeed(true),1500);else await checkFeed(true)
 }
 function freightPanel(){
- const list=quotes.map((q,i)=>({q,i})),active=list.filter(x=>!x.q.authorized),past=list.filter(x=>x.q.authorized)
- return '<article><div class=row><h2 class=grow>Cotações de frete</h2><button onclick="checkFeed(true)">Atualizar painel</button></div><small>Últimas 50 da carteira · '+'<span id=feedTime>'+esc(feedError||lastPoll||'Buscando atualizações…')+'</span>'+'</small>'+active.map(x=>freightRow(x.q,x.i)).join('')+(!active.length&&!feedError?'<p>Nenhuma cotação em andamento nesta lista.</p>':'')+(past.length?'<details><summary style="cursor:pointer">Autorizadas ('+past.length+')</summary>'+past.map(x=>freightRow(x.q,x.i)).join('')+'</details>':'')+'</article>'
+ const active=quotes.filter(q=>!q.authorized&&!q.canceled)
+ return '<article><div class=row><h2 class=grow>Fretes aguardando liberação · '+active.length+'</h2><button onclick="checkFeed(true)">Atualizar painel</button></div><small id=feedTime>'+esc(feedError||lastPoll||'Buscando atualizações…')+'</small>'+active.map(q=>freightRow(q,quotes.indexOf(q))).join('')+(!active.length&&!feedError&&lastPoll?'<p>Nenhuma cotação pendente.</p>':'')+'</article>'
 }
+function quoteActions(q,i){
+ if(q.authorized||q.canceled)return ''
+ return `<div class=row><button class=primary onclick="freightDecision(${i},true)">Liberar transportadora</button><button onclick="freightDecision(${i},false)">Solicitar outra cotação</button></div>`
+}
+async function freightDecision(i,release){
+ const q=quotes[i],target=db
+ try{
+ const {rows}=await call('carriers')
+ if(target!==db||tab!==0||$('modal').open)return
+ if(JSON.stringify(q)!==JSON.stringify(quotes[i])){alert('Confira a cotação atualizada.');return}
+ let choices=q.options.map((o,j)=>'<option value="'+j+'">'+esc([o.carrier,o.type,money(o.price),o.term||'Prazo a confirmar'].join(' · '))+'</option>').join('')
+ modal(release?'Liberar transportadora':'Solicitar outra cotação',`<b>Nº ${esc(q.number)} · ${esc(q.name)}</b><p>${esc(q.place)}</p>${release&&choices?'<label>Resposta da transportadora<select id=choice required><option value="">Escolha uma opção</option>'+choices+'<option value="other">Outra transportadora ou sem valor informado</option></select></label>':''}
+ <div id=manualCarrier><label>Pesquisar ou cadastrar transportadora<input id=carrierName maxlength=110 list=carriers autocomplete=off placeholder="Digite o nome"></label><datalist id=carriers>${rows.filter(t=>t.ativa!==false).map(t=>'<option value="'+esc(t.nome)+'"></option>').join('')}</datalist><small id=carrierHint></small>
+ ${release?'<label>Modalidade<select required id=routeMode>'+(['CIF','FOB'].includes(q.mode)?'<option>'+q.mode+'</option>':'<option value="">Selecione</option><option>CIF</option><option>FOB</option>')+'</select></label>':''}</div>
+ <label>Observação para o financeiro<textarea id=freightNote rows=3 maxlength=1000 style="width:100%"></textarea></label><small>${release?'A liberação encerra a cotação e avisa o financeiro. A coleta será tratada separadamente.':'A solicitação vai para o financeiro. A cotação continua em aberto.'}</small>`,'')
+ const form=$('modal').querySelector('form'),field=$('carrierName'),choice=$('choice'),mode=$('routeMode')
+ $('modal').dataset.request=crypto.randomUUID()
+ form.insertAdjacentHTML('beforeend','<button class=primary>'+(release?'Conferir liberação':'Enviar solicitação')+'</button>')
+ const key=v=>v.trim().replace(/\s+/g,' ').toUpperCase(),match=()=>rows.find(t=>key(t.nome)===key(field.value))
+ field.oninput=()=>{$('carrierHint').textContent=!field.value.trim()?'':match()?match().ativa===false?'Inativa. Consulte o financeiro.':'Já cadastrada.':'Novo nome. O cadastro será criado ao confirmar.'}
+ function toggle(){const manual=!choice||choice.value==='other';$('manualCarrier').hidden=!manual;field.disabled=!manual;field.required=manual;if(mode)mode.disabled=!manual}
+ if(choice)choice.onchange=toggle
+ toggle()
+ form.onsubmit=e=>{
+ e.preventDefault()
+ const o=choice&&choice.value!=='other'&&choice.value!==''?q.options[+choice.value]:null
+ const carrier=o?.carrier||field.value.trim(),create=!o&&!match()
+ if(!o&&(!carrier||carrier.length<2||match()?.ativa===false))return alert('Confira a transportadora.')
+ const summary=o?[carrier,o.type,money(o.price),o.term||'Prazo a confirmar'].join(' · '):carrier+(release?' · '+mode.value+' · SEM VALOR CONFIRMADO':'')
+ if(!confirm((create?'Cadastrar '+carrier+' no portal?\n':'')+(release?'Confirmar liberação':'Solicitar cotação')+' · '+q.number+'\n'+q.name+' · '+q.place+'\n'+summary+'\nNenhuma coleta será agendada.'))return
+ actionSale({action:release?'release':'ask',quote:q.id,stamp:q.stamp,answer:o?.id,carrier,carrierId:o?.carrierId,mode:o?.type||mode?.value,price:o?.price,term:o?.term,protocol:o?.protocol,create,message:$('freightNote').value.trim()})
+ }
+ }catch(e){alert(e.message)}
+}
+function quoteLog(){
+ return '<article><div class=row><h2 class=grow>Histórico de cotações</h2><button onclick="fetchLog()">Atualizar</button></div><small>'+(admin?'Todas as carteiras, inclusive sem vínculo':'Somente sua carteira')+'</small><div class=row><input class=grow type=search id=logQuery oninput="drawLog()" placeholder="Número, cliente, destino, transportadora ou vendedora"><select id=logFilter onchange="drawLog()" style="max-width:210px"><option value="">Todas</option><option>Liberadas</option><option>Pendentes</option><option>Canceladas</option></select></div><div id=logResults>Carregando…</div></article>'
+}
+async function fetchLog(){
+ const seq=++logSeq
+ try{
+ let rows=[],page=0
+ while(true){
+ const data=await call('quoteHistory',{page})
+ if(seq!==logSeq||tab!==9)return
+ rows.push(...data.rows);logPeople=data.people
+ if(data.rows.length<100)break
+ page++
+ }
+ logRows=rows;drawLog()
+ }catch(e){if(seq===logSeq&&tab===9)$('logResults').textContent=e.message}
+}
+function drawLog(page=0){
+ const q=norm($('logQuery').value),status=$('logFilter').value
+ const items=logRows.map((r,i)=>({r,i,owner:logPeople.find(p=>p.id===r.owner)?.nome||'Sem vínculo',state:r.canceled?'Canceladas':r.authorized?'Liberadas':'Pendentes'})).filter(({r,owner,state})=>(!status||state===status)&&norm([r.number,r.name,r.place,owner,r.selected,...r.options.map(o=>o.carrier)].join(' ')).includes(q))
+ const nav='<div class=row><b class=grow>'+items.length+' cotações · Página '+(page+1)+'</b>'+(page?'<button onclick="drawLog('+(page-1)+')">Anterior</button>':'')+(items.length>(page+1)*25?'<button onclick="drawLog('+(page+1)+')">Próxima</button>':'')+'</div>'
+ $('logResults').innerHTML=nav+items.slice(page*25,page*25+25).map(({r,i,owner,state})=>`<div class=item><b>Nº ${esc(r.number)} · ${esc(r.name)} · ${esc(r.place)}</b><small>${admin?esc(owner)+' · ':''}${state} · ${esc(r.when?new Date(r.when).toLocaleString('pt-BR'):r.stamp?new Date(r.stamp).toLocaleDateString('pt-BR'):'')}</small>${r.authorized?'<strong>'+esc(r.selected||r.options[0]?.carrier||'Conferir transportadora')+'</strong> · '+esc(r.by||'')+(!r.options.length?' · Sem valor confirmado':''):''}${r.options.map(o=>'<small>'+esc([o.carrier,o.type,money(o.price),o.term].join(' · '))+'</small>').join('')}${r.authorized&&r.options.length?'<button onclick="openQuote('+i+',false,true)">Copiar cotação</button>':''}</div>`).join('')+nav
+}
+
 function quoteText(q,personal){
  const lines=q.options.filter(o=>o.carrier).map(o=>'• '+[o.carrier,o.type,money(o.price),'Prazo informado — '+(o.term||'a confirmar')].filter(Boolean).join(' | '))
  const intro='Cotação de frete nº '+q.number+' · '+q.name+(q.place?'\nDestino — '+q.place:'')
@@ -35,8 +148,8 @@ function quoteText(q,personal){
  if(!personal)return body
  return 'Olá! Tudo bem? Aqui é '+team().name+', da Sofisticatto Cosméticos.\n\n'+body+'\n\n'+(q.authorized?'Se tiver alguma dúvida sobre a entrega, estou à disposição.':'Os valores e prazos estão sujeitos à confirmação da transportadora. Poderia me confirmar qual opção prefere para seguirmos com o pedido?')+'\n\nObrigada!'
 }
-function openQuote(i,personal){
- const q=quotes[i]
+function openQuote(i,personal,history=false){
+ const q=history?logRows[i]:quotes[i]
  if(!q||q.draft||!q.options.some(o=>o.carrier))return
  const number=whatsNumber(clients().find(c=>String(c.id)===String(q.client))?.phone)
  modal(personal?'Mensagem ao cliente':'Copiar cotação','<label>Revise antes de compartilhar<textarea id=quoteBody rows=12 style="width:100%"></textarea></label><small>Confira o destinatário, os valores e os prazos. O envio é manual.</small><div class=row><button type=button class=primary id=copyQuote>Copiar texto</button><button type=button class=go id=chatQuote>Abrir WhatsApp</button></div>','')
@@ -58,13 +171,19 @@ function notifyPanel(msg){
  bar.textContent=msg+' · Ver painel'
 }
 async function checkFeed(manual=false){
- if(!ready||busy||polling||document.hidden)return
+ if(!ready||busy||polling)return
  const target=db,epoch=feedEpoch
  polling=true
  try{
  const d=await call('feed',{sid,latest:db.newest||db.inbox[0]?.chave||''})
  if(target!==db||epoch!==feedEpoch||busy)return
  let alerts=[]
+ if(d.messages){
+ if(d.messages.unread>mailbox.unread)alerts.push('Mensagem do financeiro')
+ else if(JSON.stringify(mailbox)!==JSON.stringify(d.messages))manual=true
+ mailbox=d.messages
+ }
+ 
  if(d.inbox){db.newest=d.inbox[0]?.chave
  const fresh=d.inbox.filter(r=>!db.inbox.some(x=>x.chave===r.chave))
  if(fresh.length){
@@ -75,12 +194,12 @@ async function checkFeed(manual=false){
  }
  if(d.quotes&&!(tab===0&&$('modal').open)){
  const stamp=JSON.stringify(d.quotes)
- if(feedStamp&&stamp!==feedStamp)alerts.push('Cotações atualizadas')
+ if(stamp!==feedStamp&&(feedStamp||d.quotes.length))alerts.push('Cotações atualizadas')
  feedStamp=stamp;quotes=d.quotes
  }
- feedError=d.quotes?'':'Não foi possível atualizar os fretes. Tente novamente.'
+ updateCount();feedError=d.quotes?(d.messages?'':'Avisos indisponíveis. Confira a carteira.'):'Não foi possível atualizar os fretes. Tente novamente.'
  lastPoll='Atualizado às '+new Date().toLocaleTimeString('pt-BR')
- if(alerts.length)notifyPanel(alerts.join(' · '))
+ if(alerts.length&&(tab!==0||lastPoll&&manual===false))notifyPanel(alerts.join(' · '))
  if(tab===0&&!$('modal').open){
  if(alerts.length||manual||!$('feedTime')||$('feedTime').textContent.includes('Buscando')||$('feedTime').textContent.startsWith('Falha')||$('feedTime').textContent.startsWith('Não foi'))draw()
  else if($('feedTime'))$('feedTime').textContent=feedError||lastPoll
@@ -91,7 +210,7 @@ async function checkFeed(manual=false){
 
 
 function home(){let due=clients().filter(c=>c.next&&c.next<=today()).sort((a,b)=>a.next.localeCompare(b.next))
-return managerLinks()+awaitingSales()+freightPanel()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
+return managerLinks()+awaitingSales()+freightPanel()+mailPanel()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
 let allClients=null,scope='mine',limit=60,editing
 const cleanDoc=s=>String(s||'').replace(/\D/g,'')
 function docOk(s){
@@ -1071,7 +1190,7 @@ async function load(id,n=0){
  if(!images)images=await (await fetch('fotos.json')).json()
  conditions=v.conditions||{};admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
  scope="mine";allClients=null;db={media:v.media||{photos:{},banners:[],videos:[]},mv:v.mv??null,discounts:v.discounts||{},inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
- feedEpoch++;quotes=[];feedError=lastPoll=feedStamp='';$('salesNotice')?.remove?.()
+ feedEpoch++;quotes=[];mailbox={unread:0,rows:[]};logRows=[];logSeq++;feedError=lastPoll=feedStamp='';$('salesNotice')?.remove?.()
  $('seller').disabled=!admin;ready=true;go(n)
  setTimeout(()=>checkFeed(),0)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
@@ -1119,7 +1238,7 @@ function bindProfile(i){
  return '<label>Vínculo com a carteira do portal<select id=ref><option value="">Sem vínculo</option>'+refs.map(r=>'<option value="'+esc(r.id)+'" '+(code===r.id?'selected':'')+'>'+esc(r.nome)+'</option>').join('')+'</select></label>'
 }
 load()
-setInterval(()=>checkFeed(),60000)
+setInterval(()=>checkFeed(),45000)
 $('modal').addEventListener('close',()=>{if(tab===0&&ready&&!$('modal').open)draw()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFeed()})
 Object.defineProperty(window,'dbDirty',{get:()=>busy||Object.values(db.drafts).some(x=>Object.keys(x.items).length)})
