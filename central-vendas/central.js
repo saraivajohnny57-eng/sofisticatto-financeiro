@@ -6,15 +6,92 @@ let sid=0,tab=0,query='',cat='',current=1
 const save=()=>{}
 ,team=()=>db.team[sid],clients=()=>db.clients.filter(c=>c.sid===sid),orders=()=>db.orders.filter(o=>o.sid===sid),draft=()=>db.drafts[sid]??={items:{},client:'',date:today(),obs:'',cond:''},entries=()=>Object.entries(draft().items),unit=k=>at(k,draft().pct),subtotal=(k,q)=>Math.floor((unit(k)*q+50)/100),total=()=>entries().reduce((s,[k,q])=>s+subtotal(k,q),0)
 function switchTo(v){load(+v,tab)}
-function go(n){if(n!==8)generation++;if(!admin&&[4,5,6,8].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
+function go(n){
+ if((n===0||n===3)&&db.inbox){db.inbox.sort((a,b)=>String(b.alterado).localeCompare(String(a.alterado)));$('salesNotice')?.remove?.()}
+ if(n!==8)generation++;if(!admin&&[4,5,6,8].includes(n))n=0;tab=n;query=cat='';draw();window.scrollTo(0,0)}
 function draw(){
  $('seller').innerHTML=db.team.map((a,i)=>a?.role=='Vendas'?'<option value="'+i+'" '+(i===sid?'selected':'')+'>'+esc(a.name)+' · '+a.code+'</option>':'').join('')
- $('nav').innerHTML=['Hoje','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
+ $('nav').innerHTML=['Painel','Clientes','Pedido','Histórico','Equipe','Conferência','Produtos','Vitrine do cliente','Conflitos de carteira'].map((t,i)=>!admin&&[4,5,6,8].includes(i)?'':'<button class="'+(tab==i?'active':'')+'" onclick="go('+i+')">'+t+'</button>').join('')+'<button onclick="openBook(1)">Catálogo ↗</button>'
  $('main').innerHTML=[home,portfolio,order,historyView,staff,checks,manage,shop,areaPanel][tab]();if(tab===6)adminRows();if(tab===7&&$('preview'))$('preview').srcdoc=shopFile()
  if(tab===8)refreshArea();if(tab===1)filterClients();if(tab===2){products();cart()}
 }
+let quotes=[],feedStamp='',polling=false,feedError='',lastPoll='',feedEpoch=0
+function freightLabel(q){
+ return q.authorized?'Autorizada':q.draft?'Rascunho':!q.options.length?'Aguardando valores':q.partial?'Retorno parcial':'Valores disponíveis'
+}
+function freightRow(q,i){
+ const ready=!q.draft&&q.options.some(o=>o.carrier)
+ return `<div class="item row"><div class=grow><b>Nº ${esc(q.number)} · ${esc(q.name)}</b><small>${esc(q.place)} · ${esc(q.stamp?new Date(q.stamp).toLocaleDateString('pt-BR'):'')} · ${freightLabel(q)}</small>${q.options.map(o=>'<small>'+esc([o.carrier||'Transportadora a conferir',o.type,money(o.price),o.term||'Prazo a confirmar'].filter(Boolean).join(' · '))+'</small>').join('')}</div>${ready?'<button onclick="openQuote('+i+',false)">Copiar cotação</button><button class=go onclick="openQuote('+i+',true)">Mensagem ao cliente</button>':''}</div>`
+}
+function freightPanel(){
+ const list=quotes.map((q,i)=>({q,i})),active=list.filter(x=>!x.q.authorized),past=list.filter(x=>x.q.authorized)
+ return '<article><div class=row><h2 class=grow>Cotações de frete</h2><button onclick="checkFeed(true)">Atualizar painel</button></div><small>Últimas 50 da carteira · '+'<span id=feedTime>'+esc(feedError||lastPoll||'Buscando atualizações…')+'</span>'+'</small>'+active.map(x=>freightRow(x.q,x.i)).join('')+(!active.length&&!feedError?'<p>Nenhuma cotação em andamento nesta lista.</p>':'')+(past.length?'<details><summary style="cursor:pointer">Autorizadas ('+past.length+')</summary>'+past.map(x=>freightRow(x.q,x.i)).join('')+'</details>':'')+'</article>'
+}
+function quoteText(q,personal){
+ const lines=q.options.filter(o=>o.carrier).map(o=>'• '+[o.carrier,o.type,money(o.price),'Prazo informado — '+(o.term||'a confirmar')].filter(Boolean).join(' | '))
+ const intro='Cotação de frete nº '+q.number+' · '+q.name+(q.place?'\nDestino — '+q.place:'')
+ const note=q.authorized?'Frete autorizado.':q.partial?'Retorno parcial. Outras opções ainda podem chegar.':''
+ const body=[intro,note,lines.join('\n')].filter(Boolean).join('\n\n')
+ if(!personal)return body
+ return 'Olá! Tudo bem? Aqui é '+team().name+', da Sofisticatto Cosméticos.\n\n'+body+'\n\n'+(q.authorized?'Se tiver alguma dúvida sobre a entrega, estou à disposição.':'Os valores e prazos estão sujeitos à confirmação da transportadora. Poderia me confirmar qual opção prefere para seguirmos com o pedido?')+'\n\nObrigada!'
+}
+function openQuote(i,personal){
+ const q=quotes[i]
+ if(!q||q.draft||!q.options.some(o=>o.carrier))return
+ const number=whatsNumber(clients().find(c=>String(c.id)===String(q.client))?.phone)
+ modal(personal?'Mensagem ao cliente':'Copiar cotação','<label>Revise antes de compartilhar<textarea id=quoteBody rows=12 style="width:100%"></textarea></label><small>Confira o destinatário, os valores e os prazos. O envio é manual.</small><div class=row><button type=button class=primary id=copyQuote>Copiar texto</button><button type=button class=go id=chatQuote>Abrir WhatsApp</button></div>','')
+ const area=$('quoteBody')
+ area.value=quoteText(q,personal)
+ const copy=async()=>{area.select();try{await navigator.clipboard.writeText(area.value);$('copyQuote').textContent='Copiado ✓'}catch{alert('Texto selecionado. Use a opção Copiar do dispositivo.')}}
+ $('copyQuote').onclick=copy
+ $('chatQuote').onclick=()=>window.open('https://wa.me/'+(number||'')+'?text='+encodeURIComponent(area.value),'_blank','noopener,noreferrer')
+ if(!personal)copy()
+}
+function notifyPanel(msg){
+ let bar=$('salesNotice')
+ if(!bar){
+ bar=document.createElement('button');bar.id='salesNotice'
+ bar.style.cssText='position:fixed;bottom:18px;right:16px;z-index:30;max-width:92vw;background:#116555;color:white;padding:15px;border-radius:14px;box-shadow:0 6px 22px #251c452e'
+ bar.setAttribute('role','status');bar.onclick=()=>{bar.remove();go(0)}
+ document.body.append(bar)
+ }
+ bar.textContent=msg+' · Ver painel'
+}
+async function checkFeed(manual=false){
+ if(!ready||busy||polling||document.hidden)return
+ const target=db,epoch=feedEpoch
+ polling=true
+ try{
+ const d=await call('feed',{sid,latest:db.newest||db.inbox[0]?.chave||''})
+ if(target!==db||epoch!==feedEpoch||busy)return
+ let alerts=[]
+ if(d.inbox){db.newest=d.inbox[0]?.chave
+ const fresh=d.inbox.filter(r=>!db.inbox.some(x=>x.chave===r.chave))
+ if(fresh.length){
+ alerts.push(fresh.length===1?'Novo pedido da vitrine':fresh.length+' novos pedidos da vitrine')
+ if(tab===3||$('modal').open)db.inbox.push(...fresh)
+ else db.inbox=d.inbox
+ }
+ }
+ if(d.quotes&&!(tab===0&&$('modal').open)){
+ const stamp=JSON.stringify(d.quotes)
+ if(feedStamp&&stamp!==feedStamp)alerts.push('Cotações atualizadas')
+ feedStamp=stamp;quotes=d.quotes
+ }
+ feedError=d.quotes?'':'Não foi possível atualizar os fretes. Tente novamente.'
+ lastPoll='Atualizado às '+new Date().toLocaleTimeString('pt-BR')
+ if(alerts.length)notifyPanel(alerts.join(' · '))
+ if(tab===0&&!$('modal').open){
+ if(alerts.length||manual||!$('feedTime')||$('feedTime').textContent.includes('Buscando')||$('feedTime').textContent.startsWith('Falha')||$('feedTime').textContent.startsWith('Não foi'))draw()
+ else if($('feedTime'))$('feedTime').textContent=feedError||lastPoll
+ }
+ }catch{if(target===db){feedError='Falha na atualização. Confira sua conexão.';if($('feedTime'))$('feedTime').textContent=feedError}}
+ finally{polling=false}
+}
+
+
 function home(){let due=clients().filter(c=>c.next&&c.next<=today()).sort((a,b)=>a.next.localeCompare(b.next))
-return managerLinks()+awaitingSales()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
+return managerLinks()+awaitingSales()+freightPanel()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
 let allClients=null,scope='mine',limit=60,editing
 const cleanDoc=s=>String(s||'').replace(/\D/g,'')
 function docOk(s){
@@ -750,6 +827,41 @@ el('store').addEventListener('change',e=>{if(e.target.dataset.qty)change(e.targe
 el('store').onclick=e=>{let d=e.target.closest('button')?.dataset;if(!d)return;if(d.minus)set(d.minus,(basket[d.minus]||0)-1);if(d.plus)set(d.plus,(basket[d.plus]||0)+1);if(d.cart){preview();el("pop").scrollTop=0};if(d.remove){set(d.remove,0);preview()}if(d.close)el('pop').close();if(d.view)detail(d.view);if(d.start)el('products').scrollIntoView({behavior:'smooth'});if(d.tab!=null){tab=+d.tab;filters();render()}}
 el('store').oninput=e=>{if(e.target.id==='q')render();else if(e.target.dataset.num&&e.target.value!=='')set(e.target.dataset.num,e.target.value)}
 el('store').onchange=e=>{if(e.target.id==='g')render();else if(e.target.dataset.num)set(e.target.dataset.num,e.target.value)}
+const specials=typeof media==='object'&&media?media:{}
+if(specials.videos?.length){
+ const rail=document.createElement('div')
+ rail.innerHTML=`<style>
+ #clips{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 0 12px}
+ #clips button{flex:0 0 clamp(155px,21vw,246px);aspect-ratio:1;scroll-snap-align:start;position:relative;isolation:isolate;background:linear-gradient(130deg,#756da7,#28224b);overflow:hidden;text-align:left;padding:0}
+ #clips img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+ #clips b{position:absolute;bottom:0;left:0;width:100%;background:linear-gradient(transparent,#17122ce8);padding:30px 10px 10px;overflow-wrap:anywhere}
+ #clips span{display:grid;place-items:center;margin:auto;width:44px;height:44px;border-radius:50%;background:#221947b0;color:white}
+ </style><h2>Em vídeo</h2><div id=clips></div><dialog id=movie style="width:min(720px,94vw);border:none;border-radius:15px"><button>Fechar ×</button><div></div></dialog>`
+ el('products').prepend(rail)
+ const box=el('movie'),screen=box.querySelector('div')
+ box.querySelector('button').onclick=()=>box.close()
+ box.onclose=()=>screen.replaceChildren()
+ for(const v of specials.videos){
+ const btn=document.createElement('button'),id=v.kind==='youtube'?new URL(v.url).searchParams.get('v'):''
+ btn.innerHTML='<span>▶</span><b>'+safe(v.title)+(v.kind==='instagram'?' ↗ Instagram':'')+'</b>'
+ if(v.cover||id){
+ const image=new Image();image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer'
+ image.src=v.cover?'data:image/jpeg;base64,'+v.cover:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg'
+ image.onerror=()=>image.remove();btn.prepend(image)
+ }
+ btn.onclick=()=>{
+ if(v.kind==='instagram')return window.open(v.url,'_blank','noopener,noreferrer')
+ const player=document.createElement(id?'iframe':'video')
+ player.title=v.title;player.style.cssText='width:100%;max-height:66vh;aspect-ratio:16/9;background:black;border:0;margin-top:12px'
+ if(id){player.allowFullscreen=true;player.referrerPolicy='strict-origin';player.src='https://www.youtube-nocookie.com/embed/'+id}
+ else{player.controls=true;player.playsInline=true;player.src=v.url}
+ const link=document.createElement('a');link.href=v.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Abrir vídeo em outra aba ↗'
+ screen.replaceChildren(player,link);box.showModal()
+ }
+ el('clips').append(btn)
+ }
+}
+
 function startShowcase(){
  const box=el('showcase'),slides=[
  ['Feito em Goiânia, presente em todo o Brasil','06/Banner2','07/banner-mobile-1',featured,'#f8efe4'],
@@ -757,6 +869,7 @@ function startShowcase(){
  ['Candy Girl · Hidratante antiatrito','08/3-1','08/3-2',['3808'],'#ffdce8'],
  ['Delírio Tropical','08/2-1','08/2-2',['3861','3859'],'#d9ebdf'],
  ['Destaques da Sofisticatto','08/1-1','08/1-2',featured,'#e7e4fa']]
+ if(specials.banners?.length)slides.splice(0,slides.length,...specials.banners.map(b=>[b.title,'','',[],'#f8efe4',b.image]))
  const narrow=window.matchMedia('(max-width:600px)'),reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
  let paused=reduce.matches,index=0,timer,serial=0,touch
  const cover=box.querySelector('.cover'),first=cover.innerHTML
@@ -779,24 +892,25 @@ function startShowcase(){
  clearTimeout(timer)
  motion.textContent=paused?'▶':'Ⅱ'
  motion.setAttribute('aria-label',paused?'Reproduzir destaques':'Pausar destaques')
+ if(slides.length===1){motion.hidden=true;arrows.forEach(b=>b.hidden=true);return}
  if(!paused)timer=setTimeout(()=>{
  if(!box.isConnected)return
- if(document.hidden||el('pop').open||box.matches(':hover')&&window.matchMedia('(hover:hover)').matches)schedule()
+ if(document.hidden||el('movie')?.open||el('pop').open||box.matches(':hover')&&window.matchMedia('(hover:hover)').matches)schedule()
  else show(index+1)
  },5500)
  }
  function show(n){
  const stamp=++serial
  index=(n+slides.length)%slides.length
- const [title,desktop,mobile,group,color]=slides[index]
+ const [title,desktop,mobile,group,color,customImage]=slides[index]
  box.querySelector('output').textContent=(index+1)+' / '+slides.length
  const art=group.filter(k=>items[k]&&type(k)).map(k=>'<span>'+picture(k)+'</span>').join('')
- cover.innerHTML=index?'<div><small>SOFISTICATTO COSMÉTICOS</small><h1>'+title+'</h1><button data-start="1">Conhecer produtos ↓</button></div><aside>'+art+'</aside>':first
+ cover.innerHTML=index?'<div><small>SOFISTICATTO COSMÉTICOS</small><h1>'+safe(title)+'</h1><button data-start="1">Conhecer produtos ↓</button></div><aside>'+art+'</aside>':first
  cover.style.backgroundColor=color
  cover.style.backgroundImage='linear-gradient(115deg,#ffffff85,transparent)'
  const local=()=>{if(stamp===serial){ad.hidden=true;cover.hidden=false;paint()}}
  if(ad.hidden)local()
- if(navigator.onLine!==false){
+ if(customImage||navigator.onLine!==false){
  const img=new Image()
  img.referrerPolicy='no-referrer'
  img.alt=title+' · Conhecer produtos'
@@ -806,7 +920,7 @@ function startShowcase(){
  if(!reduce.matches&&img.animate)img.animate([{opacity:.65},{opacity:1}],{duration:350})
  }
  img.onerror=local
- img.src='https://sofisticatto.com.br/wp-content/uploads/2026/'+(narrow.matches?mobile:desktop)+'.png'
+ img.src=customImage?'data:image/jpeg;base64,'+customImage:'https://sofisticatto.com.br/wp-content/uploads/2026/'+(narrow.matches?mobile:desktop)+'.png'
  if(!ad.hidden)setTimeout(()=>{if(ad.firstChild!==img)local()},1200)
  }else local()
  schedule()
@@ -859,7 +973,7 @@ function shopFile(){
  const gallery={map:{},images:{},groups:[]},hidden={}
  for(let [k,p] of Object.entries(P)){
  items[k]=[p[0],at(k,null),p[3],p[5]||'',0]
- if(db.custom?.[k])photos[k]=db.custom[k]
+ if(db.media?.photos?.[k]||db.custom?.[k])photos[k]=db.media?.photos?.[k]||db.custom[k]
  else if(db.hide?.[k])hidden[k]=true
  else if(salesGallery.map[k]){
  gallery.map[k]=salesGallery.map[k]
@@ -867,8 +981,69 @@ function shopFile(){
  if(salesGallery.groups.includes(k))gallery.groups.push(k)
  }
  }
- let vals={customKeys:Object.keys(photos),rep,items,photos,gallery,hidden,logo:document.querySelector('header img').src.split(',')[1]}
- return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sofisticatto • Catálogo</title><style>'+cssShop+'</style><div id="store"></div><script>const {customKeys,rep,items,photos,gallery,hidden,logo}='+JSON.stringify(vals).replaceAll('<','\\u003c')+';('+storefront.toString()+')()<\/script></html>'}
+ let vals={media:{videos:db.media?.videos||[],banners:db.media?.banners||[]},customKeys:Object.keys(photos),rep,items,photos,gallery,hidden,logo:document.querySelector('header img').src.split(',')[1]}
+ return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sofisticatto • Catálogo</title><style>'+cssShop+'</style><div id="store"></div><script>const {media,customKeys,rep,items,photos,gallery,hidden,logo}='+JSON.stringify(vals).replaceAll('<','\\u003c')+';('+storefront.toString()+')()<\/script></html>'}
+function mediaTools(){
+ return '<article><div class=row><div class=grow><h3>Personalizar vitrine · '+esc(team().name)+'</h3><small>As alterações valem somente para esta carteira e aparecem ao reabrir o link.</small></div><button onclick="mediaEdit(0)">Fotos dos produtos</button><button onclick="mediaEdit(1)">Banners</button><button onclick="mediaEdit(2)">Vídeos</button></div></article>'
+}
+async function jpeg(file,max){
+ if(!file||file.size>10000000||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Selecione um JPG, PNG ou WebP de até 10 MB.')
+ const img=await createImageBitmap(file)
+ const c=document.createElement('canvas'),ctx=c.getContext('2d')
+ for(let w=max;w>=300;w=Math.floor(w*.75)){
+ const ratio=Math.min(1,w/Math.max(img.width,img.height))
+ c.width=Math.max(1,Math.round(img.width*ratio));c.height=Math.max(1,Math.round(img.height*ratio))
+ ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height)
+ const result=c.toDataURL('image/jpeg',.82).split(',')[1]
+ if(result.length<=590000){img.close();return result}
+ }
+ img.close();throw Error('Escolha uma imagem menor.')
+}
+function mediaEdit(mode){
+ const m=db.media,section=['photos','banners','videos'][mode],list=m[section]
+ let body='<p>'+esc(team().name)+' · '+Math.round(JSON.stringify(m).length/19000)+'% do espaço de imagens utilizado.</p>'
+ if(!mode)body+='<label>Produto<select id=mediaSku>'+Object.entries(P).sort((a,b)=>a[1][0].localeCompare(b[1][0])).map(([k,p])=>'<option value="'+k+'">'+esc(k+' · '+p[0])+(list[k]?' ✓':'')+'</option>').join('')+'</select></label><div id=currentPic></div>'
+ else{
+ body+=mode===1?'<small>Use imagens horizontais. O primeiro banner substitui o carrossel oficial. Remova todos para restaurá-lo.</small>':'<small>Use YouTube, Shorts ou link direto HTTPS de MP4 ou WebM. Reels e publicações abrem no Instagram. Use apenas vídeos públicos.</small>'
+ body+=list.map((a,i)=>'<div class="item row">'+((a.cover||a.image)?'<img width=72 height=52 style="object-fit:contain" src="data:image/jpeg;base64,'+(a.cover||a.image)+'">':'')+'<span class=grow>'+esc(a.title)+'</span>'+(i?'<button type=button data-up="'+i+'">Subir</button>':'')+'<button type=button data-del="'+i+'">Remover</button></div>').join('')
+ body+=field('mediaTitle','Título · novo destaque ('+list.length+'/8)','','text','required maxlength=90')
+ if(mode===2)body+=field('mediaUrl','Link público do vídeo','','url','required maxlength=1000')
+ }
+ body+='<label>'+(mode===2?'Foto de capa opcional':'Selecionar imagem')+'<input id=mediaFile type=file accept="image/jpeg,image/png,image/webp" '+(mode===2?'':'required')+'></label><img id=mediaSample hidden style="max-width:100%;max-height:180px;object-fit:contain">'
+ modal(['Fotos dos produtos','Banners do topo','Vídeos da vitrine'][mode],body,'')
+ const form=$('modal').querySelector('form'),original=db
+ form.insertAdjacentHTML('beforeend','<button class=primary>Salvar na vitrine</button>')
+ const change=async(action,index)=>{
+ if(busy||original!==db)return
+ const next=structuredClone(m),items=next[section],k=$('mediaSku')?.value
+ try{
+ if(action==='remove'){if(!confirm('Remover esta personalização da vitrine?'))return;if(mode)items.splice(index,1);else delete items[k]}
+ else if(action==='up')[items[index-1],items[index]]=[items[index],items[index-1]]
+ else{
+ if(mode&&items.length>=8)return alert('Remova um destaque antes de adicionar outro.')
+ const file=$('mediaFile').files[0],title=$('mediaTitle')?.value.trim(),url=$('mediaUrl')?.value.trim()
+ const image=mode===2&&!file?'':await jpeg(file,mode===1?1600:640)
+ if(mode===0)items[k]=image
+ else items.push(mode===1?{title,image}:{title,url,cover:image})
+ }
+ if(original!==db||!form.isConnected||!$('modal').open)return
+ if(JSON.stringify(next).length>1900000)return alert('Espaço insuficiente. Reduza ou remova uma imagem.')
+ if(token&&!confirm('Atualizar agora a vitrine online de '+team().name+'?'))return
+ await send('media',{media:next,mv:db.mv},r=>{db.media=r.media;db.mv=r.mv;$('modal').close();draw()})
+ }catch(e){alert(e.message)}
+ }
+ form.onsubmit=e=>{e.preventDefault();change('add')}
+ form.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>change('remove',+b.dataset.del))
+ form.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>change('up',+b.dataset.up))
+ $('mediaFile').onchange=async e=>{const img=$('mediaSample');img.hidden=true;try{img.src='data:image/jpeg;base64,'+await jpeg(e.target.files[0],480);img.hidden=false}catch(err){alert(err.message)}}
+ if(!mode){
+ const show=()=>{const k=$('mediaSku').value;$('mediaFile').value='';$('mediaSample').hidden=true
+ $('currentPic').innerHTML=list[k]?'<img width=95 height=95 style="object-fit:contain" src="data:image/jpeg;base64,'+list[k]+'"><button type=button id=clearPic>Restaurar foto padrão</button>':'<small>Usando a foto padrão do catálogo.</small>'
+ if(list[k])$('clearPic').onclick=()=>change('remove')}
+ $('mediaSku').onchange=show;show()
+ }
+}
+
 function shop(){
  if(!salesGallery){
  if(!loadingGallery){
@@ -877,7 +1052,7 @@ function shop(){
  }
  return shareLink()+'<article id=previewLoad>Carregando fotos da vitrine…</article>'
  }
- return shareLink()+'<article><div class=row><div class=grow><h3>Vitrine de '+esc(team().name)+'</h3><small>O cliente vê a estimativa da tabela de distribuição, sem frete. Use Clientes → Desconto para definir o percentual individual ou Pedido → Informar desconto para uma única compra. A condição individual aparece na revisão interna. A cópia inclui apenas produtos, preços estimados e contato. Gere outra após mudanças.</small></div>'+(admin?'<button onclick="editSeller(sid)">Editar contato</button>':'')+'<button class=primary onclick="downloadShop()">Baixar vitrine do cliente</button></div></article><iframe id=preview title="Vitrine" style="width:100%;height:78vh;border:0"></iframe>'}
+ return shareLink()+mediaTools()+'<article><div class=row><div class=grow><h3>Vitrine de '+esc(team().name)+'</h3><small>O cliente vê a estimativa da tabela de distribuição, sem frete. Use Clientes → Desconto para definir o percentual individual ou Pedido → Informar desconto para uma única compra. A condição individual aparece na revisão interna. A cópia inclui apenas produtos, preços estimados e contato. Gere outra após mudanças.</small></div>'+(admin?'<button onclick="editSeller(sid)">Editar contato</button>':'')+'<button class=primary onclick="downloadShop()">Baixar vitrine do cliente</button></div></article><iframe id=preview title="Vitrine" style="width:100%;height:78vh;border:0"></iframe>'}
 function downloadShop(){let a=team();if(!a.email||!/^((55)?\d{10,11})$/.test((a.phone||'').replace(/\D/g,'')))return alert('Preencha e-mail e WhatsApp com DDD em Editar contato.');dl(new Blob([shopFile()],{type:'text/html'}),'Vitrine-Sofisticatto-'+a.code+'.html')}
 
 let admin=false,version,cv,token,refs=[],busy=false,ready=false,source=[]
@@ -895,8 +1070,10 @@ async function load(id,n=0){
  const v=await call('load',{sid:id})
  if(!images)images=await (await fetch('fotos.json')).json()
  conditions=v.conditions||{};admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
- scope="mine";allClients=null;db={discounts:v.discounts||{},inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
+ scope="mine";allClients=null;db={media:v.media||{photos:{},banners:[],videos:[]},mv:v.mv??null,discounts:v.discounts||{},inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
+ feedEpoch++;quotes=[];feedError=lastPoll=feedStamp='';$('salesNotice')?.remove?.()
  $('seller').disabled=!admin;ready=true;go(n)
+ setTimeout(()=>checkFeed(),0)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
  finally{busy=false;document.querySelectorAll('#hrefShare,#hrefShare+div button,#shareSeller').forEach(el=>el.disabled=false)}
 }
@@ -905,7 +1082,7 @@ async function send(op,params,next){
  busy=true
  try{
  const res=await call(op,{sid,...params})
- if(op==='catalog')cv=res.versao;else{version=res.versao;token=res.vitrine}
+ if(op==='catalog')cv=res.versao;else if(op!=='media'){version=res.versao;token=res.vitrine}
  next(res)
  }catch(e){alert('Não foi possível confirmar a gravação. '+e.message)}
  finally{busy=false}
@@ -942,4 +1119,7 @@ function bindProfile(i){
  return '<label>Vínculo com a carteira do portal<select id=ref><option value="">Sem vínculo</option>'+refs.map(r=>'<option value="'+esc(r.id)+'" '+(code===r.id?'selected':'')+'>'+esc(r.nome)+'</option>').join('')+'</select></label>'
 }
 load()
+setInterval(()=>checkFeed(),60000)
+$('modal').addEventListener('close',()=>{if(tab===0&&ready&&!$('modal').open)draw()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFeed()})
 Object.defineProperty(window,'dbDirty',{get:()=>busy||Object.values(db.drafts).some(x=>Object.keys(x.items).length)})

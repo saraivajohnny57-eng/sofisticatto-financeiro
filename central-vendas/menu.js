@@ -8,8 +8,16 @@
  dialog.innerHTML='<div style="background:#211c43;padding:8px 18px;display:flex;align-items:center;justify-content:space-between;color:white;font:600 15px system-ui">Central de vendas<button type="button" style="padding:8px 16px;border:0;border-radius:7px;color:#211c43;background:#aef0d7;cursor:pointer">Voltar ao portal ×</button></div><iframe title="Central de vendas" style="display:block;width:100%;height:calc(100% - 50px);border:none"></iframe>'
  const frame=dialog.querySelector('iframe')
  document.body.append(dialog)
- const sync=()=>{button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
- button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=653';dialog.showModal()}}
+ let openedFor=''
+ const sync=()=>{
+ const who=canOpen()?String(usuarioLogado.id||usuarioLogado.login)+'/'+usuarioLogado.tipo:''
+ if(who!==openedFor){
+ openedFor=who
+ if(dialog.open)dialog.close()
+ if(who&&['vendedora','vendedora_rastreio'].includes(usuarioLogado.tipo))setTimeout(()=>{if(canOpen()&&openedFor===who&&!dialog.open)button.click()},100)
+ }
+ button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
+ button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=654';dialog.showModal()}}
  function close(){if(!frame.contentWindow?.dbDirty||confirm('O rascunho ainda não foi salvo. Sair?'))dialog.close()}
  dialog.querySelector('button').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
