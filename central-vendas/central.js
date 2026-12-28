@@ -6,14 +6,19 @@ window.cvNotes=(()=>{
  if(!r.ok||d.error)throw Error(d.error||'Falha de conexão.')
  return d
  }
- function rows(data,finance){
+ function rows(data){
  return (data.rows||[]).map(x=>{
- const received=finance===x.financeiro,unread=received&&!x.lido
- return `<div style="padding:12px;margin:7px 0;border:1px solid #dddce9;border-left:4px solid ${unread?'#078471':'#dddce9'};background:${unread?'#f0fcf8':'white'};border-radius:10px;overflow-wrap:anywhere"><b>${unread?'Novo · ':''}${received?finance?esc(x.nome):'Financeiro':'Enviada para '+(finance?esc(x.nome):'o financeiro')}</b> · ${esc(x.login)} · ${new Date(x.criado).toLocaleString('pt-BR')}<p style="white-space:pre-wrap;margin:6px 0">${esc(x.mensagem)}</p>${unread?'<button type=button data-read="'+esc(x.id)+'">Marcar como lida</button>':''} ${received?'<button type=button data-reply="'+esc(x.carteira)+'">Responder</button>':''}</div>`
+ const unread=x.recebida&&!x.lido
+ return `<div style="padding:12px;margin:7px 0;border:1px solid #dddce9;border-left:4px solid ${unread?'#078471':'#dddce9'};background:${unread?'#f0fcf8':'white'};border-radius:10px;overflow-wrap:anywhere"><b>${unread?'Novo · ':''}${x.recebida?'De ':'Para '}${esc(x.nome)}</b> · ${new Date(x.criado).toLocaleString('pt-BR')}${x.resposta?quote(x.pergunta):''}<p style="white-space:pre-wrap;margin:6px 0">${esc(x.mensagem)}</p>${unread?'<button type=button data-read="'+esc(x.id)+'">Marcar como lida</button>':''} ${x.recebida?'<button type=button data-reply="'+esc(x.id)+'">Responder</button>':x.lido?'Lida':'Enviada'}</div>`
  }).join('')||'<p>Nenhuma mensagem.</p>'
  }
- return {esc,post,rows}
+ function quote(value){return '<blockquote style="border-left:3px solid #7568b2;background:#f2effb;padding:8px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere"><small>Em resposta a</small><br>'+esc(value)+'</blockquote>'}
+ function recipients(data){
+ return '<option value="">Escolha o destinatário</option>'+(data.people||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+' · '+(p.tipo==='financeiro'?'Financeiro':p.tipo==='gerente_rastreio'?'Gerência':'Vendas')+'</option>').join('')
+ }
+ return {esc,post,rows,quote,recipients}
 })()
+;
 ;
 
 let P={},pages=null,images=null; const
@@ -49,22 +54,37 @@ function updateCount(){
 }
 function mailPanel(){
  const n=mailbox.unread
- return `<article><div class=row><h2 class=grow>Financeiro · ${n} não lida(s)</h2><button class=primary onclick="writeFinance()">Escrever ao financeiro</button></div><div onclick="mailAction(event)">${window.cvNotes.rows({rows:mailbox.rows.filter(r=>!r.financeiro&&!r.lido)},false)}<details><summary style="cursor:pointer">Enviadas e lidas</summary>${window.cvNotes.rows({rows:mailbox.rows.filter(r=>r.financeiro||r.lido)},false)}</details></div></article>`
+ return `<article><div class=row><h2 class=grow>Mensagens da equipe · ${n} não lida(s)</h2><button class=primary onclick="composeNote()">Nova mensagem</button></div><div onclick="mailAction(event)">${window.cvNotes.rows({rows:mailbox.rows.filter(r=>r.recebida&&!r.lido)})}<details><summary style="cursor:pointer">Enviadas e lidas</summary>${window.cvNotes.rows({rows:mailbox.rows.filter(r=>!r.recebida||r.lido)})}</details></div></article>`
 }
 async function mailAction(e){
  const d=e.target.dataset
- if(d.reply)return writeFinance()
- if(d.read)try{feedEpoch++;const target=db,r=await call('messages',{payload:{action:'read',id:d.read,ref:team().ref}});if(db===target){mailbox=r;draw();updateCount()}}catch(err){alert(err.message)}
+ if(d.reply)return composeNote(d.reply)
+ if(d.read)try{feedEpoch++;const target=db,r=await call('messages',{payload:{action:'read',id:d.read}});if(db===target){mailbox=r;draw();updateCount()}}catch(err){alert(err.message)}
 }
-function writeFinance(){
- modal('Mensagem ao financeiro','<label>Mensagem de '+esc(team().name)+'<textarea id=noteText maxlength=1200 required rows=5 style="width:100%"></textarea></label>','sendNote()')
+async function composeNote(reply){
+ const parentNote=reply&&mailbox.rows.find(r=>r.id===reply&&r.recebida)
+ if(reply&&!parentNote)return alert('Atualize as mensagens antes de responder.')
+ if(!mailbox.people){
+ try{mailbox=await call('messages',{payload:{action:'list'}})}catch(e){return alert(e.message)}
+ }
+ const dest=parentNote?'<b>Para '+esc(parentNote.nome)+'</b>'+window.cvNotes.quote(parentNote.mensagem):'<label>Destinatário<select id=noteDest required>'+window.cvNotes.recipients(mailbox)+'</select></label>'
+ modal(reply?'Responder':'Nova mensagem',dest+'<label>Mensagem<textarea id=noteText maxlength=1200 required rows=5 style="width:100%"></textarea></label>','sendNote()')
  $('modal').querySelector('.primary').textContent='Enviar'
  $('modal').dataset.request=crypto.randomUUID()
+ $('modal').dataset.reply=reply||''
 }
 async function sendNote(){
- const message=$('noteText').value.trim()
- if(message)await actionSale({action:'send',message})
+ const message=$('noteText').value.trim(),reply=$('modal').dataset.reply,to=$('noteDest')?.value
+ if(!message||(!reply&&!to))return alert('Confira o destinatário e a mensagem.')
+ if(busy)return
+ busy=true;feedEpoch++
+ try{
+ mailbox=await call('messages',{payload:{action:'send',message,to,reply,request:$('modal').dataset.request}})
+ $('modal').close();draw();notifyPanel('Mensagem enviada')
+ }catch(e){alert(e.message)}
+ finally{busy=false}
 }
+
 async function actionSale(payload){
  if(busy)return
  busy=true;feedEpoch++
@@ -179,7 +199,7 @@ async function checkFeed(manual=false){
  if(target!==db||epoch!==feedEpoch||busy)return
  let alerts=[]
  if(d.messages){
- if(d.messages.unread>mailbox.unread)alerts.push('Mensagem do financeiro')
+ if(d.messages.unread>mailbox.unread)alerts.push('Nova mensagem da equipe')
  else if(JSON.stringify(mailbox)!==JSON.stringify(d.messages))manual=true
  mailbox=d.messages
  }
@@ -1241,4 +1261,4 @@ load()
 setInterval(()=>checkFeed(),45000)
 $('modal').addEventListener('close',()=>{if(tab===0&&ready&&!$('modal').open)draw()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFeed()})
-Object.defineProperty(window,'dbDirty',{get:()=>busy||Object.values(db.drafts).some(x=>Object.keys(x.items).length)})
+Object.defineProperty(window,'dbDirty',{get:()=>busy||!!($('modal').open&&$('noteText')?.value.trim())||Object.values(db.drafts).some(x=>Object.keys(x.items).length)})
