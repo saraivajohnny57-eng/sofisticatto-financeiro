@@ -47,7 +47,7 @@ function freightRow(q,i){
 }
 let mailbox={unread:0,rows:[]},logRows=[],logPeople=[],logPage=0,logSeq=0
 function updateCount(){
- const pending=db.inbox.reduce((n,x)=>n+x.dados.groups.filter(g=>!orders().some(o=>o.ticket===x.chave.slice(-36)&&cleanDoc(o.doc)===g.doc)).length,0)
+ const pending=db.inbox.reduce((n,x)=>n+(x.dados.rejected?[]:x.dados.groups).filter(g=>!orders().some(o=>o.ticket===x.chave.slice(-36)&&cleanDoc(o.doc)===g.doc)).length,0)
  const count=pending+mailbox.unread+quotes.length
  if(window.parent&&window.parent!==window)window.parent.postMessage({cvTotal:count},location.origin)
  if($('cvCount'))$('cvCount').textContent=count?' · '+count:''
@@ -195,7 +195,7 @@ async function checkFeed(manual=false){
  const target=db,epoch=feedEpoch
  polling=true
  try{
- const d=await call('feed',{sid,latest:db.newest||db.inbox[0]?.chave||''})
+ const d=await call('feed',{sid,latest:db.newest||db.inbox[0]?.chave||'',flowStamp:db.flowStamp||''})
  if(target!==db||epoch!==feedEpoch||busy)return
  let alerts=[]
  if(d.messages){
@@ -204,13 +204,16 @@ async function checkFeed(manual=false){
  mailbox=d.messages
  }
  
+ if(d.flowStamp)db.flowStamp=d.flowStamp
+ if(d.flows){let changed=false;for(const f of d.flows){const o=db.orders.find(x=>x.id===f.id);if(o&&JSON.stringify(o.flow)!==JSON.stringify(f.flow)){Object.assign(o,f);changed=true}}if(changed){alerts.push('Andamento de pedido atualizado');manual=true}}
  if(d.inbox){db.newest=d.inbox[0]?.chave
  const fresh=d.inbox.filter(r=>!db.inbox.some(x=>x.chave===r.chave))
  if(fresh.length){
- alerts.push(fresh.length===1?'Novo pedido da vitrine':fresh.length+' novos pedidos da vitrine')
+ alerts.push(fresh.some(x=>x.dados.parent)?'Novo complemento da vitrine':fresh.length===1?'Novo pedido da vitrine':fresh.length+' novos pedidos da vitrine')
  if(tab===3||$('modal').open)db.inbox.push(...fresh)
  else db.inbox=d.inbox
  }
+ for(const x of d.inbox){const old=db.inbox.find(y=>y.chave===x.chave);if(old)old.dados=x.dados}
  }
  if(d.quotes&&!(tab===0&&$('modal').open)){
  const stamp=JSON.stringify(d.quotes)
@@ -477,17 +480,18 @@ function findTicket(s){
 function inbox(){
  return '<article><div class=row><h2 class=grow>Solicitações da vitrine</h2><button onclick="load(sid,tab)">Atualizar</button></div><small>Últimas 100 · Confira o responsável e a razão social antes de aceitar. O CPF ou CNPJ informado não comprova identidade.</small><input placeholder="Protocolo, nome, WhatsApp ou CNPJ" oninput="findTicket(this.value)">'+ (db.inbox.map(({dados:d,chave,alterado},i)=>{
  let ticket=chave.slice(-36)
- return `<details class=item data-incoming><summary style="cursor:pointer"><b>${esc(d.contact)}</b> · ${d.groups.length} cadastro(s) · ${ticket.slice(0,8).toUpperCase()} · ${new Date(alterado).toLocaleString('pt-BR')}</summary><a target="_blank" rel=noopener href="https://wa.me/${d.phone.length<=11?'55':''}${d.phone}">WhatsApp ${esc(d.phone)}</a>${d.groups.map((g,j)=>{
+ return `<details class=item data-incoming><summary style="cursor:pointer"><b>${esc(d.contact)}</b> · ${d.parent?'Complemento do pedido '+d.parent:'Pedido novo'} · ${d.groups.length} cadastro(s) · ${ticket.slice(0,8).toUpperCase()} · ${new Date(alterado).toLocaleString('pt-BR')}</summary><a target="_blank" rel=noopener href="https://wa.me/${d.phone.length<=11?'55':''}${d.phone}">WhatsApp ${esc(d.phone)}</a>${d.groups.map((g,j)=>{
  let match=clients().filter(c=>cleanDoc(c.doc)===g.doc),done=orders().find(o=>o.ticket===ticket&&cleanDoc(o.doc)===g.doc)
- return `<div class=item><b>${esc(g.name)} · ${g.doc}</b><small>${g.lines.map(([k,q,n])=>q+' × '+k+' '+esc(n)).join('<br>')}</small>Estimativa ${money(g.lines.reduce((s,[k,q,n,u])=>s+Math.round(q*u/100),0))}<p>${done?'Pedido salvo · '+done.id:match.length===1?`Cadastro · ${esc(match[0].name)} <button onclick="take(${i},${j})">Conferir pedido</button>`:match.length?'Cadastro duplicado. Consulte a gerente.':'Sem vínculo nesta carteira. Confira com a gerente antes de cadastrar.'}</p></div>`
+ return `<div class=item><b>${esc(g.name)} · ${g.doc}</b><small>${g.lines.map(([k,q,n])=>q+' × '+k+' '+esc(n)).join('<br>')}</small>Estimativa ${money(g.lines.reduce((s,[k,q,n,u])=>s+Math.round(q*u/100),0))}<p>${d.rejected?'Complemento recusado':done?'Pedido salvo · '+done.id:match.length===1?`Cadastro · ${esc(match[0].name)} <button onclick="take(${i},${j})">Conferir pedido</button>`:match.length?'Cadastro duplicado. Consulte a gerente.':'Sem vínculo nesta carteira. Confira com a gerente antes de cadastrar.'}</p>${g.access?`<button onclick="copyOrderLink(${i},${j})">Copiar link privado do cliente</button>`:''}${d.parent&&!d.rejected&&!done?` <button onclick="rejectComp(${i})">Recusar complemento</button>`:''}</div>`
  }).join('')}</details>`
  }).join('')||'<p>Nenhuma solicitação recebida.</p>')+'</article>'
 }
 function take(i,j){
  let r=db.inbox[i],g=r.dados.groups[j],c=clients().find(c=>cleanDoc(c.doc)===g.doc)
+ if(r.dados.rejected)return alert('Complemento já recusado.')
  if(!c||g.lines.some(([k])=>!P[k]))return alert('Confira cadastro e produtos.')
  if(!confirm('Conferiu o contato e o CPF ou CNPJ de '+c.name+'? Abrir com os preços atuais substitui o rascunho.'))return
- db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),date:today(),cond:'',obs:''};prepareSale(c);go(2);paymentDialog()
+ db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),parent:r.dados.parent||null,date:today(),cond:'',obs:''};prepareSale(c);go(2);paymentDialog()
 }
 function field(k,t,v='',type='text',attrs=''){return '<label>'+t+'<input id="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attrs+'></label>'}
 function modal(t,body,action){$('modal').innerHTML='<h2>'+t+'</h2><form onsubmit="event.preventDefault();'+action+'">'+body+'<div class=row><button type=button onclick="$(\'modal\').close()">Fechar</button>'+(action?'<button class=primary>Salvar</button>':'')+'</div></form>';$('modal').showModal()}
@@ -501,13 +505,13 @@ function prepareSale(c){
  delete a.pct
  const rate=clientRate(c)
  if(rate!=null)a.pct=rate
- Object.assign(a,{client:c?.id||'',forDoc:cleanDoc(c?.doc),payment:'',cond:'',obs:last?.obs||'',asked:false})
+ Object.assign(a,{client:c?.id||'',forDoc:cleanDoc(c?.doc),payment:'',cond:'',obs:(last?.obs||'').replace(/^COMPLEMENTO \d+\s*/,''),asked:false})
 }
 function start(id){
  const a=draft(),c=clients().find(c=>c.id===id)
  if(a.client!==id){
  if((entries().length||a.payment||a.obs||a.cond)&&!confirm('Trocar de cliente? Os produtos ficam no rascunho. O vínculo da solicitação, o desconto e os dados de pagamento e observações serão redefinidos.')){draw();return}
- delete a.ticket;delete a.pct;prepareSale(c)
+ delete a.ticket;delete a.parent;delete a.pct;prepareSale(c)
  }
  go(2)
  if(c&&entries().length&&!a.asked)paymentDialog()
@@ -596,15 +600,15 @@ function applyPayment(){
 function awaitingSales(){
  let rows=[]
  db.inbox.forEach(({dados:d,chave},i)=>d.groups.forEach((g,j)=>{
- if(orders().some(o=>o.ticket===chave.slice(-36)&&cleanDoc(o.doc)===g.doc))return
+ if(d.rejected||orders().some(o=>o.ticket===chave.slice(-36)&&cleanDoc(o.doc)===g.doc))return
  const matches=clients().filter(c=>cleanDoc(c.doc)===g.doc)
  const estimate=g.lines.reduce((s,[k,q,n,u])=>s+Math.floor((q*u+50)/100),0)
- rows.push(`<div class="item row"><div class=grow><b>${esc(g.name)}</b><small>${esc(g.doc)} · ${esc(d.contact)} · ${esc(d.phone)}</small></div><strong>${money(estimate)}</strong>${matches.length===1?`<button class=primary onclick="take(${i},${j})">Conferir e definir pagamento</button>`:'<button onclick="go(3)">Conferir cadastro</button>'}</div>`)
+ rows.push(`<div class="item row"><div class=grow><b>${esc(g.name)}${d.parent?' · Complemento de '+d.parent:''}</b><small>${esc(g.doc)} · ${esc(d.contact)} · ${esc(d.phone)}</small></div><strong>${money(estimate)}</strong>${matches.length===1?`<button class=primary onclick="take(${i},${j})">Conferir e definir pagamento</button>`:'<button onclick="go(3)">Conferir cadastro</button>'}</div>`)
  }))
  return rows.length?`<article><h3>Pedidos da vitrine aguardando conferência (${rows.length})</h3><small>Valores estimados. Confira o contato e o documento antes de prosseguir.</small>${rows.slice(0,5).join('')}${rows.length>5?'<button onclick="go(3)">Ver todas as solicitações</button>':''}</article>`:''
 }
 function separation(key,customer=false){
- const o=pending,part=partFor(o,key);if(!part)return;const c=clients().find(c=>c.id===o.client&&cleanDoc(c.doc)===cleanDoc(o.doc))
+ const o=pending,part=partFor(o,key);if(o.flow&&['orcamento','cancelado'].includes(o.flow.at(-1).status))return alert('Confirme o aceite do orçamento antes de gerar a separação.');if(!part)return;const c=clients().find(c=>c.id===o.client&&cleanDoc(c.doc)===cleanDoc(o.doc))
  const items=part.lines.slice().sort((a,b)=>Number(a[0])-Number(b[0]))
  modal(customer?'Lista de conferência do cliente':'Lista de separação',`<div class=pick>${printHeader(o,part.label)}<b>${customer?'Conferência de recebimento':'Separação interna'} · ${part.label}</b>
  <small>Conferência interna · Sem valor fiscal · Não comprova pagamento</small>
@@ -646,7 +650,8 @@ if(!c||![11,14].includes(cleanDoc(c.doc).length))return alert('Selecione um cada
 if(entries().length&&!sameCondition(a))return paymentDialog()
 if(!entries().length||!a.date||!/^\d{1,8}$/.test(a.cond))return alert('Escolha cliente, produtos, data e código de condição.')
 if(/[|\r\n]/.test(a.obs))return alert('Use uma linha sem o caractere |.')
-pending={payment:a.payment,ticket:a.ticket,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs:a.obs,total:total(),support:entries().filter(([k])=>isSupport(k)).map(([k])=>k),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
+const obs=a.parent?('COMPLEMENTO '+a.parent+(a.obs?' '+a.obs.replace(/^COMPLEMENTO \d+\s*/,''):'' )).trim():a.obs;if(obs.length>120)return alert('A observação do complemento, incluindo a referência, deve ter até 120 caracteres.')
+pending={payment:a.payment,ticket:a.ticket,parent:a.parent||null,pct:a.pct,id:Date.now(),sid,client:c.id,name:c.name,doc:c.doc,code:team().code,seller:team().name,date:a.date,cond:a.cond,obs,total:total(),support:entries().filter(([k])=>isSupport(k)).map(([k])=>k),lines:entries().map(([k,q])=>[k,q,P[k][0],unit(k)/10000,subtotal(k,q)])}
 if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(txt(pending)))return alert('Remova emojis e caracteres incompatíveis com o TXT.')
 detail(pending,true)}
 function orderParts(o){
@@ -660,15 +665,55 @@ function printBudget(){
  const o=pending
  modal('Orçamento do cliente',printHeader(o,'Orçamento comercial')+orderParts(o).map(p=>'<h3>'+p.label+'</h3><table class="orderprint"><thead><tr><th>Cód.</th><th>Produto</th><th>Qtd.</th><th>Unitário</th><th>Total</th></tr></thead><tbody>'+p.lines.map(([k,q,n,u,c])=>'<tr><td>'+esc(k)+'</td><td>'+esc(n)+'</td><td>'+q+'</td><td>R$ '+dec(u,4)+'</td><td>'+money(c)+'</td></tr>').join('')+'</tbody></table><p class="doctotal">Subtotal '+p.label+': '+money(p.total)+'</p>').join('')+'<div class="total">Total do orçamento '+money(o.total)+'</div><p><b>Pagamento:</b> '+esc(o.payment||'A confirmar')+'</p><small>Frete e disponibilidade sujeitos à confirmação. Orçamento sem valor fiscal; não comprova pagamento.</small><p><button type="button" onclick="window.print()">Imprimir / salvar PDF</button> <button type="button" onclick="detail(pending,$(\'modal\').dataset.fresh===\'1\')">Voltar</button></p>','')
 }
-function detail(o,fresh=false){pending=o;$('modal').dataset.fresh=fresh?'1':'0';modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição C&amp;S '+esc(o.cond)+'</p><p>Pagamento · '+esc(o.payment||'Não informado')+'</p>'+orderParts(o).map(p=>'<h3>'+p.label+'</h3>'+p.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<p><b>Subtotal: '+money(p.total)+'</b></p>').join('')+'<div class=total>Total '+money(o.total)+'</div><p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT por grupo</summary>'+orderParts(o).map(p=>'<h4>'+p.label+'</h4><pre>'+esc(txt(partOrder(o,p)))+'</pre>').join('')+'</details><p></p><div class=row><button type=button onclick="printBudget()">Orçamento do cliente</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':orderParts(o).map(p=>'<button type=button class=go onclick="download(\''+p.key+'\')">TXT · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\')">Separação · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\',true)">Conferência cliente · '+p.label+'</button>').join('')+'<button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
+function detail(o,fresh=false){pending=o;$('modal').dataset.fresh=fresh?'1':'0';modal('Conferência do pedido','<b>'+esc(o.name)+'</b> · '+esc(o.doc)+'<p>'+esc(o.seller)+' · '+o.code+' · '+br(o.date)+' · Condição C&amp;S '+esc(o.cond)+'</p><p>Pagamento · '+esc(o.payment||'Não informado')+'</p>'+orderParts(o).map(p=>'<h3>'+p.label+'</h3>'+p.lines.map(([k,q,n,u,c])=>'<div class=item>'+k+' · '+esc(n)+'<br>'+q+' × R$ '+dec(u,4)+' = '+money(c)+'</div>').join('')+'<p><b>Subtotal: '+money(p.total)+'</b></p>').join('')+'<div class=total>Total '+money(o.total)+'</div>'+(!fresh?flowPanel(o):o.parent?'<p><b>Complemento do pedido '+o.parent+'</b></p>':'')+'<p>'+esc(o.obs)+'</p><div class=note>Teste em ambiente de homologação. Confira cliente, frete, condição e totais no C&S antes de gravar. O modelo só demonstrou CPF.</div><details><summary>Prévia do TXT por grupo</summary>'+orderParts(o).map(p=>'<h4>'+p.label+'</h4><pre>'+esc(txt(partOrder(o,p)))+'</pre>').join('')+'</details><p></p><div class=row><button type=button onclick="printBudget()">Orçamento do cliente</button><button type=button onclick="proposal()">Copiar proposta</button>'+(fresh?'<button type=button class=primary onclick="commit()">Salvar pedido</button>':orderParts(o).map(p=>'<button type=button class=go onclick="download(\''+p.key+'\')">TXT · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\')">Separação · '+p.label+'</button><button type=button onclick="separation(\''+p.key+'\',true)">Conferência cliente · '+p.label+'</button>').join('')+'<button type=button onclick="repeat()">Repetir pedido</button>')+'</div><p></p>','')}
 async function proposal(){
  let o=pending,msg=['Olá, '+o.name+'! Segue a proposta da Sofisticatto para sua conferência.',...orderParts(o).flatMap(p=>[p.label,...p.lines.map(([k,q,n,u,c])=>q+' un. • '+n+' — '+money(c)),'Subtotal '+money(p.total)]),'Total do orçamento '+money(o.total),...(o.payment?['Pagamento · '+o.payment]:[]),'Pode confirmar os itens e o endereço de entrega?','Atendimento • '+o.seller].join('\n')
  try{await navigator.clipboard.writeText(msg);alert('Proposta copiada para colar no WhatsApp. Nenhuma mensagem foi enviada.')}catch{prompt('Copie a proposta para o WhatsApp',msg)}
 }
-function commit(){const o=pending;send('order',{order:o},()=>{db.orders.unshift(o);delete db.drafts[sid];save();$('modal').close();go(3);if(!$('modal').open)detail(o)})}
-function download(key){const p=partFor(pending,key);if(!p)return;const content=txt(partOrder(pending,p));if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(content))return alert('Há caracteres incompatíveis com o TXT. Confira o pedido.');let a=document.createElement('a');a.download='TESTE-CS-'+pending.id+'-'+p.key+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(content,s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+function commit(){const o=pending;send('order',{order:o},res=>{Object.assign(o,res.order||{});db.orders.unshift(o);delete db.drafts[sid];save();$('modal').close();go(3);if(!$('modal').open)detail(o)})}
+function download(key){if(pending.flow&&['orcamento','cancelado'].includes(pending.flow.at(-1).status))return alert('Confirme o aceite do orçamento antes de exportar. Pedido cancelado não pode ser exportado.');const p=partFor(pending,key);if(!p)return;const content=txt(partOrder(pending,p));if(/[^\x20-\x7e\xa0-\xff\r\n]/.test(content))return alert('Há caracteres incompatíveis com o TXT. Confira o pedido.');let a=document.createElement('a');a.download='TESTE-CS-'+(pending.parent?'COMPLEMENTO-'+pending.parent+'-':'')+pending.id+'-'+p.key+'.txt';a.href=URL.createObjectURL(new Blob([Uint8Array.from(content,s=>s.charCodeAt(0))],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 function repeat(){if(entries().length&&!confirm('Substituir o rascunho atual e usar o desconto vigente do cliente?'))return;db.drafts[sid]={client:pending.client,date:today(),items:Object.fromEntries(pending.lines.map(([k,q])=>[k,q])),obs:'',cond:''};const c=clients().find(c=>c.id===pending.client&&cleanDoc(c.doc)===cleanDoc(pending.doc));prepareSale(c);save();$('modal').close();go(2);if(c)paymentDialog()}
-function historyView(){return inbox()+'<article><h2>Pedidos da carteira</h2>'+(orders().map(o=>'<div class="row item"><div class=grow>'+esc(o.name)+'<small>'+esc(o.doc)+' · '+(o.ticket?esc(o.ticket.slice(0,8).toUpperCase())+' · ':'')+br(o.date)+' · '+o.lines.length+' itens · '+o.code+'</small></div><strong>'+money(o.total)+'</strong><button onclick="detail(orders().find(o=>o.id==='+o.id+'))">Ver / TXT</button></div>').join('')||'Os pedidos salvos aparecem aqui para impressão, repetição e exportação.')+'</article>'}
+
+const FLOW_NAMES={aguardando:'Aguardando liberação do orçamento',orcamento:'Orçamento liberado · aguardando confirmação',confirmado:'Pedido confirmado',separacao:'Em separação',pronto:'Pronto para coleta',coletado:'Pedido coletado',transporte:'Em transporte',entregue:'Entregue',cancelado:'Cancelado'};
+const FLOW_NEXT={orcamento:['confirmado','cancelado'],confirmado:['separacao','cancelado'],separacao:['pronto','cancelado'],pronto:['coletado','cancelado'],coletado:['transporte','entregue'],transporte:['entregue']};
+function flowLabel(s){return FLOW_NAMES[s]||'Sem andamento'}
+function flowPanel(o){
+ if(!o.flow?.length)return '';
+ const current=o.flow.at(-1).status;
+ return '<section class="item"><h3>'+(o.parent?'Complemento de '+o.parent:'Andamento do pedido')+'</h3><b>'+esc(flowLabel(current))+'</b><details><summary>Histórico de alterações</summary>'+o.flow.map(x=>'<p>'+esc(flowLabel(x.status))+' · '+new Date(x.at).toLocaleString('pt-BR')+' · '+(x.actor==='cliente'?'Cliente':'Equipe')+'</p>').join('')+'</details><div class=row>'+ (FLOW_NEXT[current]||[]).map(x=>'<button type=button onclick="advanceFlow(\''+x+'\')">'+esc(x==='confirmado'?'Confirmar aceite recebido do cliente':flowLabel(x))+'</button>').join('')+'</div>'+(o.shipment?'<p class=note>Rastreio vinculado. O cliente verá as atualizações registradas na logística.</p>':['confirmado','separacao','pronto','coletado','transporte'].includes(current)?'<p><button type=button onclick="bindTracking()">Vincular rastreio por NF</button></p>':'')+'<small>Atualize coleta e transporte somente após confirmação real. Exportar TXT não altera o andamento.</small></section>'
+}
+async function bindTracking(){
+ if(busy)return;const o=pending,nf=prompt('Digite o número exato da NF deste pedido, já cadastrada no rastreio da logística.');
+ if(!nf||!/^\d{1,15}$/.test(nf.trim()))return;
+ if(!confirm('Confirma que esta NF corresponde a este pedido e cliente? O acompanhamento será visível ao cliente.'))return;
+ busy=true;try{const d=await call('linkTracking',{sid,id:o.id,nf:nf.trim(),verified:true});Object.assign(o,d.order);detail(o);alert('Rastreio vinculado.')}catch(e){alert(e.message)}finally{busy=false}await load(sid,3)
+}
+async function advanceFlow(status){
+ if(busy)return
+ const o=pending,expected=o.flow.at(-1).status
+ const verified=['coletado','transporte','entregue'].includes(status);
+ const question=status==='confirmado'?'Confirma que o cliente aceitou este orçamento por outro canal?':verified?'Confirma que esta etapa foi efetivamente informada pela expedição/transportadora?':'Confirma a alteração para '+flowLabel(status)+'?';
+ if(!confirm(question))return
+ busy=true
+ try{const d=await call('flowUpdate',{sid,id:o.id,expected,status,verified});const saved=d.order;const old=db.orders.find(x=>x.id===saved.id);if(old)Object.assign(old,saved);Object.assign(o,saved);detail(o)}
+ catch(e){alert(e.message)}
+ finally{busy=false}
+ // Recarregar a versão inteira sem perder o rascunho.
+ await load(sid,3)
+}
+async function rejectComp(i){
+ const x=db.inbox[i];if(!x?.dados?.parent||!confirm('Recusar este complemento? O cliente verá o cancelamento.'))return;
+ if(busy)return;busy=true;
+ try{await call('rejectComplement',{sid,request:x.chave.slice(-36)})}catch(e){alert(e.message)}finally{busy=false}
+ await load(sid,3)
+}
+async function copyOrderLink(i,j){
+ const x=db.inbox[i],g=x?.dados?.groups[j];if(!g?.access)return;
+ const url=new URL('pedido.html',location.href);url.hash=sid+'.'+x.chave.slice(-36)+'.'+g.access
+ try{await navigator.clipboard.writeText(url.href);alert('Link privado copiado. Envie somente ao cliente correspondente.')}catch{prompt('Copie o link privado do cliente',url.href)}
+}
+
+function historyView(){return inbox()+'<article><h2>Pedidos da carteira</h2>'+(orders().map(o=>'<div class="row item"><div class=grow>'+esc(o.name)+'<small>'+esc(o.doc)+' · '+(o.parent?'Complemento '+o.parent+' · ':'')+(o.flow?esc(flowLabel(o.flow.at(-1).status))+' · ':'')+(o.ticket?esc(o.ticket.slice(0,8).toUpperCase())+' · ':'')+br(o.date)+' · '+o.lines.length+' itens · '+o.code+'</small></div><strong>'+money(o.total)+'</strong><button onclick="detail(orders().find(o=>o.id==='+o.id+'))">Ver / TXT</button></div>').join('')||'Os pedidos salvos aparecem aqui para impressão, repetição e exportação.')+'</article>'}
 
 const enc=new TextEncoder(),decode=b=>new TextDecoder().decode(b)
 function zip(files){
@@ -959,17 +1004,17 @@ async function submitCart(btn){
  }
  if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
  request??=crypto.randomUUID();persistCart()
- const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
+ let sentLinks=[];const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){
  submitting=true;btn.disabled=true;btn.textContent='Enviando…';el('pop').inert=true;el('pop').oncancel=e=>e.preventDefault()
  try{
  const response=await fetch('/api/integracoes?action=central-vendas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'receive',token:location.hash.slice(1),request,companies:groups,contact:contact.trim(),phone})})
- const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.')
+ const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.');sentLinks=Array.isArray(r.links)?r.links:[]
  }catch(e){btn.disabled=false;btn.textContent='Tentar novamente';return alert(e.message)}
  finally{el('pop').inert=false;el('pop').oncancel=null;submitting=false}
  const confirmedRequest=request;basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();request=confirmedRequest
  }
- pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p><textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
+ pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p>'+sentLinks.filter(x=>x.access).map(x=>'<p><a class=send href="pedido.html#'+safe(x.access)+'" target="_blank" rel="noopener">Acompanhar pedido · '+safe(x.name)+'</a></p>').join('')+(sentLinks.length?'<p>Guarde o link privado de acompanhamento. Compartilhe somente com quem é responsável pelo pedido.</p>':'')+'<textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
  request=null
 }
 el('store').addEventListener('click',e=>{

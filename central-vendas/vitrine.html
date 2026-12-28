@@ -221,17 +221,17 @@ async function submitCart(btn){
  }
  if(!confirm('Conferiu os dados de '+groups.length+' cadastro(s) e a estimativa de '+fmt(groups.reduce((s,c)=>s+estimate(c),0))+'?'))return
  request??=crypto.randomUUID();persistCart()
- const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
+ let sentLinks=[];const msg=['Pedido '+request.slice(0,8).toUpperCase()+' · '+contact+' · '+phone,...groups.flatMap(c=>[c.name+' · '+c.doc,...Object.entries(c.items).map(([k,q])=>q+' × '+k+' '+items[k][0]),'Estimativa '+fmt(estimate(c))])].join('\n')
  if(online){
  submitting=true;btn.disabled=true;btn.textContent='Enviando…';el('pop').inert=true;el('pop').oncancel=e=>e.preventDefault()
  try{
  const response=await fetch('/api/integracoes?action=central-vendas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'receive',token:location.hash.slice(1),request,companies:groups,contact:contact.trim(),phone})})
- const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.')
+ const r=await response.json();if(!response.ok||r.request!==request)throw Error(r.error||'Falha ao confirmar o envio.');sentLinks=Array.isArray(r.links)?r.links:[]
  }catch(e){btn.disabled=false;btn.textContent='Tentar novamente';return alert(e.message)}
  finally{el('pop').inert=false;el('pop').oncancel=null;submitting=false}
  const confirmedRequest=request;basket={};companies=[{name:'',doc:'',items:basket}];contact=mobile='';request=null;persistCart();render();request=confirmedRequest
  }
- pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p><textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
+ pop('<h2>'+(online?'Solicitação recebida':'Resumo para enviar')+'</h2><b>Protocolo '+request.slice(0,8).toUpperCase()+'</b><p>'+(online?'Aguarde a conferência de '+safe(name)+'. Guarde este protocolo.':'Envie a mensagem à vendedora. Esta cópia não registra o pedido no portal.')+'</p>'+sentLinks.filter(x=>x.access).map(x=>'<p><a class=send href="pedido.html#'+safe(x.access)+'" target="_blank" rel="noopener">Acompanhar pedido · '+safe(x.name)+'</a></p>').join('')+(sentLinks.length?'<p>Guarde o link privado de acompanhamento. Compartilhe somente com quem é responsável pelo pedido.</p>':'')+'<textarea readonly rows=7>'+safe(msg)+'</textarea>'+(wa?'<p><a class=send target=_blank rel=noopener href="'+wa+'?text='+encodeURIComponent(online?'Olá! Enviei o pedido '+request.slice(0,8).toUpperCase():msg)+'">Abrir WhatsApp</a></p>':''))
  request=null
 }
 el('store').addEventListener('click',e=>{
