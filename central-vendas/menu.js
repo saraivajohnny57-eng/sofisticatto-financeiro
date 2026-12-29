@@ -62,7 +62,7 @@
  if(who&&['vendedora','vendedora_rastreio'].includes(usuarioLogado.tipo))setTimeout(()=>{if(canOpen()&&openedFor===who&&!dialog.open)button.click()},100)
  }
  button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
- button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=667';rail.classList.remove('wide');dialog.showModal();buildRail()}}
+ button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=668';rail.classList.remove('wide');dialog.showModal();buildRail()}}
  function close(){if(!frame.contentWindow?.dbDirty||confirm('O rascunho ainda não foi salvo. Sair?'))dialog.close()}
  dialog.firstElementChild.querySelector('button').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
