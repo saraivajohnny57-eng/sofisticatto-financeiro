@@ -22,7 +22,7 @@ const pub=(op,b={})=>mod.publicOp(req,res,{op,...b},ctx),staff=(op,b={})=>mod.st
  assert.equal((await staff('customerStatus')).active,false);
  await assert.rejects(mod.staffOp({op:'customerInvite',client:C,kind:'create'},{...ctx,rep:{ref:X}}));
  let {invite}=await staff('customerInvite',{kind:'create'});assert.equal(invite.length,64);assert.notEqual(rec.invite_hash,invite);
- const pw='Minha frase secreta 2026';
+ const pw='1020adm'; assert(mod.passOk('az6u7x',DOC));assert(!mod.passOk('abc12',DOC));assert(!mod.passOk('123456',DOC));assert(!mod.passOk('senha123',DOC));
  await assert.rejects(pub('customerRedeem',{doc:DOC,invite,password:'123456',phone:'62999999999'}));
  await pub('customerRedeem',{doc:DOC,invite,password:pw,phone:'62988888888'});
  assert(!rec.password_hash.includes(pw));assert.equal(rec.invite_hash,null);assert.equal(rec.pending_phone,'62988888888');
