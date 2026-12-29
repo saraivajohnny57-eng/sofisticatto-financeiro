@@ -33,6 +33,7 @@
  }
  const toggle=item('☰','Menu do portal',()=>toggle.setAttribute('aria-expanded',rail.classList.toggle('wide')))
  toggle.setAttribute('aria-expanded',rail.classList.contains('wide'))
+ let exitLink=null
  for(const original of document.querySelectorAll('.sidebar .menu button,.sidebar button.logout')){
  if(original.hidden||original.disabled||getComputedStyle(original).display==='none'||getComputedStyle(original).visibility==='hidden'||!original.getClientRects().length)continue
  const label=original.title||original.getAttribute('aria-label')||original.textContent.trim()
@@ -44,8 +45,10 @@
  close();if(!dialog.open)original.click()
  })
  if(original===button)link.setAttribute('aria-current','page')
+ if(original.matches('.logout'))exitLink=link
  }
- item('▶','Tutorial',()=>{rail.classList.remove('wide');frame.contentWindow?.go?.(10)})
+ const tutorialLink=item('▶','Tutorial',()=>{rail.classList.remove('wide');frame.contentWindow?.go?.(10)})
+ if(exitLink)rail.insertBefore(tutorialLink,exitLink)
  }
  const changes=new MutationObserver(()=>{if(dialog.open)buildRail()})
  changes.observe(button.parentElement,{subtree:true,attributes:true,attributeFilter:['hidden','disabled','style','class']})
@@ -59,7 +62,7 @@
  if(who&&['vendedora','vendedora_rastreio'].includes(usuarioLogado.tipo))setTimeout(()=>{if(canOpen()&&openedFor===who&&!dialog.open)button.click()},100)
  }
  button.style.display=canOpen()?'flex':'none';if(!canOpen()&&dialog.open)dialog.close()}
- button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=661';rail.classList.remove('wide');dialog.showModal();buildRail()}}
+ button.onclick=()=>{if(canOpen()){frame.src='/central-vendas/central.html?v=662';rail.classList.remove('wide');dialog.showModal();buildRail()}}
  function close(){if(!frame.contentWindow?.dbDirty||confirm('O rascunho ainda não foi salvo. Sair?'))dialog.close()}
  dialog.firstElementChild.querySelector('button').onclick=close
  dialog.oncancel=e=>{e.preventDefault();close()}
