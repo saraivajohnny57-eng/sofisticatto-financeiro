@@ -212,7 +212,7 @@ async function checkFeed(manual=false){
  const d=await call('feed',{sid,latest:db.newest||db.inbox[0]?.chave||'',flowStamp:db.flowStamp||''})
  if(target!==db||epoch!==feedEpoch||busy)return
  let alerts=[]
- if(Array.isArray(d.customerNotices)){if(JSON.stringify(customerNotices)!==JSON.stringify(d.customerNotices)){if(d.customerNotices.length>customerNotices.length)alerts.push('Solicitação de acesso de cliente');manual=true}customerNotices=d.customerNotices}
+ if(Array.isArray(d.customerNotices)){if(JSON.stringify(customerNotices)!==JSON.stringify(d.customerNotices)){if(d.customerNotices.some(r=>(r.first||r.reset)&&!customerNotices.some(x=>x.id===r.id&&x.first===r.first&&x.reset===r.reset)))alerts.push('Acesso de cliente aguardando liberação');else if(d.customerNotices.length>customerNotices.length)alerts.push('Solicitação de acesso de cliente');manual=true}customerNotices=d.customerNotices}
  if(d.messages){
  if(d.messages.unread>mailbox.unread)alerts.push('Nova mensagem da equipe')
  else if(JSON.stringify(mailbox)!==JSON.stringify(d.messages))manual=true
@@ -237,7 +237,7 @@ async function checkFeed(manual=false){
  }
  updateCount();feedError=d.quotes?(d.messages?'':'Avisos indisponíveis. Confira a carteira.'):'Não foi possível atualizar os fretes. Tente novamente.'
  lastPoll='Atualizado às '+new Date().toLocaleTimeString('pt-BR')
- if(alerts.length&&(tab!==0||lastPoll&&manual===false))notifyPanel(alerts.join(' · '))
+ if(alerts.length&&(tab!==0||manual===false||alerts.some(x=>x.includes('Acesso de cliente'))))notifyPanel(alerts.join(' · '))
  if(tab===0&&!$('modal').open){
  if(alerts.length||manual||!$('feedTime')||$('feedTime').textContent.includes('Buscando')||$('feedTime').textContent.startsWith('Falha')||$('feedTime').textContent.startsWith('Não foi'))draw()
  else if($('feedTime'))$('feedTime').textContent=feedError||lastPoll
@@ -455,9 +455,9 @@ function saveRate(id,reset){
 }
 function customerAccessPanel(){
  if(!customerNotices.length)return '';
- return '<article><h2>Acessos de clientes · '+customerNotices.length+' pendência(s)</h2>'+customerNotices.map(r=>{
- const c=clients().find(x=>x.id===r.id);if(!c)return '';
- return '<div class="item row"><div class=grow><b>'+esc(c.name)+'</b><small>'+[r.reset?'Solicitação de nova senha':'',r.phone?'WhatsApp informado aguardando conferência: '+esc(r.phone):''].filter(Boolean).join(' · ')+'</small></div><button onclick="customerAccessModal(\''+c.id+'\')">Gerenciar acesso</button></div>'
+ return '<article style="border-left:4px solid #b37919"><h2>Acessos de clientes · '+customerNotices.length+' pendência(s)</h2><p>Confira o contato cadastrado antes de liberar. O aviso permanece até o cliente cadastrar a senha.</p>'+customerNotices.map(r=>{
+ const c=clients().find(x=>x.id===r.id);if(!c)return '<div class=row><span class=grow>Solicitação de cliente da carteira. Atualize a lista para abrir.</span><button onclick="load(sid,0)">Atualizar carteira</button></div>';
+ return '<div class="item row"><div class=grow><b>'+esc(c.name)+'</b><small>'+[r.first?'Primeiro acesso aguardando liberação':r.reset?'Solicitação de nova senha':'',r.phone?'WhatsApp informado aguardando conferência: '+esc(r.phone):''].filter(Boolean).join(' · ')+'</small></div><button onclick="customerAccessModal(\''+c.id+'\')">'+(r.first?'Liberar acesso':'Gerenciar acesso')+'</button></div>'
  }).join('')+'</article>'
 }
 async function customerAccessModal(id){
@@ -467,7 +467,7 @@ async function customerAccessModal(id){
  const d=await call('customerStatus',{sid,client:id});
  if(sid!==selected)return;
  const kind=d.active?'reset':'create';
- modal('Área do cliente','<p><b>'+esc(c.name)+'</b></p><p>'+ (d.active?'Acesso já cadastrado.':'Ainda não possui senha.')+'</p>'+(d.reset?'<p>O cliente solicitou uma nova senha.</p>':'')+(d.pendingPhone?'<p>WhatsApp informado: <b>'+esc(d.pendingPhone)+'</b>. Confirme com o cliente por um contato conhecido antes de atualizar o cadastro. <button type=button onclick="editClient(\''+id+'\')">Editar cadastro</button> <button type=button onclick="reviewCustomerPhone(\''+id+'\')">Marcar conferido</button></p>':'')+'<p>Envie o link somente ao contato que você já conhece e conferiu. Ele é individual, temporário e de uso único. Não peça a senha ao cliente.</p>'+(d.hasPhone?'<div class=row><button class=primary type=button onclick="issueCustomerLink(\''+id+'\',\''+kind+'\')">'+(d.active?'Gerar link de nova senha':'Gerar convite e enviar pelo WhatsApp')+'</button><button type=button onclick="issueCustomerLink(\''+id+'\',\''+kind+'\',true)">Copiar '+(d.active?'link de nova senha':'convite')+'</button>'+(d.active?'<button type=button onclick="sendCustomerLogin(\''+id+'\')">Enviar link de entrada</button>':'')+'</div>':'<p>Cadastre primeiro um WhatsApp confirmado.</p>') ,'')
+ modal('Área do cliente','<p><b>'+esc(c.name)+'</b></p><p>'+ (d.active?'Acesso já cadastrado.':'Ainda não possui senha.')+'</p>'+(d.first?'<p>Primeiro acesso solicitado. Confirme o contato antes de gerar o convite.</p>':d.reset?'<p>O cliente solicitou uma nova senha.</p>':'')+(d.pendingPhone?'<p>WhatsApp informado: <b>'+esc(d.pendingPhone)+'</b>. Confirme com o cliente por um contato conhecido antes de atualizar o cadastro. <button type=button onclick="editClient(\''+id+'\')">Editar cadastro</button> <button type=button onclick="reviewCustomerPhone(\''+id+'\')">Marcar conferido</button></p>':'')+'<p>Envie o link somente ao contato que você já conhece e conferiu. Ele é individual, temporário e de uso único. Não peça a senha ao cliente.</p>'+(d.hasPhone?'<div class=row><button class=primary type=button onclick="issueCustomerLink(\''+id+'\',\''+kind+'\')">'+(d.active?'Gerar link de nova senha':'Gerar convite e enviar pelo WhatsApp')+'</button><button type=button onclick="issueCustomerLink(\''+id+'\',\''+kind+'\',true)">Copiar '+(d.active?'link de nova senha':'convite')+'</button>'+(d.active?'<button type=button onclick="sendCustomerLogin(\''+id+'\')">Enviar link de entrada</button>':'')+'</div>':'<p>Cadastre primeiro um WhatsApp confirmado.</p>') ,'')
  }catch(e){alert(e.message)}
 }
 async function issueCustomerLink(id,kind,copy=false){
@@ -496,7 +496,7 @@ function clientLine(c){
 }
 function portfolio(){
  limit=60
- return `<article>${managerLinks()}<div class=row><h2 class=grow>${scope==='mine'?'Carteira de '+esc(team().name):scope==='all'?'Todos os clientes':'Sem vendedora'}</h2><button class=primary onclick="editClient()">+ Cliente</button></div><input id=term placeholder="Nome, documento, cidade ou WhatsApp" oninput="limit=60;filterClients()"><label style="display:flex;align-items:center;gap:7px"><input type=checkbox style="width:auto" id=ufReview onchange="limit=60;filterClients()">Revisar UF ausente ou divergente do CEP</label><div id=clist></div></article>`
+ return `<article>${managerLinks()}<div class=row><h2 class=grow>${scope==='mine'?'Carteira de '+esc(team().name):scope==='all'?'Todos os clientes':'Sem vendedora'}</h2><button onclick="load(sid,1)">Atualizar carteira</button><button class=primary onclick="editClient()">+ Cliente</button></div><input id=term placeholder="Nome, documento, cidade ou WhatsApp" oninput="limit=60;filterClients()"><label style="display:flex;align-items:center;gap:7px"><input type=checkbox style="width:auto" id=ufReview onchange="limit=60;filterClients()">Revisar UF ausente ou divergente do CEP</label><div id=clist></div></article>`
 }
 function filterClients(){
  let s=norm($('term').value.trim()),rows=(scope==='mine'?clients():allClients).filter(c=>(!$('ufReview').checked||needsState(c))&&(scope!=='free'||!c.ref)&&norm([c.name,c.alias,c.doc,cleanDoc(c.doc),c.city,c.uf,c.cep,c.phone,cleanDoc(c.phone)].join(' ')).includes(s))
