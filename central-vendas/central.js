@@ -40,9 +40,10 @@ function draw(){
 const lessonNames=["Conhecendo a Central de Vendas","Cadastro de clientes","Configuração de descontos","Compartilhamento da vitrine","Personalização da vitrine","Como o cliente faz o pedido","Recebendo pedidos","Condições de pagamento","Gerando o orçamento","Complemento de pedido","Material de apoio","Exportação para o C&S","Listas de separação","Cotações de frete","Comunicação interna","Histórico e rastreamento","Gerenciamento de carteiras","Ativação e personalização das vitrines da equipe","Cadastro de produtos e atualização de preços","Importação de catálogos","Acompanhamento da equipe","Como usar a vitrine (clientes)"]
 const releasedLessons=[
  {stem:'01-central-de-vendas',poster:'01-poster.jpg',revision:664},
- {stem:'02-cadastro-de-clientes',poster:'02-poster.jpg',revision:665}
+ {stem:'02-cadastro-de-clientes',poster:'02-poster.jpg',revision:665},
+ {stem:'03-configuracao-de-descontos',poster:'03-poster.jpg',revision:666}
 ]
-let activeLesson=1
+let activeLesson=2
 function selectLesson(i){if(!releasedLessons[i])return;activeLesson=i;draw()}
 function tutorials(){
  const index=releasedLessons[activeLesson]?activeLesson:0,lesson=releasedLessons[index],no=String(index+1).padStart(2,'0'),video='tutorials/'+lesson.stem+'.mp4?v='+lesson.revision
