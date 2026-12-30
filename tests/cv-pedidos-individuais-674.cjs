@@ -17,7 +17,7 @@ test('cash and picking documents use only the individual saved order and selecte
  let out='',pending={id:10,doc:'11222333000181',name:'Empresa A',seller:'Vendedora',code:'0122',date:'2026-12-30',payment:'Boleto',cond:'82',obs:'',total:1500,support:['2'],lines:[['1',2,'PRODUTO A',5,1000],['2',1,'APOIO A',5,500]],flow:[{status:'confirmado'}]};
  const context=vm.createContext({pending,modal:(t,b)=>out=b,document:{querySelector:()=>({src:'logo'})},esc:String,br:String,dec:String,money:x=>'R$ '+x,clients:()=>[],alert:()=>{throw Error('unexpected alert')}});
  vm.runInContext(parts+cash+pick,context);
- vm.runInContext("printCash('produtos')",context);assert.match(out,/Empresa A/);assert.match(out,/11222333000181/);assert.match(out,/PRODUTO A/);assert.doesNotMatch(out,/APOIO A/);assert.match(out,/Total deste pedido \/ grupo R\$ 1000/);
+ vm.runInContext("printCash('produtos')",context);assert.match(out,/Empresa A/);assert.match(out,/11222333000181/);assert.match(out,/PRODUTO A/);assert.doesNotMatch(out,/APOIO A/);assert.match(out,/Total deste pedido \/ grupo<\/td><td>R\$ 1000/);
  vm.runInContext("separation('apoio')",context);assert.match(out,/Empresa A/);assert.match(out,/APOIO A/);assert.doesNotMatch(out,/PRODUTO A/);
  context.pending={...pending,id:11,name:'Empresa B',doc:'12345678000199',lines:[['3',4,'PRODUTO B',2,800]],support:[],total:800};
  vm.runInContext("printCash('produtos')",context);assert.match(out,/Empresa B/);assert.match(out,/PRODUTO B/);assert.doesNotMatch(out,/Empresa A|PRODUTO A|11222333000181/);
