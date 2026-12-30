@@ -9,6 +9,7 @@ const checks=[
   ["--test","tests/cv-banner-mobile-677.cjs"],
   ["--test","tests/cv-documentos-678.cjs"],
   ["--test","tests/cv-acompanhar-pedido-681.cjs"],
+  ["--test","tests/cv-frete-683.cjs"],
   ["tests/cv-cliente-acesso-668.cjs"],
   ["--test","tests/login-enter-v614.test.js"],
   ["--test","tests/seguranca-v613.test.js"],

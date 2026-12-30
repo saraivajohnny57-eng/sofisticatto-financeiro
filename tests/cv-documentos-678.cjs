@@ -23,7 +23,7 @@ test('picking and customer checklists are separate; pending release is still blo
 test('print stylesheet preserves A4, repeated headers, row groups and clean logo; track prints only requested group',async()=>{
  const css=read('central-vendas/documentos.css'),page=read('central-vendas/pedido.html'),central=read('central-vendas/central.html');
  assert.match(css,/@page\{size:A4 portrait/);assert.match(css,/display:table-header-group/);assert.match(css,/page-break-inside:avoid/);assert.match(css,/border-radius:0!important/);
- assert.match(page,/documentos.css\?v=682/);assert.match(central,/documentos.css\?v=682/);assert.match(central,/central.js\?v=680/);
+ assert.match(page,/documentos.css\?v=682/);assert.match(central,/documentos.css\?v=682/);assert.match(central,/central.js\?v=683/);
  let printed=0;const area={innerHTML:'',querySelector:()=>({decode:async()=>{}})},ctx=vm.createContext({state:{root:{...order,status:'confirmado',lines:[{code:'1',qty:2,name:'PROD A',support:false},{code:'2',qty:1,name:'APOIO B',support:true}]},complements:[],seller:'Vendedora',protocol:'TESTE'},esc,$:()=>area,window:{print:()=>printed++}});
  vm.runInContext(page.slice(page.indexOf('async function printList('),page.indexOf("\n$('orders').")),ctx);await vm.runInContext("printList(-1,'apoio')",ctx);assert.equal(printed,1);assert.match(area.innerHTML,/APOIO B/);assert.doesNotMatch(area.innerHTML,/PROD A/);assert.match(area.innerHTML,/Conferência de recebimento/);assert.match(area.innerHTML,/TESTE/);assert.match(area.innerHTML,/<td>1<\/td><td class="num">1 UN<\/td><td>2<\/td><td class="desc">APOIO B<\/td><td class="check">/);
  ctx.state.root.status='orcamento';await vm.runInContext("printList(-1,'apoio')",ctx);assert.equal(printed,1);
