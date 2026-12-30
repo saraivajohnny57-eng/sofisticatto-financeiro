@@ -45,7 +45,7 @@
 }
 </style>
 <link rel="stylesheet" href="analise-boletos-v633.css?v=636" id="css635">
-<script defer src="/portal-mascaras.js?v=671"></script>
+<script defer src="/portal-mascaras.js?v=676"></script>
 </head>
 <body>
 <div id="carregandoSistema" class="carregando-sistema">Carregando...</div>
@@ -187,7 +187,7 @@
       <h2>Novo Relatório</h2>
       <div class="inputs relatorio-novo-grid">
         <div class="sugestoes-relatorio relatorio-cliente-busca">
-          <input type="text" id="nome" placeholder="Cliente: nome, CNPJ ou CPF" autocomplete="off"
+          <input type="text" id="nome" data-mask="doc-search-progressive" placeholder="Cliente: nome, CNPJ ou CPF" autocomplete="off"
             oninput="limparClienteSelecionadoRelatorio();mostrarSugestoesClienteRelatorio();verificarCadastroClienteAoDigitarRelatorio()"
             onfocus="mostrarSugestoesClienteRelatorio()">
           <input type="hidden" id="relatorioClienteId">
