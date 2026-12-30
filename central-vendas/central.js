@@ -686,8 +686,8 @@ function awaitingSales(){
 function separation(key,customer=false){
  const o=pending,part=partFor(o,key);if(o.flow&&['orcamento','cancelado'].includes(o.flow.at(-1).status))return alert('Confirme o aceite do orçamento antes de gerar a separação.');if(!part)return;
  const title=customer?'Conferência de recebimento':'Lista de separação',items=part.lines.slice().sort((a,b)=>Number(a[0])-Number(b[0]));
- const rows=items.map(([k,q,n],i)=>`<tbody><tr class="itemline"><td class="check"></td><td>${i+1}</td><td>${esc(k)}</td><td class="desc">${esc(n)}</td><td class="num">${cvDocQty(q)} UN</td></tr><tr class="detailrow"><td colspan="5">${customer?'Qtd. recebida __________  ·  Divergência / observação __________________________':'Lote __________  ·  Validade ___/___/_____  ·  Qtd. separada ________  ·  Local de estoque __________'}</td></tr></tbody>`).join('');
- const body=printHeader(o,title,part.label)+cvDocCustomer(o,!customer)+`<section class="cvdoc-section"><h3>${esc(part.label)}</h3><table class="cvdoc-table"><colgroup><col style="width:5%"><col style="width:7%"><col style="width:15%"><col style="width:56%"><col style="width:17%"></colgroup><thead><tr><th></th><th>Item</th><th>Código</th><th>Descrição do produto</th><th class="num">Qtde. pedida</th></tr></thead>${rows}</table></section><div class="cvdoc-summary"><p><b>${items.length} itens distintos · ${cvDocQty(items.reduce((n,l)=>n+l[1],0))} unidades</b></p>${customer?'<p>Data de recebimento: ___/___/_____</p>':'<p>Volumes: ________ &nbsp; Peso bruto: ________ kg &nbsp; Peso líquido: ________ kg</p>'}<div class="cvdoc-sign">${customer?'<div>Recebido por / assinatura</div><div>Conferido por</div>':'<div>Separado por / data</div><div>Conferido por / data</div>'}</div></div>`+cvDocNote(customer?'Confira os itens e as quantidades ao receber o pedido.':'Uso interno da expedição. Preencha lote, validade e pesos durante a separação.');
+ const rows=items.map(([k,q,n],i)=>`<tbody><tr class="itemline"><td>${i+1}</td><td class="num">${cvDocQty(q)} UN</td><td>${esc(k)}</td><td class="desc">${esc(n)}</td><td class="check"></td></tr><tr class="detailrow"><td colspan="5">${customer?'Qtd. recebida __________  ·  Divergência / observação __________________________':'Lote __________  ·  Validade ___/___/_____  ·  Qtd. separada ________  ·  Local de estoque __________'}</td></tr></tbody>`).join('');
+ const body=printHeader(o,title,part.label)+cvDocCustomer(o,!customer)+`<section class="cvdoc-section"><h3>${esc(part.label)}</h3><table class="cvdoc-table"><colgroup><col style="width:8%"><col style="width:16%"><col style="width:14%"><col style="width:54%"><col style="width:8%"></colgroup><thead><tr><th>Nº</th><th class="num">Quantidade</th><th>Código</th><th>Descrição do produto</th><th title="Conferido">OK</th></tr></thead>${rows}</table></section><div class="cvdoc-summary"><p><b>${items.length} itens distintos · ${cvDocQty(items.reduce((n,l)=>n+l[1],0))} unidades</b></p>${customer?'<p>Data de recebimento: ___/___/_____</p>':'<p>Volumes: ________ &nbsp; Peso bruto: ________ kg &nbsp; Peso líquido: ________ kg</p>'}<div class="cvdoc-sign">${customer?'<div>Recebido por / assinatura</div><div>Conferido por</div>':'<div>Separado por / data</div><div>Conferido por / data</div>'}</div></div>`+cvDocNote(customer?'Confira os itens e as quantidades ao receber o pedido.':'Uso interno da expedição. Preencha lote, validade e pesos durante a separação.');
  modal(title,cvDocWrap(body,'Imprimir lista'),'')
 }
 function staff(){return '<article><div class=row><h2 class=grow>Cadastro da equipe</h2><button class=primary onclick="editSeller(-1)">+ Vendedora</button></div><p>O código é texto. Alterações preservam a carteira e não modificam pedidos já salvos.</p>'+db.team.map((a,i)=>'<div class="item row"><b style="width:84px">'+a.code+'</b><div class=grow>'+esc(a.name)+'<small>'+a.role+' · '+esc(a.phone)+' '+esc(a.email)+'</small></div><button onclick="editSeller('+i+')">Editar dados</button></div>').join('')+'</article>'}
@@ -757,14 +757,33 @@ function orderParts(o){
 function partFor(o,key){return orderParts(o).find(p=>p.key===key)}
 function partOrder(o,p){return {...o,lines:p.lines,total:p.total}}
 function cvDocQty(q){return Number(q).toLocaleString('pt-BR',{maximumFractionDigits:4})}
+// Presentation-only masks: never change stored values or invent missing digits.
+function cvDocFormat(kind,value){
+ const raw=String(value??'').trim();if(!raw)return '';
+ if(!/^[\d\s().\/+\-]+$/.test(raw))return raw;
+ let d=raw.replace(/\D/g,'');
+ if(kind==='doc'&&!raw.includes('+')){
+  if(d.length===11)return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');
+  if(d.length===14)return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+ }
+ if(kind==='cep'&&!raw.includes('+')&&d.length===8)return d.replace(/^(\d{5})(\d{3})$/,'$1-$2');
+ if(kind==='phone'){
+  const explicit=raw.startsWith('+'),country=d.startsWith('55')&&(d.length===12||d.length===13);
+  if(explicit&&!country)return raw;
+  if(country)d=d.slice(2);
+  if(d.length===10||d.length===11)return (country?'+55 ':'')+'('+d.slice(0,2)+') '+d.slice(2,-4)+'-'+d.slice(-4);
+  if(!country&&(d.length===8||d.length===9))return d.slice(0,-4)+'-'+d.slice(-4);
+ }
+ return raw;
+}
 function cvDocMatch(o){return clients().find(c=>c.id===o.client&&String(c.doc||'').replace(/\D/g,'')===String(o.doc||'').replace(/\D/g,''))}
 function cvDocField(label,value){return '<span>'+esc(label)+'</span><b>'+esc(value||'Não informado')+'</b>'}
 function printHeader(o,kind,part=''){
  return '<div class="cvdoc-head"><div class="cvdoc-brand"><img class="cvdoc-logo" alt="Sofisticatto Cosméticos" src="/assets/sofisticatto-logo.jpeg"></div><div class="cvdoc-title"><b>'+esc(kind)+'</b><small>Pedido '+esc(o.id||'Rascunho')+(o.parent?' · Complemento de '+esc(o.parent):'')+'</small><small>Data do pedido: '+esc(o.date?br(o.date):'Não informada')+(part?' · '+esc(part):'')+'</small></div></div>'
 }
 function cvDocCustomer(o,observations=true){
- const c=cvDocMatch(o),address=[c?.address,c?.number,c?.complement,c?.district].filter(Boolean).join(', '),location=[c?.city,c?.uf].filter(Boolean).join('/')+(c?.cep?' · CEP '+c.cep:'');
- return '<section class="cvdoc-section"><h3>Identificação do destinatário</h3><table class="cvdoc-data"><tr><td colspan="2">'+cvDocField('Nome / razão social',o.name)+'</td><td>'+cvDocField('CPF / CNPJ',o.doc)+'</td></tr><tr><td colspan="2">'+cvDocField('Endereço cadastrado',address)+'</td><td>'+cvDocField('Cidade / UF / CEP',location)+'</td></tr><tr><td>'+cvDocField('Vendedora',o.seller)+'</td><td>'+cvDocField('Código C&S',o.code)+'</td><td>'+cvDocField('WhatsApp',c?.phone)+'</td></tr>'+(c?.alias?'<tr><td colspan="3">'+cvDocField('Nome fantasia',c.alias)+'</td></tr>':'')+(observations&&o.obs?'<tr><td colspan="3">'+cvDocField('Observações',o.obs)+'</td></tr>':'')+'</table></section>'
+ const c=cvDocMatch(o),address=[c?.address,c?.number,c?.complement,c?.district].filter(Boolean).join(', '),location=[[c?.city,c?.uf].filter(Boolean).join('/'),c?.cep?'CEP '+cvDocFormat('cep',c.cep):''].filter(Boolean).join(' · ');
+ return '<section class="cvdoc-section"><h3>Identificação do destinatário</h3><table class="cvdoc-data"><tr><td colspan="2">'+cvDocField('Nome / razão social',o.name)+'</td><td>'+cvDocField('CPF / CNPJ',cvDocFormat('doc',o.doc))+'</td></tr><tr><td colspan="2">'+cvDocField('Endereço cadastrado',address)+'</td><td>'+cvDocField('Cidade / UF / CEP',location)+'</td></tr><tr><td>'+cvDocField('Vendedora',o.seller)+'</td><td>'+cvDocField('Código da vendedora',o.code)+'</td><td>'+cvDocField('WhatsApp',cvDocFormat('phone',c?.phone))+'</td></tr>'+(c?.alias?'<tr><td colspan="3">'+cvDocField('Nome fantasia',c.alias)+'</td></tr>':'')+(observations&&o.obs?'<tr><td colspan="3">'+cvDocField('Observações',o.obs)+'</td></tr>':'')+'</table></section>'
 }
 function cvDocNote(msg){return '<p class="cvdoc-note">'+esc(msg)+'<br>Documento sem valor fiscal. Não é recibo nem comprova pagamento.</p>'}
 function cvDocWrap(body,label='Imprimir / salvar PDF'){return '<div class="cvdoc">'+body+'</div><div class="row cvdoc-actions" style="margin-top:16px"><button type="button" onclick="window.print()">'+label+'</button> <button type="button" onclick="detail(pending,$(\'modal\').dataset.fresh===\'1\')">Voltar ao pedido</button></div>'}
@@ -773,7 +792,7 @@ function cvDocPriceTable(p){
 }
 function cvDocFinancial(o,parts,kind,total){
  const qty=parts.reduce((n,p)=>n+p.lines.reduce((n,l)=>n+l[1],0),0),count=parts.reduce((n,p)=>n+p.lines.length,0);
- return '<div class="cvdoc-summary"><h3>Condição comercial e resumo</h3><table><tbody><tr><td>Pagamento: '+esc(o.payment||'A confirmar')+'</td><td>Condição C&amp;S: '+esc(o.cond||'A confirmar')+'</td></tr><tr><td>Itens distintos: '+count+'</td><td>Quantidade total: '+cvDocQty(qty)+' UN</td></tr>'+parts.map(p=>'<tr><td>'+esc(p.label)+(p.key==='apoio'?' (sem desconto)':' · valores unitários negociados')+'</td><td>'+money(p.total)+'</td></tr>').join('')+'<tr><td>Frete e despesas adicionais</td><td>A confirmar · não inclusos</td></tr><tr class="cvdoc-final"><td>'+esc(kind)+'</td><td>'+money(total)+'</td></tr></tbody></table></div>'
+ return '<div class="cvdoc-summary"><h3>Condição comercial e resumo</h3><table><tbody><tr><td colspan="2" style="text-align:left">Condição de pagamento: '+esc(o.payment||'A confirmar')+'</td></tr><tr><td>Itens distintos: '+count+'</td><td>Quantidade total: '+cvDocQty(qty)+' UN</td></tr>'+parts.map(p=>'<tr><td>'+esc(p.label)+(p.key==='apoio'?' (sem desconto)':' · valores unitários negociados')+'</td><td>'+money(p.total)+'</td></tr>').join('')+'<tr><td>Frete e despesas adicionais</td><td>A confirmar · não inclusos</td></tr><tr class="cvdoc-final"><td>'+esc(kind)+'</td><td>'+money(total)+'</td></tr></tbody></table></div>'
 }
 function printBudget(){
  const o=pending,parts=orderParts(o);
