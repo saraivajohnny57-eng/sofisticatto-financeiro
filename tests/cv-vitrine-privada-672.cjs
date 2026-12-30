@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const REF='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',OTHER='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',ID='cccccccc-cccc-4ccc-accc-cccccccccccc',REQ='dddddddd-dddd-4ddd-addd-dddddddddddd',TOKEN='eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee';
 test('API: private catalog and request always use verified session; public activation independent',async()=>{
- const team=[{name:'Outra',role:'Vendas',ref:OTHER,phone:'62911111111',email:'other@example.test'},{name:'Thais',role:'Vendas',ref:REF,phone:'62911111111',email:'thais@example.test'}],products={'1':['Produto',10,3,'Linha',[],'123']};
+ const team=[{name:'Outra',role:'Vendas',ref:OTHER,phone:'62911111111',email:'other@example.test'},{name:'Thais',role:'Vendas',ref:REF,phone:'62911111111',email:'thais@example.test'}],products={'1':['Produto',10,3,'Linha',[],'123'],'2':['Apoio',5,2,'MATERIAL DE APOIO',[],'456']};
  const LINKED='ffffffff-ffff-4fff-afff-ffffffffffff';let approved=false;
  let session={client:{id:ID,ref:REF,name:'TESTE',doc:'52998224725',phone:''},row:{pending_phone:'62912345678'}},token=null,posts=[],lookups=[];
  const auth={sameOrigin:()=>true,db:async q=>{if(q.includes('id=eq.'+LINKED))return Response.json([{id:LINKED,nome:'EMPRESA VINCULADA',cpf_cnpj:'11222333000181',vendedora_id:REF,ativo:true}]);throw Error('unexpected auth query')}};
@@ -28,7 +28,13 @@ test('API: private catalog and request always use verified session; public activ
  assert.equal((await call('customerReceive',{request:REQ,items:{1:2},entities:[LINKED]})).status,403);
  approved=true;r=await call('customerReceive',{request:REQ,items:{1:2},entities:[ID,LINKED]});assert.equal(r.status,200);assert.equal(posts[1].dados.groups.length,2);assert.deepEqual(posts[1].dados.groups.map(g=>g.doc),['52998224725','11222333000181']);assert.deepEqual(posts[1].dados.groups[0].lines,posts[1].dados.groups[1].lines);
  r=await call('customerReceive',{request:REQ,items:{1:2},entities:[LINKED]});assert.equal(r.status,200);assert.equal(posts[2].dados.groups.length,1);assert.equal(posts[2].dados.groups[0].doc,'11222333000181');
- session=null;assert.equal((await call('customerCatalog')).status,401);assert.equal((await call('customerReceive',{request:REQ,items:{1:2}})).status,401);assert.equal(posts.length,3);
+ r=await call('customerReceive',{request:REQ,groups:[{id:ID,items:{1:2}},{id:LINKED,items:{1:5,2:1}}]});assert.equal(r.status,200);assert.equal(posts[3].dados.groups.length,2);assert.deepEqual(posts[3].dados.groups[0].lines, [['1',2,'Produto',30000]]);assert.deepEqual(posts[3].dados.groups[1].lines,[['1',5,'Produto',30000],['2',1,'Apoio',50000]]);
+ assert.notEqual(r.data.links[0].access,r.data.links[1].access);
+ assert.equal((await call('customerReceive',{request:REQ,groups:[{id:ID,items:{1:2}},{id:ID,items:{1:5}}]})).status,400);
+ assert.equal((await call('customerReceive',{request:REQ,groups:[{id:ID,items:{}}]})).status,400);
+ assert.equal((await call('customerReceive',{request:REQ,groups:[{id:ID,items:{999:1}}]})).status,400);
+ approved=false;assert.equal((await call('customerReceive',{request:REQ,groups:[{id:LINKED,items:{1:1}}]})).status,403);
+ session=null;assert.equal((await call('customerCatalog')).status,401);assert.equal((await call('customerReceive',{request:REQ,items:{1:2}})).status,401);assert.equal(posts.length,4);
 });
 test('UI: login redirects into private route; account screen can be opened without loop',async()=>{
  const html=read('central-vendas/cliente.html'),script=html.match(/<script>\s*([\s\S]+?)<\/script>/)[1];

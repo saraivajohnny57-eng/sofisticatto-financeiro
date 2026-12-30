@@ -17,5 +17,5 @@ test('link request is private, only authorized seller can review, only approved 
 });
 test('storefront includes separate checkbox labels, exact selected entity IDs and per-company estimate',()=>{
  const html=fs.readFileSync(path.join(__dirname,'../central-vendas/vitrine.html'),'utf8');
- assert.match(html,/type="checkbox" data-entity=/);assert.match(html,/safe\(c.name\).*safe\(c.document\)/);assert.match(html,/entities:\[\.\.\.selectedIds\]/);assert.match(html,/per\*selectedIds.size/);assert.match(html,/Vincular outro CNPJ/);assert.match(html,/data-selectall=1/);
+ assert.match(html,/type="checkbox" data-entity=/);assert.match(html,/safe\(c.name\).*safe\(c.document\)/);assert.match(html,/request,groups/);assert.match(html,/groups.reduce\(\(t,g\)=>t\+estimate\(g\),0\)/);assert.match(html,/Vincular outro CNPJ/);assert.match(html,/data-selectall=1/);
 });
