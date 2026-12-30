@@ -59,10 +59,10 @@ function freightRow(q,i){
  return `<div class="item row"><div class=grow><b>Nº ${esc(q.number)} · ${esc(q.name)}</b><small>${esc(q.place)} · ${esc(q.stamp?new Date(q.stamp).toLocaleDateString('pt-BR'):'')} · ${freightLabel(q)}</small>${q.options.map(o=>'<small>'+esc([o.carrier||'Transportadora a conferir',o.type,money(o.price),o.term||'Prazo a confirmar'].filter(Boolean).join(' · '))+'</small>').join('')}</div>${quoteActions(q,i)}${ready?'<button onclick="openQuote('+i+',false)">Copiar cotação</button><button class=go onclick="openQuote('+i+',true)">Mensagem ao cliente</button>':''}</div>`
 }
 let mailbox={unread:0,rows:[]},logRows=[],logPeople=[],logPage=0,logSeq=0
-let customerNotices=[];
+let customerNotices=[],customerLinkNotices=[];
 function updateCount(){
  const pending=db.inbox.reduce((n,x)=>n+(x.dados.rejected?[]:x.dados.groups).filter(g=>!orders().some(o=>o.ticket===x.chave.slice(-36)&&cleanDoc(o.doc)===g.doc)).length,0)
- const count=pending+mailbox.unread+quotes.length+customerNotices.length
+ const count=pending+mailbox.unread+quotes.length+customerNotices.length+customerLinkNotices.length
  if(window.parent&&window.parent!==window)window.parent.postMessage({cvTotal:count},location.origin)
  if($('cvCount'))$('cvCount').textContent=count?' · '+count:''
 }
@@ -213,6 +213,7 @@ async function checkFeed(manual=false){
  if(target!==db||epoch!==feedEpoch||busy)return
  let alerts=[]
  if(Array.isArray(d.customerNotices)){if(JSON.stringify(customerNotices)!==JSON.stringify(d.customerNotices)){if(d.customerNotices.some(r=>(r.first||r.reset)&&!customerNotices.some(x=>x.id===r.id&&x.first===r.first&&x.reset===r.reset)))alerts.push('Acesso de cliente aguardando liberação');else if(d.customerNotices.length>customerNotices.length)alerts.push('Solicitação de acesso de cliente');manual=true}customerNotices=d.customerNotices}
+ if(Array.isArray(d.customerLinkNotices)&&JSON.stringify(d.customerLinkNotices)!==JSON.stringify(customerLinkNotices)){if(d.customerLinkNotices.some(r=>!customerLinkNotices.some(x=>x.id===r.id)))alerts.push('Novo CNPJ aguardando vínculo');customerLinkNotices=d.customerLinkNotices;manual=true}
  if(d.messages){
  if(d.messages.unread>mailbox.unread)alerts.push('Nova mensagem da equipe')
  else if(JSON.stringify(mailbox)!==JSON.stringify(d.messages))manual=true
@@ -248,7 +249,7 @@ async function checkFeed(manual=false){
 
 
 function home(){let due=clients().filter(c=>c.next&&c.next<=today()).sort((a,b)=>a.next.localeCompare(b.next))
-return managerLinks()+customerAccessPanel()+awaitingSales()+freightPanel()+mailPanel()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
+return managerLinks()+customerLinkPanel()+customerAccessPanel()+awaitingSales()+freightPanel()+mailPanel()+'<h2>Hoje com '+esc(team().name)+'</h2><div class=grid>'+[['Clientes',clients().length,1],['Retornos pendentes',due.length,1],['Itens no rascunho',entries().length,2],['Pedidos salvos',orders().length,3],['Solicitações da vitrine',db.inbox.length,3]].map(([t,v,n])=>'<article><button style="border:0;text-align:left;width:100%" onclick="go('+n+')">'+t+'<b class=metric>'+v+'</b></button></article>').join('')+'</div><div class=wrap><article><h3>Agenda de contatos</h3>'+(due.map(clientLine).join('')||'<p>Nenhum retorno vencido ou marcado para hoje. Defina a próxima conversa no cadastro de cada cliente.</p>')+'<button onclick="editClient()">+ Novo cliente</button></article><article><h3>Venda assistida</h3><p>Consulte o catálogo com o cliente, monte a proposta e confira os preços antes de preparar o arquivo.</p><div class=row><button class=primary onclick="go(2)">Montar pedido</button><button onclick="openBook(1)">Folhear catálogo</button></div></article></div><div class=total>Clientes e pedidos salvos ficam disponíveis no portal. Salve o pedido antes de fechar. Os rascunhos ficam somente nesta janela.</div>'}
 let allClients=null,scope='mine',limit=60,editing
 const cleanDoc=s=>String(s||'').replace(/\D/g,'')
 function docOk(s){
@@ -453,6 +454,28 @@ function saveRate(id,reset){
  $('modal').close();if(tab===1)filterClients();else draw()
  })
 }
+function customerLinkPanel(){
+ if(!customerLinkNotices.length)return '';
+ return '<article style="border-left:4px solid #b37919"><h2>Vínculos de CNPJ · '+customerLinkNotices.length+' pendência(s)</h2><p>Confirme com o responsável a autorização de compra para cada empresa antes de liberar.</p>'+customerLinkNotices.map(r=>{
+ const c=clients().find(x=>x.id===r.source);
+ return '<div class="item row"><div class=grow><b>'+esc(c?.name||'Cliente da carteira')+'</b><small>CNPJ solicitado: '+esc(linkDoc(r.doc))+'</small></div>'+(c?'<button class=primary onclick="customerLinkModal(\''+c.id+'\')">Conferir vínculo</button>':'<button onclick="load(sid,0)">Atualizar carteira</button>')+'</div>'
+ }).join('')+'</article>'
+}
+function linkDoc(doc){return String(doc||'').replace(/\D/g,'').replace(/^(..)(...)(...)(....)(..)$/,'$1.$2.$3/$4-$5')}
+async function customerLinkModal(id){
+ const c=clients().find(x=>x.id===id);if(!c||c.ref!==team().ref)return;
+ const selected=sid;
+ try{const d=await call('customerLinksStaff',{sid,client:id});if(sid!==selected)return;
+ modal('CNPJs vinculados','<p><b>'+esc(c.name)+'</b></p><p>Antes de autorizar, confirme que este cliente está habilitado a comprar para a empresa indicada. O vínculo não dá acesso à senha ou ao histórico da outra empresa.</p>'+(!d.rows.length?'<p>Nenhuma solicitação ou vínculo ativo.</p>':d.rows.map(r=>{
+ const candidate=clients().filter(x=>cleanDoc(x.doc)===r.doc);
+ return '<div class="item row"><div class=grow><b>'+esc(candidate.length===1?candidate[0].name:'Cadastro a conferir')+'</b><small>'+esc(linkDoc(r.doc))+' · '+(r.status==='pending'?'Aguardando conferência':'Vinculado')+'</small></div>'+(r.status==='pending'?'<button class=primary onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'approve\')">Autorizar</button><button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'reject\')">Recusar</button>':'<button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'revoke\')">Remover vínculo</button>')+'</div>'
+ }).join('')),'')
+ }catch(e){alert(e.message)}
+}
+async function reviewCustomerLink(client,link,decision){
+ if(!confirm(decision==='approve'?'Confirma que verificou com o responsável da empresa que este cliente está autorizado a comprar em nome dela?':decision==='revoke'?'Remover a autorização de compra para este CNPJ?':'Recusar esta solicitação de vínculo?'))return;
+ try{await call('customerLinkReview',{sid,link,decision,verified:decision==='approve'});$('modal').close();await checkFeed(true);await customerLinkModal(client)}catch(e){alert(e.message)}
+}
 function customerAccessPanel(){
  if(!customerNotices.length)return '';
  return '<article style="border-left:4px solid #b37919"><h2>Acessos de clientes · '+customerNotices.length+' pendência(s)</h2><p>Confira o contato cadastrado antes de liberar. O aviso permanece até o cliente cadastrar a senha.</p>'+customerNotices.map(r=>{
@@ -492,7 +515,7 @@ async function reviewCustomerPhone(id){
 }
 function clientLine(c){
  const own=!!team().ref&&team().ref===c.ref,prev=own&&orders().find(o=>o.client===c.id)
- return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${needsState(c)?'<small style="color:#904900">Revisar UF · CEP '+esc(c.cep||'sem cadastro')+'</small>':''}${esc(c.note)}</div>${own&&token&&whatsNumber(c.phone)&&clients().some(x=>x.id===c.id)?`<button class=go onclick="openClientChat(true,'${c.id}')">Vitrine pelo WhatsApp</button>`:''}${own&&db.clients.some(x=>x.id===c.id)?`<button onclick="customerAccessModal('${c.id}')">Acesso do cliente</button>`:''}${own&&db.clients.some(x=>x.id===c.id)?`<button onclick="editRate('${c.id}')">Desconto${clientRate(c)==null?'':' · '+clientRate(c)+'%'}</button>`:''}<button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
+ return `<div class="item row"><div class=grow><b>${esc(c.name)}</b><small>${esc([c.alias,c.doc,c.city,c.uf,c.phone].filter(Boolean).join(' · '))}</small><small>${admin?esc(refs.find(r=>r.id===c.ref)?.nome||(c.ref?'Outra carteira':'Sem vendedora'))+' · ':''}Retorno ${c.next?br(c.next):'não marcado'} ${prev?' · Último pedido '+money(prev.total):''}</small>${needsState(c)?'<small style="color:#904900">Revisar UF · CEP '+esc(c.cep||'sem cadastro')+'</small>':''}${esc(c.note)}</div>${own&&token&&whatsNumber(c.phone)&&clients().some(x=>x.id===c.id)?`<button class=go onclick="openClientChat(true,'${c.id}')">Vitrine pelo WhatsApp</button>`:''}${own&&db.clients.some(x=>x.id===c.id)?`<button onclick="customerAccessModal('${c.id}')">Acesso do cliente</button><button onclick="customerLinkModal('${c.id}')">CNPJs vinculados</button>`:''}${own&&db.clients.some(x=>x.id===c.id)?`<button onclick="editRate('${c.id}')">Desconto${clientRate(c)==null?'':' · '+clientRate(c)+'%'}</button>`:''}<button onclick="editClient('${c.id}')">Editar</button>${own?`<button onclick="start('${c.id}')">Pedido</button>`:''}</div>`
 }
 function portfolio(){
  limit=60
@@ -1392,7 +1415,7 @@ async function load(id,n=0){
  if(!images)images=await (await fetch('fotos.json')).json()
  conditions=v.conditions||{};admin=v.admin;version=v.version;cv=v.cv;token=v.token;refs=v.refs;P=v.products;sid=v.sid
  scope="mine";allClients=null;db={media:v.media||{photos:{},banners:[],videos:[]},mv:v.mv??null,discounts:v.discounts||{},inbox:v.inbox||[],team:v.team,orders:v.orders,clients:v.clients,drafts:db?.drafts||{},custom:v.custom,hide:v.hide}
- feedEpoch++;customerNotices=[];quotes=[];mailbox={unread:0,rows:[]};logRows=[];logSeq++;feedError=lastPoll=feedStamp='';$('salesNotice')?.remove?.()
+ feedEpoch++;customerNotices=[];customerLinkNotices=[];quotes=[];mailbox={unread:0,rows:[]};logRows=[];logSeq++;feedError=lastPoll=feedStamp='';$('salesNotice')?.remove?.()
  $('seller').disabled=!admin;ready=true;go(n)
  setTimeout(()=>checkFeed(),0)
  }catch(e){if(ready){$('seller').value=sid;alert(e.message)}else $('main').innerHTML='<article><h2>Central de vendas</h2>'+esc(e.message)+'<p>Confira seu acesso com a gerência ou entre novamente no portal.</p></article>'}
