@@ -27,7 +27,7 @@ const pub=(op,b={})=>mod.publicOp(req,res,{op,...b},ctx),staff=(op,b={})=>mod.st
  await pub('customerRedeem',{doc:DOC,invite,password:pw,phone:'62988888888'});assert.equal(rec.reset_requested_at,null);assert(!(await staff('customerNotices')).rows[0].first);
  assert(!rec.password_hash.includes(pw));assert.equal(rec.invite_hash,null);assert.equal(rec.pending_phone,'62988888888');
  assert.match(headers['Set-Cookie'],/HttpOnly; Secure; SameSite=Strict/);req.headers.cookie=headers['Set-Cookie'].split(';')[0];
- const old=req.headers.cookie;let profile=await pub('customerProfile');assert.equal(profile.authenticated,true);assert.equal(profile.name,client.name);assert(!JSON.stringify(profile).includes(DOC));
+ const old=req.headers.cookie;let profile=await pub('customerProfile');assert.equal(profile.authenticated,true);assert.equal(profile.name,client.name);assert.equal(profile.storeReady,true);const privateProfile=await mod.publicOp(req,res,{op:'customerProfile'},{...ctx,storeFor:async()=>({token:null})});assert.equal(privateProfile.storeReady,true);assert.equal(privateProfile.store,null);assert(!JSON.stringify(profile).includes(DOC));
  await assert.rejects(pub('customerRedeem',{doc:DOC,invite,password:pw,phone:'62999999999'}));
  rate.clear();await pub('customerRequestReset',{doc:DOC});assert(rec.reset_requested_at);assert((await staff('customerNotices')).rows[0].reset);
  let reset=await staff('customerInvite',{kind:'reset'});assert.equal(reset.kind,'reset');

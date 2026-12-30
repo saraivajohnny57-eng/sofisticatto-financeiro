@@ -2,6 +2,8 @@
 const {spawnSync}=require('node:child_process');
 const checks=[
   ["--test","tests/portal-mascaras-v671.test.cjs"],
+  ["--test","tests/cv-vitrine-privada-672.cjs"],
+  ["tests/cv-cliente-acesso-668.cjs"],
   ["--test","tests/login-enter-v614.test.js"],
   ["--test","tests/seguranca-v613.test.js"],
   [
@@ -118,3 +120,4 @@ for(const args of checks){
  if(r.error||r.status!==0){console.error('BUILD CHECK FAILED: '+args.join(' '));process.exit(r.status||1);}
 }
 console.log('BUILD CHECKS OK');
+
