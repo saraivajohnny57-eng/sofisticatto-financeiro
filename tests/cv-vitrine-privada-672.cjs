@@ -4,7 +4,7 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
 const REF='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',OTHER='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',ID='cccccccc-cccc-4ccc-accc-cccccccccccc',REQ='dddddddd-dddd-4ddd-addd-dddddddddddd',TOKEN='eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee';
 test('API: private catalog and request always use verified session; public activation independent',async()=>{
  const team=[{name:'Outra',role:'Vendas',ref:OTHER,phone:'62911111111',email:'other@example.test'},{name:'Thais',role:'Vendas',ref:REF,phone:'62911111111',email:'thais@example.test'}],products={'1':['Produto',10,3,'Linha',[],'123'],'2':['Apoio',5,2,'MATERIAL DE APOIO',[],'456']};
- const LINKED='ffffffff-ffff-4fff-afff-ffffffffffff';let approved=false;
+ const LINKED='ffffffff-ffff-4fff-afff-ffffffffffff';let approved=false,provisional=false;
  let session={client:{id:ID,ref:REF,name:'TESTE',doc:'52998224725',phone:''},row:{pending_phone:'62912345678'}},token=null,posts=[],lookups=[];
  const auth={sameOrigin:()=>true,db:async q=>{if(q.includes('id=eq.'+LINKED))return Response.json([{id:LINKED,nome:'EMPRESA VINCULADA',cpf_cnpj:'11222333000181',vendedora_id:REF,ativo:true}]);throw Error('unexpected auth query')}};
  const customerAccess={session:async()=>session,phone:x=>/^\d{11}$/.test(x||'')?x:'',publicOp:async()=>({})};
@@ -13,6 +13,7 @@ test('API: private catalog and request always use verified session; public activ
  if(opt.method==='POST'){posts.push(JSON.parse(opt.body));return Response.json([{}])}
  if(q.has('vitrine'))return Response.json(token&&q.get('vitrine')==='eq.'+token?[{chave:'carteira-1'}]:[]);
  if(q.get('chave')==='eq.catalogo')return Response.json([{dados:{team,products,hide:{},custom:{}}}]);
+ if(q.get('chave')==='eq.vinculos-cliente-'+REF&&provisional)return Response.json([{dados:{entries:[{id:LINKED,source:ID,sourceDoc:'52998224725',doc:'11222333000181',registration:{name:'INFORMADA',phone:'62912345678'},status:'pending'}]}}]);
  if(q.get('chave')==='eq.vinculos-cliente-'+REF&&approved)return Response.json([{dados:{entries:[{source:ID,sourceDoc:'52998224725',doc:'11222333000181',target:LINKED,status:'approved'}]}}]);
  if(q.get('chave')==='eq.carteira-1')return Response.json([{chave:'carteira-1',vitrine:token}]);
  return Response.json([]);
@@ -34,7 +35,7 @@ test('API: private catalog and request always use verified session; public activ
  assert.equal((await call('customerReceive',{request:REQ,groups:[{id:ID,items:{}}]})).status,400);
  assert.equal((await call('customerReceive',{request:REQ,groups:[{id:ID,items:{999:1}}]})).status,400);
  approved=false;assert.equal((await call('customerReceive',{request:REQ,groups:[{id:LINKED,items:{1:1}}]})).status,403);
- session=null;assert.equal((await call('customerCatalog')).status,401);assert.equal((await call('customerReceive',{request:REQ,items:{1:2}})).status,401);assert.equal(posts.length,4);
+ provisional=true;r=await call('customerCatalog');assert.equal(r.data.account.entities[1].pending,true);r=await call('customerReceive',{request:REQ,groups:[{id:LINKED,items:{1:3}}]});assert.equal(r.status,200);assert.equal(posts[4].dados.groups[0].link,LINKED);assert.equal(posts[4].dados.groups[0].source,ID);assert.equal(posts[4].dados.groups[0].name,'INFORMADA');provisional=false;session=null;assert.equal((await call('customerCatalog')).status,401);assert.equal((await call('customerReceive',{request:REQ,items:{1:2}})).status,401);assert.equal(posts.length,5);
 });
 test('UI: login redirects into private route; account screen can be opened without loop',async()=>{
  const html=read('central-vendas/cliente.html'),script=html.match(/<script>\s*([\s\S]+?)<\/script>/)[1];

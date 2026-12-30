@@ -468,13 +468,13 @@ async function customerLinkModal(id){
  try{const d=await call('customerLinksStaff',{sid,client:id});if(sid!==selected)return;
  modal('CNPJs vinculados','<p><b>'+esc(c.name)+'</b></p><p>Antes de autorizar, confirme que este cliente está habilitado a comprar para a empresa indicada. O vínculo não dá acesso à senha ou ao histórico da outra empresa.</p>'+(!d.rows.length?'<p>Nenhuma solicitação ou vínculo ativo.</p>':d.rows.map(r=>{
  const candidate=clients().filter(x=>cleanDoc(x.doc)===r.doc);
- return '<div class="item row"><div class=grow><b>'+esc(candidate.length===1?candidate[0].name:'Cadastro a conferir')+'</b><small>'+esc(linkDoc(r.doc))+' · '+(r.status==='pending'?'Aguardando conferência':'Vinculado')+'</small></div>'+(r.status==='pending'?'<button class=primary onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'approve\')">Autorizar</button><button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'reject\')">Recusar</button>':'<button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'revoke\')">Remover vínculo</button>')+'</div>'
+ return '<div class="item row"><div class=grow><b>'+esc(candidate.length===1?candidate[0].name:r.registration?.name||'Cadastro a conferir')+'</b><small>'+esc(linkDoc(r.doc))+' · '+(r.status==='pending'?'Aguardando conferência':'Vinculado')+'</small>'+(r.registration?'<small>Dados informados: '+esc([r.registration.name,r.registration.phone,r.registration.cep,r.registration.city,r.registration.uf].filter(Boolean).join(' · '))+'</small>':'')+'</div>'+(r.status==='pending'?'<button class=primary onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'approve\')">Autorizar</button><button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'reject\')">Recusar</button>':'<button onclick="reviewCustomerLink(\''+id+'\',\''+r.id+'\',\'revoke\')">Remover vínculo</button>')+'</div>'
  }).join('')),'')
  }catch(e){alert(e.message)}
 }
 async function reviewCustomerLink(client,link,decision){
- if(!confirm(decision==='approve'?'Confirma que verificou com o responsável da empresa que este cliente está autorizado a comprar em nome dela?':decision==='revoke'?'Remover a autorização de compra para este CNPJ?':'Recusar esta solicitação de vínculo?'))return;
- try{await call('customerLinkReview',{sid,link,decision,verified:decision==='approve'});$('modal').close();await checkFeed(true);await customerLinkModal(client)}catch(e){alert(e.message)}
+ if(!confirm(decision==='approve'?'Confirma a autorização do responsável pela empresa e os dados informados? Se o CNPJ ainda não existir, será cadastrado nesta carteira. Um cadastro existente não será alterado.':decision==='revoke'?'Remover a autorização de compra para este CNPJ?':'Recusar esta solicitação de vínculo?'))return;
+ try{await call('customerLinkReview',{sid,link,decision,verified:decision==='approve'});$('modal').close();await load(sid,tab);await checkFeed(true);await customerLinkModal(client)}catch(e){alert(e.message)}
 }
 function customerAccessPanel(){
  if(!customerNotices.length)return '';
@@ -557,13 +557,14 @@ function inbox(){
  let ticket=chave.slice(-36)
  return `<details class=item data-incoming><summary style="cursor:pointer"><b>${esc(d.contact)}</b> · ${d.parent?'Complemento do pedido '+d.parent:'Pedido novo'} · ${d.groups.length} cadastro(s) · ${ticket.slice(0,8).toUpperCase()} · ${new Date(alterado).toLocaleString('pt-BR')}</summary><a target="_blank" rel=noopener href="https://wa.me/${d.phone.length<=11?'55':''}${d.phone}">WhatsApp ${esc(d.phone)}</a>${d.groups.map((g,j)=>{
  let match=clients().filter(c=>cleanDoc(c.doc)===g.doc),done=orders().find(o=>o.ticket===ticket&&cleanDoc(o.doc)===g.doc)
- return `<div class=item><b>${esc(g.name)} · ${g.doc}</b><small>${g.lines.map(([k,q,n])=>q+' × '+k+' '+esc(n)).join('<br>')}</small>Estimativa ${money(g.lines.reduce((s,[k,q,n,u])=>s+Math.round(q*u/100),0))}<p>${d.rejected?'Complemento recusado':done?'Pedido salvo · '+done.id:match.length===1?`Cadastro · ${esc(match[0].name)} <button onclick="take(${i},${j})">Conferir pedido</button>`:match.length?'Cadastro duplicado. Consulte a gerente.':'Sem vínculo nesta carteira. Confira com a gerente antes de cadastrar.'}</p>${g.access?`<button onclick="copyOrderLink(${i},${j})">Copiar link privado do cliente</button>`:''}${d.parent&&!d.rejected&&!done?` <button onclick="rejectComp(${i})">Recusar complemento</button>`:''}</div>`
+ return `<div class=item><b>${esc(g.name)} · ${g.doc}</b><small>${g.lines.map(([k,q,n])=>q+' × '+k+' '+esc(n)).join('<br>')}</small>Estimativa ${money(g.lines.reduce((s,[k,q,n,u])=>s+Math.round(q*u/100),0))}<p>${d.rejected?'Complemento recusado':done?'Pedido salvo · '+done.id:g.link&&g.linkStatus!=='approved'?'Cadastro e vínculo '+(g.linkStatus==='rejected'||g.linkStatus==='revoked'?'não autorizado':'aguardando liberação da vendedora'):match.length===1?`Cadastro · ${esc(match[0].name)} <button onclick="take(${i},${j})">Conferir pedido</button>`:match.length?'Cadastro duplicado. Consulte a gerente.':'Sem vínculo nesta carteira. Confira com a gerente antes de cadastrar.'}</p>${g.access?`<button onclick="copyOrderLink(${i},${j})">Copiar link privado do cliente</button>`:''}${d.parent&&!d.rejected&&!done?` <button onclick="rejectComp(${i})">Recusar complemento</button>`:''}</div>`
  }).join('')}</details>`
  }).join('')||'<p>Nenhuma solicitação recebida.</p>')+'</article>'
 }
 function take(i,j){
  let r=db.inbox[i],g=r.dados.groups[j],c=clients().find(c=>cleanDoc(c.doc)===g.doc)
  if(r.dados.rejected)return alert('Complemento já recusado.')
+ if(g.link&&g.linkStatus!=='approved')return alert('Autorize o cadastro e o vínculo antes de conferir o pedido.')
  if(!c||g.lines.some(([k])=>!P[k]))return alert('Confira cadastro e produtos.')
  if(!confirm('Conferiu o contato e o CPF ou CNPJ de '+c.name+'? Abrir com os preços atuais substitui o rascunho.'))return
  db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),parent:r.dados.parent||null,date:today(),cond:'',obs:''};prepareSale(c);go(2);paymentDialog()
@@ -678,7 +679,7 @@ function awaitingSales(){
  if(d.rejected||orders().some(o=>o.ticket===chave.slice(-36)&&cleanDoc(o.doc)===g.doc))return
  const matches=clients().filter(c=>cleanDoc(c.doc)===g.doc)
  const estimate=g.lines.reduce((s,[k,q,n,u])=>s+Math.floor((q*u+50)/100),0)
- rows.push(`<div class="item row"><div class=grow><b>${esc(g.name)}${d.parent?' · Complemento de '+d.parent:''}</b><small>${esc(g.doc)} · ${esc(d.contact)} · ${esc(d.phone)}</small></div><strong>${money(estimate)}</strong>${matches.length===1?`<button class=primary onclick="take(${i},${j})">Conferir e definir pagamento</button>`:'<button onclick="go(3)">Conferir cadastro</button>'}</div>`)
+ rows.push(`<div class="item row"><div class=grow><b>${esc(g.name)}${d.parent?' · Complemento de '+d.parent:''}</b><small>${esc(g.doc)} · ${esc(d.contact)} · ${esc(d.phone)}</small></div><strong>${money(estimate)}</strong>${g.link&&g.linkStatus!=='approved'?'<small>Cadastro e vínculo pendentes de liberação</small>':matches.length===1?`<button class=primary onclick="take(${i},${j})">Conferir e definir pagamento</button>`:'<button onclick="go(3)">Conferir cadastro</button>'}</div>`)
  }))
  return rows.length?`<article><h3>Pedidos da vitrine aguardando conferência (${rows.length})</h3><small>Valores estimados. Confira o contato e o documento antes de prosseguir.</small>${rows.slice(0,5).join('')}${rows.length>5?'<button onclick="go(3)">Ver todas as solicitações</button>':''}</article>`:''
 }

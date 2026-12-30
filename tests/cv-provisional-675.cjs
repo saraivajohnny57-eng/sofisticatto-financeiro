@@ -1,0 +1,21 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{build}=require('../lib/portal/cliente-vinculos'),fs=require('node:fs'),vm=require('node:vm');
+const A='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',B='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',O='cccccccc-cccc-4ccc-accc-cccccccccccc',X='dddddddd-dddd-4ddd-addd-dddddddddddd';
+test('provisional order: no directory lookup, stable tabs, pending blocks processing, staff creates, rejects foreign and revoked',async()=>{
+ const a={id:A,ref:O,name:'PRINCIPAL',doc:'52998224725'},clients=[a];let data,lookups=0,creates=0;
+ const links=build({get:async k=>data?.chave===k?structuredClone(data):null,banco:async(_,b)=>{data={...structuredClone(b),versao:0}},write:async(row,b,u,p)=>{assert.equal(data.versao,b.version);data={...row,...structuredClone(p),versao:row.versao+1}},clientByDoc:async doc=>{lookups++;return clients.find(c=>c.doc===doc)},clientById:async id=>clients.find(c=>c.id===id),idsForOwner:async(owner,ids)=>ids.filter(id=>clients.some(c=>c.id===id&&c.ref===owner)),docOk:d=>/^\d{14}$/.test(d)});
+ const reg={name:'EMPRESA INFORMADA',phone:'(62) 99999-9999',cep:'74000-000',city:'GOIANIA',uf:'go'};
+ await assert.rejects(links.request(a,'11222333000181',{name:'',phone:'1'}));
+ let view=await links.request(a,'11222333000181',reg);const provisional=view.entities[1];assert(provisional.pending);assert.equal(lookups,0);assert.equal(provisional.name,reg.name);
+ const [g]=await links.orderSelections(a,[provisional.id]);assert(g.pending);assert.equal(g.link,provisional.id);assert.equal(g.source,A);assert.equal(await links.processable(O,g),false);await assert.rejects(links.orderSelections({...a,id:B},[provisional.id]));
+ const staff=(await links.staffList(O))[0];assert.equal(staff.registration.phone,'62999999999');
+ const create=async x=>{creates++;let c={...x,id:B,ref:O};clients.push(c);return c};
+ await assert.rejects(links.review(O,'staff',{link:staff.id,decision:'approve',verified:false},create));assert.equal(creates,0);
+ await links.review(O,'staff',{link:staff.id,decision:'approve',verified:true},create);assert.equal(creates,1);
+ view=await links.view(a);assert.equal(view.entities[1].id,provisional.id);assert(!view.entities[1].pending);assert(await links.processable(O,g,B));assert(!await links.processable(O,g,A));
+ const html=fs.readFileSync('central-vendas/vitrine.html','utf8'); const model=vm.runInNewContext(html.slice(html.indexOf('function createCompanyCart'),html.indexOf('function storefront'))+';createCompanyCart');
+ const cart=model([view.entities[0],provisional],{1:3});cart.switchTo(provisional.id);cart.setQty(provisional.id,'2',6);cart.sync(view.entities);assert.equal(cart.itemsFor(provisional.id)['2'],6);assert.equal(cart.itemsFor(A)['2'],undefined);assert.match(html,/position:sticky;top:0/);assert.match(html,/data-companytab/);
+ await links.review(O,'staff',{link:staff.id,decision:'revoke'});assert(!await links.processable(O,g,B));await assert.rejects(links.orderSelections(a,[provisional.id]));
+ clients[1].ref=X;view=await links.request(a,'11222333000181',reg);let r=(await links.staffList(O))[0];await assert.rejects(links.review(O,'staff',{link:r.id,decision:'approve',verified:true},create));assert.equal(creates,1);
+ await links.review(O,'staff',{link:r.id,decision:'reject'});assert(!await links.processable(O,{link:r.id,source:A,doc:r.doc},B));
+});
