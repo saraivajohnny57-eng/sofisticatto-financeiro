@@ -62,14 +62,21 @@
 @media print{
  body.cv-print-continuous>:not(#cv-continuous-print){display:none!important}
  body.cv-print-continuous>#cv-continuous-print{display:block!important;width:100%;overflow:visible}
- .cvdoc-continuous{page:cvcontinuous;color:#000!important;font:10pt/1.25 Arial,Helvetica,sans-serif;print-color-adjust:economy;-webkit-print-color-adjust:economy}
- .cvdoc-continuous .cvdoc-logo{filter:grayscale(1);width:130px}
- .cvdoc-continuous .cvdoc-head,.cvdoc-continuous .cvdoc-summary{border-color:#444}
- .cvdoc-continuous .cvdoc-title b,.cvdoc-continuous h3,.cvdoc-continuous .cvdoc-data span,.cvdoc-continuous .cvdoc-title small,.cvdoc-continuous .cvdoc-note{color:#000}
- .cvdoc-continuous .cvdoc-table th{background:#fff;color:#000;border-color:#555;padding:5px 4px}
- .cvdoc-continuous .cvdoc-pickline td{border-color:#aaa;padding:5px 4px}
- .cvdoc-continuous .cvdoc-table .cvdoc-repeat th{border-bottom:0}
+ /* FX-890: dense black glyphs, no gray fills or economy color conversion.
+    Only the internal continuous-form picking list uses these rules. */
+ .cvdoc-continuous{page:cvcontinuous;background:#fff;color:#000!important;font:700 11pt/1.25 "Courier New",Courier,monospace;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .cvdoc-continuous *{color:#000!important;font-family:inherit!important;font-weight:700!important}
+ .cvdoc-continuous .cvdoc-logo{filter:grayscale(1) contrast(5);width:148px}
+ .cvdoc-continuous .cvdoc-head,.cvdoc-continuous .cvdoc-summary,.cvdoc-continuous .cvdoc-note,.cvdoc-continuous .cvdoc-sign div{border-color:#000}
+ .cvdoc-continuous .cvdoc-title b{font-size:15pt}
+ .cvdoc-continuous h3{font-size:12pt}
+ .cvdoc-continuous .cvdoc-title small,.cvdoc-continuous .cvdoc-data span,.cvdoc-continuous .cvdoc-note,.cvdoc-continuous .cvdoc-sign div{font-size:10pt}
+ .cvdoc-continuous .cvdoc-data b,.cvdoc-continuous .cvdoc-table,.cvdoc-continuous .cvdoc-sub{font-size:11pt}
+ .cvdoc-continuous .cvdoc-table th{background:#fff;border-color:#000;padding:5px 4px}
+ .cvdoc-continuous .cvdoc-pickline td{border-color:#000;padding:5px 4px}
+ .cvdoc-continuous .cvdoc-table .check:before{border:2px solid #000;width:10px;height:10px}
+ .cvdoc-continuous .cvdoc-table .cvdoc-repeat th{border-bottom:0;font-size:10pt}
  .cvdoc-continuous .cvdoc-table .cvdoc-endcell{padding:0;border:0}
- .cvdoc-continuous .cvdoc-data td{padding:4px 6px}
+ .cvdoc-continuous .cvdoc-data td{padding:4px 6px;border-color:#000}
  .cvdoc-continuous .cvdoc-section{margin:8px 0}
 }

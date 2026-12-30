@@ -23,7 +23,7 @@ test('picking and customer checklists are separate; pending release is still blo
 test('print stylesheet preserves A4, repeated headers, row groups and clean logo; track prints only requested group',async()=>{
  const css=read('central-vendas/documentos.css'),page=read('central-vendas/pedido.html'),central=read('central-vendas/central.html');
  assert.match(css,/@page\{size:A4 portrait/);assert.match(css,/display:table-header-group/);assert.match(css,/page-break-inside:avoid/);assert.match(css,/border-radius:0!important/);
- assert.match(page,/documentos.css\?v=680/);assert.match(central,/documentos.css\?v=680/);assert.match(central,/central.js\?v=680/);
+ assert.match(page,/documentos.css\?v=682/);assert.match(central,/documentos.css\?v=682/);assert.match(central,/central.js\?v=680/);
  let printed=0;const area={innerHTML:'',querySelector:()=>({decode:async()=>{}})},ctx=vm.createContext({state:{root:{...order,status:'confirmado',lines:[{code:'1',qty:2,name:'PROD A',support:false},{code:'2',qty:1,name:'APOIO B',support:true}]},complements:[],seller:'Vendedora',protocol:'TESTE'},esc,$:()=>area,window:{print:()=>printed++}});
  vm.runInContext(page.slice(page.indexOf('async function printList('),page.indexOf("\n$('orders').")),ctx);await vm.runInContext("printList(-1,'apoio')",ctx);assert.equal(printed,1);assert.match(area.innerHTML,/APOIO B/);assert.doesNotMatch(area.innerHTML,/PROD A/);assert.match(area.innerHTML,/Conferência de recebimento/);assert.match(area.innerHTML,/TESTE/);assert.match(area.innerHTML,/<td>1<\/td><td class="num">1 UN<\/td><td>2<\/td><td class="desc">APOIO B<\/td><td class="check">/);
  ctx.state.root.status='orcamento';await vm.runInContext("printList(-1,'apoio')",ctx);assert.equal(printed,1);
@@ -70,4 +70,17 @@ test('continuous print uses independent body flow and restores preview on afterp
  r.ctx.window={addEventListener:(name,f)=>{assert.equal(name,'afterprint');listener=f},removeEventListener(){},print(){printed++}};
  await r.call('cvPrintContinuous()');assert.equal(printed,1);assert.equal(cloned,1);assert.equal(active,true);assert.equal(root.id,'cv-continuous-print');
  await r.call('cvPrintContinuous()');assert.equal(printed,1);listener();assert.equal(removed,1);assert.equal(active,false);
+});
+
+test('FX-890 continuous print uses black high contrast bold type without changing A4 documents',()=>{
+ const css=read('central-vendas/documentos.css');
+ const rules=css.slice(css.indexOf('@page cvcontinuous'));
+ assert.match(rules,/font:700 11pt\/1.25 "Courier New",Courier,monospace/);
+ assert.match(rules,/\.cvdoc-continuous \*\{color:#000!important;font-family:inherit!important;font-weight:700!important\}/);
+ assert.match(rules,/print-color-adjust:exact/);
+ assert.doesNotMatch(rules,/print-color-adjust:economy|#(?:444|555|aaa)\b/);
+ assert.match(rules,/filter:grayscale\(1\) contrast\(5\)/);
+ assert.match(rules,/\.cvdoc-continuous \.cvdoc-table th\{background:#fff;border-color:#000/);
+ assert.match(rules,/\.cvdoc-continuous \.cvdoc-table,\.cvdoc-continuous \.cvdoc-sub\{font-size:11pt\}/);
+ assert.match(css,/@page\{size:A4 portrait/);
 });
