@@ -359,7 +359,7 @@ function startShowcase(){
  ['Delírio Tropical','08/2-1','08/2-2',['3861','3859'],'#d9ebdf'],
  ['Destaques da Sofisticatto','08/1-1','08/1-2',featured,'#e7e4fa']]
  if(specials.banners?.length)slides.splice(0,slides.length,...specials.banners.map(b=>[b.title,'','',[],'#f8efe4',b.image]))
- const narrow=window.matchMedia('(max-width:600px)'),reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
+ const narrow=window.matchMedia('(max-width:650px)'),reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
  let paused=reduce.matches,index=0,timer,serial=0,touch
  const cover=box.querySelector('.cover'),first=cover.innerHTML
  box.insertAdjacentHTML('beforeend',`<style>
@@ -374,8 +374,35 @@ function startShowcase(){
  #showcase .arrow,#motion{position:absolute;top:50%;transform:translateY(-50%);background:#181432ac;color:white;border-radius:100%;width:clamp(30px,4vw,44px);aspect-ratio:1;padding:0;font:26px/1 system-ui}
  #motion{top:auto;bottom:7px;right:2%;transform:none;font:bold 14px system-ui;width:32px}
  #showcase output{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);border-radius:18px;background:#181432ac;color:white;font:13px system-ui;padding:4px 12px;pointer-events:none}
- @media(max-width:600px){#showcase .cover{padding-inline:11%}#campaign img{max-height:58vh}}
- </style><button id=campaign hidden data-start="1"></button><button class=arrow style="left:1%" aria-label="Destaque anterior">‹</button><button class=arrow style="right:1%" aria-label="Próximo destaque">›</button><output aria-live=off></output><button id=motion></button>`)
+ /* Mobile: artwork and text get their own rows, never squeezed side by side.
+    Reserve a dedicated control strip so arrows cannot cover the products. */
+ @media(max-width:650px){
+  #showcase{padding-bottom:52px;background:var(--showcase-mobile-bg,#f8efe4)}
+  #showcase .cover{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;align-content:center;gap:8px;min-height:0;padding:20px 16px 12px;text-align:center}
+  #showcase .cover>div{display:contents}
+  #showcase .cover small{grid-row:1;font-size:10px;letter-spacing:1.6px;margin:0;line-height:1.2}
+  #showcase .cover h1{grid-row:2;font-size:clamp(26px,7vw,38px);line-height:1.08;margin:0;max-width:100%;overflow-wrap:break-word}
+  #showcase .cover aside{grid-row:3;display:flex;width:min(88%,350px);height:clamp(142px,44vw,215px);gap:6px;justify-content:center;align-items:center;margin:2px 0 4px}
+  #showcase .cover aside:empty{display:none}
+  #showcase .cover aside>span{flex:1 1 0;min-width:0;width:auto;height:100%;align-items:center;justify-content:center}
+  #showcase .cover aside>span:only-child{flex:0 1 64%;width:64%}
+  #showcase .cover aside>img{flex:1 1 0;min-width:0;width:0}
+  #showcase .cover aside img,#showcase .cover aside canvas{height:100%;max-height:100%;max-width:100%;object-fit:contain;transform:none}
+  #showcase .cover aside canvas{padding:0!important}
+  #showcase .cover button{grid-row:4;font-size:13px;padding:10px 19px;margin:0;min-height:42px;max-width:100%}
+  #showcase #campaign img{width:100%;height:auto;max-height:min(68vh,540px);object-fit:contain;object-position:center}
+  #showcase .arrow,#showcase #motion{top:auto;bottom:5px;transform:none;width:42px;height:42px;box-sizing:border-box}
+  #showcase .arrow[data-direction=next]{right:60px!important}
+  #showcase .arrow[data-direction=prev]{left:12px!important}
+  #showcase #motion{right:10px;font-size:16px}
+  #showcase output{bottom:13px;font-size:12px;padding:5px 10px}
+ }
+ @media(max-width:350px){
+  #showcase .cover{padding-inline:12px}
+  #showcase .cover h1{font-size:26px}
+  #showcase .arrow[data-direction=next]{right:54px!important}
+ }
+ </style><button id=campaign hidden data-start="1"></button><button class=arrow data-direction=prev style="left:1%" aria-label="Destaque anterior">‹</button><button class=arrow data-direction=next style="right:1%" aria-label="Próximo destaque">›</button><output aria-live=off></output><button id=motion></button>`)
  const ad=el('campaign'),motion=el('motion'),arrows=box.querySelectorAll('.arrow')
  function schedule(){
  clearTimeout(timer)
@@ -395,10 +422,11 @@ function startShowcase(){
  box.querySelector('output').textContent=(index+1)+' / '+slides.length
  const art=group.filter(k=>items[k]&&type(k)).map(k=>'<span>'+picture(k)+'</span>').join('')
  cover.innerHTML=index?'<div><small>SOFISTICATTO COSMÉTICOS</small><h1>'+safe(title)+'</h1><button data-start="1">Conhecer produtos ↓</button></div><aside>'+art+'</aside>':first
+ box.style.setProperty('--showcase-mobile-bg',color)
  cover.style.backgroundColor=color
  cover.style.backgroundImage='linear-gradient(115deg,#ffffff85,transparent)'
  const local=()=>{if(stamp===serial){ad.hidden=true;cover.hidden=false;paint()}}
- if(ad.hidden)local()
+ if(ad.hidden||narrow.matches)local()
  if(customImage||navigator.onLine!==false){
  const img=new Image()
  img.referrerPolicy='no-referrer'

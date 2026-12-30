@@ -6,6 +6,7 @@ const checks=[
   ["--test","tests/cv-vinculos-673.cjs"],
   ["--test","tests/cv-pedidos-individuais-674.cjs"],
   ["--test","tests/cv-provisional-675.cjs"],
+  ["--test","tests/cv-banner-mobile-677.cjs"],
   ["tests/cv-cliente-acesso-668.cjs"],
   ["--test","tests/login-enter-v614.test.js"],
   ["--test","tests/seguranca-v613.test.js"],
