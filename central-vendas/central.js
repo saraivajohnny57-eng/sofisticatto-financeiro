@@ -545,7 +545,7 @@ function take(i,j){
  if(!confirm('Conferiu o contato e o CPF ou CNPJ de '+c.name+'? Abrir com os preços atuais substitui o rascunho.'))return
  db.drafts[sid]={client:c.id,items:Object.fromEntries(g.lines.map(([k,q])=>[k,q])),ticket:r.chave.slice(-36),parent:r.dados.parent||null,date:today(),cond:'',obs:''};prepareSale(c);go(2);paymentDialog()
 }
-function field(k,t,v='',type='text',attrs=''){return '<label>'+t+'<input id="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attrs+'></label>'}
+function field(k,t,v='',type='text',attrs=''){const mask=({cd:'doc',cp:'phone',zip:'cep',state:'uf',sp:'phone'})[k];return '<label>'+t+'<input id="'+k+'" type="'+type+'" value="'+esc(mask?(window.PortalMasks?.format(mask,v)??v):v)+'" '+(mask?'data-mask="'+mask+'" '+(mask==='uf'?'':'inputmode="'+(mask==='phone'?'tel':'numeric')+'" '):'')+attrs+'></label>'}
 function modal(t,body,action){$('modal').innerHTML='<h2>'+t+'</h2><form onsubmit="event.preventDefault();'+action+'">'+body+'<div class=row><button type=button onclick="$(\'modal\').close()">Fechar</button>'+(action?'<button class=primary>Salvar</button>':'')+'</div></form>';$('modal').showModal()}
 function done(){save();$('modal').close();draw()}
 function lastSale(c){
@@ -1078,10 +1078,10 @@ function preview(){
  if(!rows.length)return pop('<p>Escolha produtos na vitrine para começar.</p>')
  pop(`<h2>Meu pedido</h2><p>Informe quem está comprando. A vendedora vai conferir cada cadastro antes de confirmar os valores.</p>${online?'<p>As quantidades ficam salvas neste navegador mesmo que você volte outro dia. Informe os dados de identificação novamente antes de enviar.</p><button data-clear="1">Limpar carrinho</button>':''}
  <label>Seu nome<input data-person="name" maxlength="100" value="${safe(contact)}" autocomplete="name"></label>
- <label>WhatsApp com DDD<input type="tel" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
+ <label>WhatsApp com DDD<input type="tel" data-mask="phone" data-person="phone" maxlength="22" value="${safe(mobile)}" autocomplete="tel"></label>
  <p>A vitrine mostra a quantidade do primeiro cadastro. Para dividir a compra, ajuste as quantidades de cada CPF ou CNPJ abaixo.</p>
  ${companies.map((c,i)=>`<section style="background:#f6f3fa;padding:14px;border-radius:18px;margin:14px 0"><div class=line><b>Cadastro ${i+1}</b>${i?`<button data-drop="${i}">Excluir cadastro</button>`:''}</div>
- <label>CPF ou CNPJ<input inputmode=numeric data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Nome ou razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
+ <label>CPF ou CNPJ<input inputmode=numeric data-mask="doc" data-doc="${i}" maxlength=18 value="${safe(c.doc)}"></label><label>Nome ou razão social<input data-company="${i}" maxlength=180 value="${safe(c.name)}"></label>
  ${rows.map(k=>`<div style="border-bottom:1px solid #ddd5e6;padding:10px 0"><small>${k}</small> ${safe(items[k][0])}<div class=step><button data-mod="-1" data-pos="${i}-${k}">−</button><input aria-label="Quantidade do cadastro ${i+1} produto ${k}" id="qty${i}-${k}" data-qty="${i}-${k}" type=number inputmode=numeric min=0 max=99999 value="${c.items[k]||0}"><button data-mod="1" data-pos="${i}-${k}">+</button></div></div>`).join('')}
  <p>Estimativa · <b id="sub${i}"></b></p></section>`).join('')}
  ${companies.length<10?'<div class=line><button data-extra="copy">Repetir pedido do primeiro cadastro</button><button data-extra="empty">+ CPF ou CNPJ com quantidades zeradas</button></div>':''}
@@ -1295,7 +1295,7 @@ function shopFile(){
  }
  }
  let vals={media:{videos:db.media?.videos||[],banners:db.media?.banners||[]},customKeys:Object.keys(photos),rep,items,photos,gallery,hidden,logo:document.querySelector('header img').src.split(',')[1]}
- return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sofisticatto • Catálogo</title><style>'+cssShop+'</style><div id="store"></div><script>const {media,customKeys,rep,items,photos,gallery,hidden,logo}='+JSON.stringify(vals).replaceAll('<','\\u003c')+';('+storefront.toString()+')()<\/script></html>'}
+ return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sofisticatto • Catálogo</title><style>'+cssShop+'</style><div id="store"></div><script>const {media,customKeys,rep,items,photos,gallery,hidden,logo}='+JSON.stringify(vals).replaceAll('<','\\u003c')+';('+(window.PortalMasks?.bootstrap||function(){}).toString()+')(document);('+storefront.toString()+')()<\/script></html>'}
 function mediaTools(){
  return '<article><div class=row><div class=grow><h3>Personalizar vitrine · '+esc(team().name)+'</h3><small>As alterações valem somente para esta carteira e aparecem ao reabrir o link.</small></div><button onclick="mediaEdit(0)">Fotos dos produtos</button><button onclick="mediaEdit(1)">Banners</button><button onclick="mediaEdit(2)">Vídeos</button></div></article>'
 }

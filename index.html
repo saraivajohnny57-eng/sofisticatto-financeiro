@@ -45,6 +45,7 @@
 }
 </style>
 <link rel="stylesheet" href="analise-boletos-v633.css?v=636" id="css635">
+<script defer src="/portal-mascaras.js?v=671"></script>
 </head>
 <body>
 <div id="carregandoSistema" class="carregando-sistema">Carregando...</div>
@@ -695,7 +696,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               </div>
               <div>
                 <label class="relatorio-label">CEP</label>
-                <input id="etqCep" maxlength="9" inputmode="numeric" placeholder="00000-000"
+                <input data-mask="cep" id="etqCep" maxlength="9" inputmode="numeric" placeholder="00000-000"
                   oninput="formatarCepEtiquetaCampo(this);atualizarPreviewEtiqueta()">
                 <div class="etq-controle-inline">
                   <button type="button" onclick="ajustarTamanhoEtiqueta('cep',-1)">A−</button>
@@ -715,7 +716,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               </div>
               <div>
                 <label class="relatorio-label">UF</label>
-                <input id="etqUf" maxlength="2" placeholder="BA" oninput="this.value=this.value.toUpperCase();atualizarPreviewEtiqueta()">
+                <input data-mask="uf" id="etqUf" maxlength="2" placeholder="BA" oninput="this.value=this.value.toUpperCase();atualizarPreviewEtiqueta()">
               </div>
 
               <div>
@@ -989,10 +990,10 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <div><label class="relatorio-label">Número</label><input id="corNumero" oninput="atualizarCorreiosTudo()"></div>
               <div><label class="relatorio-label">Complemento</label><input id="corComplemento" oninput="atualizarCorreiosTudo()"></div>
               <div><label class="relatorio-label">Bairro</label><input id="corBairro" oninput="atualizarCorreiosTudo()"></div>
-              <div><label class="relatorio-label">CEP</label><input id="corCep" maxlength="9" oninput="formatarCepEtiquetaCampo(this);atualizarCorreiosTudo()"></div>
+              <div><label class="relatorio-label">CEP</label><input data-mask="cep" inputmode="numeric" id="corCep" maxlength="9" oninput="formatarCepEtiquetaCampo(this);atualizarCorreiosTudo()"></div>
               <div><label class="relatorio-label">Cidade</label><input id="corCidade" oninput="atualizarCorreiosTudo()"></div>
-              <div><label class="relatorio-label">UF</label><input id="corUf" maxlength="2" oninput="this.value=this.value.toUpperCase();atualizarCorreiosTudo()"></div>
-              <div class="campo-largo"><label class="relatorio-label">CPF/CNPJ do destinatário (opcional)</label><input id="corDocumento" oninput="atualizarCorreiosTudo()"></div>
+              <div><label class="relatorio-label">UF</label><input data-mask="uf" id="corUf" maxlength="2" oninput="this.value=this.value.toUpperCase();atualizarCorreiosTudo()"></div>
+              <div class="campo-largo"><label class="relatorio-label">CPF/CNPJ do destinatário (opcional)</label><input data-mask="doc" inputmode="numeric" id="corDocumento" oninput="atualizarCorreiosTudo()"></div>
 
               <div>
                 <label class="relatorio-label">Serviço</label>
@@ -1057,10 +1058,10 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <div class="campo-largo"><label class="relatorio-label">Nome</label><input id="corRemNome" value="SOFISTICATTO COSMÉTICOS" oninput="atualizarCorreiosTudo()"></div>
               <div class="campo-largo"><label class="relatorio-label">Endereço</label><input id="corRemEndereco" value="RUA 4, Nº 217" oninput="atualizarCorreiosTudo()"></div>
               <div><label class="relatorio-label">Bairro</label><input id="corRemBairro" value="VILA ABAJÁ" oninput="atualizarCorreiosTudo()"></div>
-              <div><label class="relatorio-label">CEP</label><input id="corRemCep" value="74550-470" oninput="atualizarCorreiosTudo()"></div>
+              <div><label class="relatorio-label">CEP</label><input data-mask="cep" inputmode="numeric" id="corRemCep" value="74550-470" oninput="atualizarCorreiosTudo()"></div>
               <div><label class="relatorio-label">Cidade</label><input id="corRemCidade" value="GOIÂNIA" oninput="atualizarCorreiosTudo()"></div>
-              <div><label class="relatorio-label">UF</label><input id="corRemUf" value="GO" maxlength="2" oninput="atualizarCorreiosTudo()"></div>
-              <div class="campo-largo"><label class="relatorio-label">CNPJ</label><input id="corRemDocumento" value="05.451.985/0001-95" oninput="atualizarCorreiosTudo()"></div>
+              <div><label class="relatorio-label">UF</label><input data-mask="uf" id="corRemUf" value="GO" maxlength="2" oninput="atualizarCorreiosTudo()"></div>
+              <div class="campo-largo"><label class="relatorio-label">CNPJ</label><input data-mask="doc" inputmode="numeric" id="corRemDocumento" value="05.451.985/0001-95" oninput="atualizarCorreiosTudo()"></div>
             </div>
 
             <div class="correios-acoes">
@@ -1140,7 +1141,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               <div class="campo-largo">
                 <label class="relatorio-label">Pesquisar cliente cadastrado</label>
                 <div class="frete-busca-cliente">
-                  <input
+                  <input data-mask="doc-search"
                     id="freteClienteBusca"
                     list="freteClientesLista"
                     placeholder="Digite parte do nome, CNPJ/CPF, cidade ou e-mail"
@@ -1165,11 +1166,11 @@ SOFISTICATTO COSMÉTICOS</textarea>
               </div>
               <div>
                 <label class="relatorio-label">CNPJ/CPF destino</label>
-                <input id="freteCpfCnpj" placeholder="CNPJ ou CPF">
+                <input data-mask="doc" inputmode="numeric" id="freteCpfCnpj" placeholder="CNPJ ou CPF">
               </div>
               <div>
                 <label class="relatorio-label">CEP destino</label>
-                <input id="freteCep" placeholder="00000-000">
+                <input data-mask="cep" inputmode="numeric" id="freteCep" placeholder="00000-000">
               </div>
               <div>
                 <label class="relatorio-label">Cidade destino</label>
@@ -1177,7 +1178,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
               </div>
               <div>
                 <label class="relatorio-label">UF</label>
-                <input id="freteUf" maxlength="2" placeholder="UF">
+                <input data-mask="uf" id="freteUf" maxlength="2" placeholder="UF">
               </div>
               <div class="campo-largo">
                 <label class="relatorio-label">Endereço destino</label>
@@ -1421,7 +1422,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <input type="hidden" id="freteTransportadoraId">
             <div class="frete-cadastro-grid">
               <div class="campo-largo"><label class="relatorio-label">Nome</label><input id="freteTransNome"></div>
-              <div><label class="relatorio-label">WhatsApp</label><input id="freteTransWhatsapp"></div>
+              <div><label class="relatorio-label">WhatsApp</label><input data-mask="phone" inputmode="tel" id="freteTransWhatsapp"></div>
               <div><label class="relatorio-label">E-mail</label><input id="freteTransEmail"></div>
               <div><label class="relatorio-label">Contato</label><input id="freteTransContato"></div>
               <div><label class="relatorio-label">Modelo de cotação</label><select id="freteTransModelo"></select></div>
@@ -1440,10 +1441,10 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <div class="top"><div><h2>📍 Cobertura / Cidades atendidas</h2><p>Cadastre manualmente ou importe Excel. Esta mesma base é usada nas sugestões da cotação.</p></div><button class="btn azul" onclick="baixarModeloCoberturaExcel()">Baixar modelo Excel</button></div>
             <div class="frete-cadastro-grid">
               <div class="campo-largo"><label class="relatorio-label">Transportadora</label><select id="coberturaTransportadora" onchange="renderCoberturasCadastro()"><option value="">Selecione</option></select></div>
-              <div><label class="relatorio-label">UF</label><input id="coberturaUf" maxlength="2" placeholder="BA"></div>
+              <div><label class="relatorio-label">UF</label><input data-mask="uf" id="coberturaUf" maxlength="2" placeholder="BA"></div>
               <div><label class="relatorio-label">Cidade</label><input id="coberturaCidade" placeholder="Guanambi"></div>
-              <div><label class="relatorio-label">CEP inicial (opcional)</label><input id="coberturaCepInicio" placeholder="00000-000"></div>
-              <div><label class="relatorio-label">CEP final (opcional)</label><input id="coberturaCepFim" placeholder="99999-999"></div>
+              <div><label class="relatorio-label">CEP inicial (opcional)</label><input data-mask="cep" inputmode="numeric" id="coberturaCepInicio" placeholder="00000-000"></div>
+              <div><label class="relatorio-label">CEP final (opcional)</label><input data-mask="cep" inputmode="numeric" id="coberturaCepFim" placeholder="99999-999"></div>
               <div><label class="relatorio-label">Nível</label><select id="coberturaNivel"><option value="confirmado">Confirmado</option><option value="regional">Regional</option></select></div>
               <div class="campo-largo"><label class="relatorio-label">Observação / fonte</label><input id="coberturaObs" placeholder="Ex.: tabela enviada pela transportadora"></div>
             </div>
@@ -1530,7 +1531,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <div class="coleta-form-grid">
               <div class="campo-largo">
                 <label class="relatorio-label">Pesquisar cliente</label>
-                <input id="coletaClienteBusca" list="coletaClientesLista"
+                <input data-mask="doc-search" id="coletaClienteBusca" list="coletaClientesLista"
                   placeholder="Digite o nome, CNPJ/CPF ou cidade"
                   oninput="pesquisarClienteColeta()"
                   onchange="selecionarClienteColetaPorNome()">
@@ -1629,13 +1630,13 @@ SOFISTICATTO COSMÉTICOS</textarea>
                     </div>
                     <div class="coleta-api-grid">
                       <div><label class="relatorio-label">Nome do local</label><input id="coletaLocalNome" placeholder="Ex.: Produção — Rua 3"></div>
-                      <div><label class="relatorio-label">CEP</label><input id="coletaAltCep" value="74550-470"></div>
+                      <div><label class="relatorio-label">CEP</label><input data-mask="cep" inputmode="numeric" id="coletaAltCep" value="74550-470"></div>
                       <div class="campo-largo"><label class="relatorio-label">Logradouro</label><input id="coletaAltLogradouro" value="Rua 03"></div>
                       <div><label class="relatorio-label">Número</label><input id="coletaAltNumero" value="217"></div>
                       <div><label class="relatorio-label">Complemento</label><input id="coletaAltComplemento" value="Qd.35, Lt.14E"></div>
                       <div><label class="relatorio-label">Bairro</label><input id="coletaAltBairro" value="Vila Abajá"></div>
                       <div><label class="relatorio-label">Cidade</label><input id="coletaAltCidade" value="Goiânia"></div>
-                      <div><label class="relatorio-label">UF</label><input id="coletaAltUf" value="GO" maxlength="2"></div>
+                      <div><label class="relatorio-label">UF</label><input data-mask="uf" id="coletaAltUf" value="GO" maxlength="2"></div>
                       <div class="campo-largo"><label class="relatorio-label">Ponto de referência</label><input id="coletaAltReferencia" value="Próximo ao Tático de Campinas"></div>
                     </div>
                   </div>
@@ -1665,16 +1666,16 @@ SOFISTICATTO COSMÉTICOS</textarea>
                 </div>
                 <div id="coletaApiResultado" class="coleta-api-resultado"></div>
               </div>
-              <div><label class="relatorio-label">Telefone da coleta</label><input id="coletaTelefoneOrigem" value="(62) 3293-0035" oninput="atualizarPreviaColeta()"></div>
+              <div><label class="relatorio-label">Telefone da coleta</label><input data-mask="phone" inputmode="tel" id="coletaTelefoneOrigem" value="(62) 3293-0035" oninput="atualizarPreviaColeta()"></div>
 
-              <div><label class="relatorio-label">CNPJ da origem</label><input id="coletaCnpjOrigem" value="05.451.985/0001-95" oninput="atualizarPreviaColeta()"></div>
+              <div><label class="relatorio-label">CNPJ da origem</label><input data-mask="doc" inputmode="numeric" id="coletaCnpjOrigem" value="05.451.985/0001-95" oninput="atualizarPreviaColeta()"></div>
               <div><label class="relatorio-label">Razão da origem</label><input id="coletaRazaoOrigem" value="SOFISTICATTO COSMÉTICOS" oninput="atualizarPreviaColeta()"></div>
-              <div><label class="relatorio-label">CEP origem</label><input id="coletaCepOrigem" value="74550-470" oninput="atualizarPreviaColeta()"></div>
+              <div><label class="relatorio-label">CEP origem</label><input data-mask="cep" inputmode="numeric" id="coletaCepOrigem" value="74550-470" oninput="atualizarPreviaColeta()"></div>
               <div class="campo-largo"><label class="relatorio-label">Endereço de coleta</label><input id="coletaEnderecoOrigem" value="Rua 03, Qd.35, Lt.14E, Nº217, Vila Abajá - Goiânia/GO" oninput="atualizarPreviaColeta()"></div>
 
-              <div><label class="relatorio-label">CNPJ/CPF destino</label><input id="coletaCnpjDestino" oninput="atualizarPreviaColeta()"></div>
+              <div><label class="relatorio-label">CNPJ/CPF destino</label><input data-mask="doc" inputmode="numeric" id="coletaCnpjDestino" oninput="atualizarPreviaColeta()"></div>
               <div><label class="relatorio-label">Nome/Razão destino</label><input id="coletaRazaoDestino" oninput="atualizarPreviaColeta()"></div>
-              <div><label class="relatorio-label">CEP destino</label><input id="coletaCepDestino" oninput="atualizarPreviaColeta()"></div>
+              <div><label class="relatorio-label">CEP destino</label><input data-mask="cep" inputmode="numeric" id="coletaCepDestino" oninput="atualizarPreviaColeta()"></div>
               <div><label class="relatorio-label">Cidade/UF destino</label><input id="coletaCidadeDestino" oninput="atualizarPreviaColeta()"></div>
               <div class="campo-largo"><label class="relatorio-label">Logradouro destino</label><input id="coletaEnderecoDestino" oninput="atualizarPreviaColeta()" placeholder="Rua, avenida ou rodovia"></div>
               <div><label class="relatorio-label">Número destino</label><input id="coletaNumeroDestino" oninput="atualizarPreviaColeta()"></div>
@@ -2004,8 +2005,8 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <input type="hidden" id="logTransportadoraId">
             <div><label>Nome</label><input id="logTransportadoraNome" placeholder="Nome da transportadora"></div>
             <div><label>Contato</label><input id="logTransportadoraContato" placeholder="Nome do contato"></div>
-            <div><label>Telefone</label><input id="logTransportadoraTelefone" placeholder="(00) 0000-0000"></div>
-            <div><label>WhatsApp</label><input id="logTransportadoraWhatsapp" placeholder="(00) 00000-0000"></div>
+            <div><label>Telefone</label><input data-mask="phone" inputmode="tel" id="logTransportadoraTelefone" placeholder="(00) 0000-0000"></div>
+            <div><label>WhatsApp</label><input data-mask="phone" inputmode="tel" id="logTransportadoraWhatsapp" placeholder="(00) 00000-0000"></div>
             <div><label>E-mail</label><input id="logTransportadoraEmail" type="email"></div>
             <div><label>Tipo de acompanhamento</label>
               <select id="logTransportadoraTipo">
@@ -2648,15 +2649,15 @@ SOFISTICATTO COSMÉTICOS</textarea>
         <input type="hidden" id="emailClienteId">
         <div class="inputs">
           <input id="emailClienteNome" placeholder="Nome do cliente">
-          <input id="emailClienteCpfCnpj" placeholder="CNPJ/CPF (opcional)" inputmode="numeric" maxlength="18" oninput="mascaraDocumentoCadastroV450(this)">
+          <input data-mask="doc" id="emailClienteCpfCnpj" placeholder="CNPJ/CPF (opcional)" inputmode="numeric" maxlength="18">
           <textarea id="emailClienteEmails" placeholder="E-mails separados por ponto e vírgula, vírgula ou uma linha para cada e-mail (opcional)"></textarea>
           <input id="emailClienteEndereco" placeholder="Endereço (opcional)">
           <input id="emailClienteNumero" placeholder="Número (opcional)">
           <input id="emailClienteComplemento" placeholder="Complemento (opcional)">
           <input id="emailClienteBairro" placeholder="Bairro (opcional)">
-          <input id="emailClienteCep" maxlength="9" placeholder="CEP (opcional)" oninput="formatarCepEtiquetaCampo(this);consultarCepCadastroV450(this)">
+          <input data-mask="cep" inputmode="numeric" id="emailClienteCep" maxlength="9" placeholder="CEP (opcional)" oninput="formatarCepEtiquetaCampo(this);consultarCepCadastroV450(this)">
           <input id="emailClienteCidade" placeholder="Cidade (opcional)">
-          <input id="emailClienteUf" maxlength="2" placeholder="UF (opcional)" oninput="this.value=this.value.toUpperCase()">
+          <input data-mask="uf" id="emailClienteUf" maxlength="2" placeholder="UF (opcional)" oninput="this.value=this.value.toUpperCase()">
           <input id="emailClienteTransportadora" placeholder="Transportadora preferencial (opcional)">
           <textarea id="emailClienteObservacaoLogistica" placeholder="Observação logística (opcional)"></textarea>
           <select id="emailClienteVendedora" onchange="atualizarEmailVendedoraAutomatico()"><option value="">Selecione a vendedora</option></select>
@@ -2747,7 +2748,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
         <div class="inputs">
           <input id="emailVendedoraNome" placeholder="Nome">
           <input id="emailVendedoraEmail" type="email" placeholder="E-mail (opcional)">
-          <input id="emailVendedoraWhatsapp" inputmode="tel" placeholder="WhatsApp">
+          <input data-mask="phone" id="emailVendedoraWhatsapp" inputmode="tel" placeholder="WhatsApp">
         </div>
         <div class="email-acoes">
           <button class="salvar" onclick="salvarVendedoraEmail()">Salvar Vendedora</button>
@@ -2769,9 +2770,9 @@ SOFISTICATTO COSMÉTICOS</textarea>
           <div class="inputs">
             <input id="emailAssinaturaNome" placeholder="Nome de quem está enviando" oninput="atualizarPreviaAssinatura()">
             <input id="emailAssinaturaSetor" placeholder="Setor / cargo" oninput="atualizarPreviaAssinatura()">
-            <input id="emailAssinaturaTelefone1" placeholder="Telefone 1" oninput="atualizarPreviaAssinatura()">
-            <input id="emailAssinaturaTelefone2" placeholder="Telefone 2" oninput="atualizarPreviaAssinatura()">
-            <input id="emailAssinaturaWhatsapp" placeholder="WhatsApp (opcional)" oninput="atualizarPreviaAssinatura()">
+            <input data-mask="phone" inputmode="tel" id="emailAssinaturaTelefone1" placeholder="Telefone 1" oninput="atualizarPreviaAssinatura()">
+            <input data-mask="phone" inputmode="tel" id="emailAssinaturaTelefone2" placeholder="Telefone 2" oninput="atualizarPreviaAssinatura()">
+            <input data-mask="phone" inputmode="tel" id="emailAssinaturaWhatsapp" placeholder="WhatsApp (opcional)" oninput="atualizarPreviaAssinatura()">
             <input id="emailAssinaturaEmail" type="email" placeholder="E-mail exibido (opcional)" oninput="atualizarPreviaAssinatura()">
             <input id="emailAssinaturaSite" placeholder="Site (opcional)" oninput="atualizarPreviaAssinatura()">
             <label style="display:block;">Logo da empresa<input id="emailAssinaturaLogo" type="file" accept="image/png,image/jpeg,image/webp" onchange="previsualizarLogoAssinatura(event)"></label>
@@ -2905,7 +2906,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
         <input id="entregadorEditId" type="hidden">
         <div class="corridas-grid">
           <div class="corridas-campo"><label>Nome *</label><input id="entregadorNome"></div>
-          <div class="corridas-campo"><label>Telefone / WhatsApp</label><input id="entregadorTelefone"></div>
+          <div class="corridas-campo"><label>Telefone / WhatsApp</label><input data-mask="phone" inputmode="tel" id="entregadorTelefone"></div>
           <div class="corridas-campo"><label>Veículo *</label><select id="entregadorCategoria"><option>Moto</option><option>Carro</option><option>Fiorino</option><option>Van</option><option>Caminhão</option><option>Outro</option></select></div>
           <div class="corridas-campo"><label>Placa</label><input id="entregadorPlaca" placeholder="Opcional"></div>
           <div class="corridas-campo"><label>Nome para pagamento</label><input id="entregadorNomePagamento" placeholder="Opcional — se vazio usa o nome do entregador"></div>
@@ -2951,11 +2952,11 @@ SOFISTICATTO COSMÉTICOS</textarea>
           <div class="corridas-campo"><label>Modelo *</label><select id="autModelo" onchange="autCarregarModeloSelecionado()"></select></div>
           <div class="corridas-campo"><label>Entregador / responsável</label><select id="autEntregador" onchange="autPreencherEntregador()"><option value="">Preencher manualmente</option></select></div>
           <div class="corridas-campo"><label>Nome do responsável *</label><input id="autResponsavel"></div>
-          <div class="corridas-campo"><label>CPF/CNPJ do responsável</label><input id="autCpf"></div>
+          <div class="corridas-campo"><label>CPF/CNPJ do responsável</label><input data-mask="doc" inputmode="numeric" id="autCpf"></div>
           <div class="corridas-campo"><label>Veículo</label><select id="autVeiculo"><option>Moto</option><option>Carro</option><option>Fiorino</option><option>Van</option><option>Caminhão</option><option>Outro</option></select></div>
           <div class="corridas-campo"><label>Placa</label><input id="autPlaca"></div>
           <div class="corridas-campo span2"><label>Transportadora / local de coleta *</label><input id="autTransportadora" value="CAIAPO CARGAS"></div>
-          <div class="corridas-campo"><label>CNPJ da transportadora</label><input id="autCnpjTransportadora" value="05.543.757/0003-07"></div>
+          <div class="corridas-campo"><label>CNPJ da transportadora</label><input data-mask="doc" inputmode="numeric" id="autCnpjTransportadora" value="05.543.757/0003-07"></div>
           <div class="corridas-campo"><label>Cidade / UF</label><input id="autCidade" value="Aparecida de Goiânia - GO"></div>
           <div class="corridas-campo"><label>Pedido / NF</label><input id="autPedido" placeholder="Opcional"></div>
           <div class="corridas-campo"><label>Data</label><input id="autData" type="date"></div>
@@ -3561,7 +3562,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
       <div style="display:grid;grid-template-columns:1fr 1.4fr .5fr;gap:10px;margin-top:10px;">
         <div>
           <label class="relatorio-label">CEP</label>
-          <input id="novoEtqCep" maxlength="9" placeholder="00000-000" inputmode="numeric" autocomplete="postal-code"
+          <input data-mask="cep" id="novoEtqCep" maxlength="9" placeholder="00000-000" inputmode="numeric" autocomplete="postal-code"
             oninput="formatarCepEtiquetaCampo(this);agendarBuscaCepNovoEnderecoEtiqueta()"
             onblur="consultarCepNovoEnderecoEtiqueta()">
           <div id="novoEtqCepStatus" role="status" aria-live="polite"
@@ -3575,7 +3576,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
         </div>
         <div>
           <label class="relatorio-label">UF</label>
-          <input id="novoEtqUf" maxlength="2" placeholder="UF"
+          <input data-mask="uf" id="novoEtqUf" maxlength="2" placeholder="UF"
             oninput="this.value=this.value.toUpperCase()">
         </div>
       </div>
@@ -3649,11 +3650,11 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="correios-faturas.js?v=236"></script>
 <script src="autorizacoes-corridas.js?v=208"></script>
 <script src="corridas.js?v=630-acessos"></script>
-<script src="clientes.js?v=603-fiscal"></script>
+<script src="clientes.js?v=671-mascaras"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="transportadoras.js?v=245-cobertura-unica-cache"></script>
 <script src="gnre-fiscal-v603.js?v=mg2312b"></script>
-<script src="cotacoes.js?v=638-estimativa-xml"></script>
+<script src="cotacoes.js?v=671-mascaras"></script>
 <script src="whatsapp.js?v=603-fiscal"></script>
 <script src="dashboard.js?v=11"></script>
 <script src="notificacoes.js?v=11"></script>
@@ -3663,7 +3664,7 @@ SOFISTICATTO COSMÉTICOS</textarea>
 <script src="gestao-rodonaves-v586.js?v=602-servico&rev=616"></script>
 <script src="gestao-transportadoras-v588.js?v=594-timeline"></script>
 <script src="motor-integracoes.js?v=602-metadados"></script>
-<script src="coletas.js?v=639-vendedoras"></script>
+<script src="coletas.js?v=671-mascaras"></script>
 <script src="entradas-pesquisa-transportadora.js?v=3-entradas-conciliacao"></script>
 <script src="entradas-multifonte.js?v=524"></script>
 
@@ -3825,10 +3826,10 @@ SOFISTICATTO COSMÉTICOS</textarea>
             <label><span>Site</span><input id="piSite" placeholder="https://"></label>
             <label><span>Responsável comercial</span><input id="piContatoComercial"></label>
             <label><span>E-mail comercial</span><input id="piEmailComercial" type="email"></label>
-            <label><span>Telefone/WhatsApp</span><input id="piTelefoneComercial"></label>
+            <label><span>Telefone/WhatsApp</span><input data-mask="phone" inputmode="tel" id="piTelefoneComercial"></label>
             <label><span>Responsável técnico *</span><input id="piContatoTecnico" required></label>
             <label><span>E-mail técnico *</span><input id="piEmailTecnico" type="email" required></label>
-            <label><span>Telefone técnico</span><input id="piTelefoneTecnico"></label>
+            <label><span>Telefone técnico</span><input data-mask="phone" inputmode="tel" id="piTelefoneTecnico"></label>
           </div>
         </section>
 
@@ -4052,16 +4053,16 @@ SOFISTICATTO COSMÉTICOS</textarea>
 
       <div class="bol-grid">
         <div class="span2"><label>Nome / Razão social *</label><input id="bolClienteNome" oninput="atualizarAvisosBoleto()"></div>
-        <div><label>CPF / CNPJ *</label><input id="bolCpfCnpj" oninput="atualizarAvisosBoleto()"></div>
+        <div><label>CPF / CNPJ *</label><input data-mask="doc" inputmode="numeric" id="bolCpfCnpj" oninput="atualizarAvisosBoleto()"></div>
         <div><label>E-mail</label><input id="bolEmail"></div>
-        <div><label>Telefone</label><input id="bolTelefone"></div>
+        <div><label>Telefone</label><input data-mask="phone" inputmode="tel" id="bolTelefone"></div>
         <div class="span2"><label>Endereço *</label><input id="bolEndereco" oninput="atualizarAvisosBoleto()"></div>
         <div><label>Número *</label><input id="bolNumero" oninput="atualizarAvisosBoleto()"></div>
         <div><label>Complemento</label><input id="bolComplemento"></div>
         <div><label>Bairro *</label><input id="bolBairro" oninput="atualizarAvisosBoleto()"></div>
-        <div><label>CEP *</label><input id="bolCep" oninput="atualizarAvisosBoleto()"></div>
+        <div><label>CEP *</label><input data-mask="cep" inputmode="numeric" id="bolCep" oninput="atualizarAvisosBoleto()"></div>
         <div><label>Cidade *</label><input id="bolCidade" oninput="atualizarAvisosBoleto()"></div>
-        <div><label>UF *</label><input id="bolUf" maxlength="2" oninput="atualizarAvisosBoleto()"></div>
+        <div><label>UF *</label><input data-mask="uf" id="bolUf" maxlength="2" oninput="atualizarAvisosBoleto()"></div>
       </div>
       <label class="bol-check"><input type="checkbox" id="bolSalvarCadastro" checked> Salvar alterações também no cadastro do cliente</label>
     </div>
@@ -4160,14 +4161,14 @@ SOFISTICATTO COSMÉTICOS</textarea>
     <input type="hidden" id="relatorioCadastroEditarId">
     <div class="relatorio-cadastro-grid">
       <div class="span2"><label>Nome / Razão social</label><input id="relatorioCadastroEditarNome"></div>
-      <div><label>CPF/CNPJ</label><input id="relatorioCadastroEditarDocumento"></div>
-      <div><label>CEP</label><input id="relatorioCadastroEditarCep" maxlength="9" oninput="this.value=formatarCepCadastroRelatorio(this.value)" onblur="atualizarCamposCepNoEditorCadastroRelatorio()"></div>
+      <div><label>CPF/CNPJ</label><input data-mask="doc" inputmode="numeric" id="relatorioCadastroEditarDocumento"></div>
+      <div><label>CEP</label><input data-mask="cep" inputmode="numeric" id="relatorioCadastroEditarCep" maxlength="9" oninput="this.value=formatarCepCadastroRelatorio(this.value)" onblur="atualizarCamposCepNoEditorCadastroRelatorio()"></div>
       <div class="span2"><label>Endereço / Logradouro</label><input id="relatorioCadastroEditarEndereco"></div>
       <div><label>Número</label><input id="relatorioCadastroEditarNumero"></div>
       <div><label>Complemento</label><input id="relatorioCadastroEditarComplemento"></div>
       <div><label>Bairro</label><input id="relatorioCadastroEditarBairro"></div>
       <div><label>Cidade / Município</label><input id="relatorioCadastroEditarCidade"></div>
-      <div><label>UF</label><input id="relatorioCadastroEditarUf" maxlength="2" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')"></div>
+      <div><label>UF</label><input data-mask="uf" id="relatorioCadastroEditarUf" maxlength="2" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')"></div>
     </div>
     <div id="relatorioCadastroEditarAviso" class="relatorio-cadastro-editor-aviso"></div>
     <div class="relatorio-cadastro-modal-acoes">
@@ -4226,7 +4227,7 @@ async function consultarCepCadastroV450(el){
  }catch(e){console.warn('Consulta de CEP:',e.message);cepCadastroUltimoV450='';}
 }
 </script>
-<script defer src="/central-vendas/menu.js?v=670"></script>
+<script defer src="/central-vendas/menu.js?v=671"></script>
 </body>
 </html>
 

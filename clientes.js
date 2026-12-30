@@ -65,6 +65,7 @@ function clientesFreteFiltrados(termo,limite=12){
   if(!busca) return [];
 
   const palavras=busca.split(" ").filter(Boolean);
+  const docBusca=/^[\d\s.\/-]+$/.test(String(termo||""))?String(termo).replace(/\D/g,""):"";
 
   return (emailClientes || [])
     .map(cliente=>{
@@ -77,6 +78,8 @@ function clientesFreteFiltrados(termo,limite=12){
       if(nome.includes(busca)) pontos+=40;
       if(palavras.every(p=>texto.includes(p))) pontos+=25;
       if(texto.includes(busca)) pontos+=15;
+      const doc=String(cliente.cpf_cnpj||"").replace(/\D/g,"");
+      if(docBusca.length>=2&&doc.includes(docBusca))pontos+=doc===docBusca?150:55;
 
       return {cliente,pontos};
     })
@@ -186,16 +189,12 @@ async function buscarClienteFreteNoBanco(){
     let encontrados=respostaNome.data || [];
 
     // Se o termo for parecido com documento, tenta CNPJ/CPF também.
-    const documento=String(termo).replace(/\D/g,"");
-    if(documento.length>=5){
-      const respostaDocumento=await banco
-        .from("email_clientes")
-        .select("*")
-        .ilike("cpf_cnpj",`%${documento}%`)
-        .limit(30);
-
-      if(!respostaDocumento.error){
-        encontrados.push(...(respostaDocumento.data || []));
+    const documento=/^[\d\s.\/-]+$/.test(termo)?String(termo).replace(/\D/g,""):"";
+    if(documento.length>=5&&documento.length<=14){
+      const variantes=[...new Set([documento,(window.PortalMasks?.format("cpf",documento)??documento),(window.PortalMasks?.format("cnpj",documento)??documento)])];
+      for(const consulta of variantes){
+        const respostaDocumento=await banco.from("email_clientes").select("*").ilike("cpf_cnpj",`%${consulta}%`).limit(30);
+        if(!respostaDocumento.error)encontrados.push(...(respostaDocumento.data||[]));
       }
     }
 
@@ -261,7 +260,7 @@ function preencherClienteFrete(){
 
   const set = (id, valor) => {
     const el = freteCampo(id);
-    if(el) el.value = valor || "";
+    if(el){el.value=valor||"";window.PortalMasks?.apply(el);}
   };
 
   set("freteClienteNome", cliente.nome);

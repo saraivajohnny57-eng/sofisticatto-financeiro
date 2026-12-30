@@ -91,7 +91,7 @@ async function carregarAgendamentosColeta(){
   montarHistoricoColetas();
 }
 function montarClientesColeta(){const dl=ce("coletaClientesLista");if(!dl)return;dl.innerHTML=(emailClientes||[]).map(c=>`<option value="${escaparHtmlEmail(c.nome||"")}"></option>`).join("")}
-function pesquisarClienteColeta(){ce("coletaClienteId").value="";const q=normalizarNomeEmail(cv("coletaClienteBusca"));const box=ce("coletaClienteResultados");if(q.length<2){box.style.display="none";return}const lista=(emailClientes||[]).filter(c=>normalizarNomeEmail([c.nome,c.cpf_cnpj,c.cidade,c.uf].filter(Boolean).join(" ")).includes(q)).slice(0,12);box.innerHTML=lista.map(c=>`<button type="button" class="coleta-resultado" onclick="selecionarClienteColeta('${c.id}')"><strong>${escaparHtmlEmail(c.nome||"")}</strong><span>${escaparHtmlEmail([c.cpf_cnpj,c.cidade,c.uf].filter(Boolean).join(" • "))}</span></button>`).join("")||'<div class="frete-cliente-sem-resultado">Nenhum cliente encontrado.</div>';box.style.display="block"}
+function pesquisarClienteColeta(){ce("coletaClienteId").value="";const q=normalizarNomeEmail(cv("coletaClienteBusca"));const box=ce("coletaClienteResultados");if(q.length<2){box.style.display="none";return}const raw=cv("coletaClienteBusca"),doc=/^[\d\s.\/-]+$/.test(raw)?raw.replace(/\D/g,""):"";const lista=(emailClientes||[]).filter(c=>normalizarNomeEmail([c.nome,c.cpf_cnpj,c.cidade,c.uf].filter(Boolean).join(" ")).includes(q)||(doc.length>=2&&String(c.cpf_cnpj||"").replace(/\D/g,"").includes(doc))).slice(0,12);box.innerHTML=lista.map(c=>`<button type="button" class="coleta-resultado" onclick="selecionarClienteColeta('${c.id}')"><strong>${escaparHtmlEmail(c.nome||"")}</strong><span>${escaparHtmlEmail([c.cpf_cnpj,c.cidade,c.uf].filter(Boolean).join(" • "))}</span></button>`).join("")||'<div class="frete-cliente-sem-resultado">Nenhum cliente encontrado.</div>';box.style.display="block"}
 function selecionarClienteColetaPorNome(){const c=(emailClientes||[]).find(x=>normalizarNomeEmail(x.nome)===normalizarNomeEmail(cv("coletaClienteBusca")));if(c)selecionarClienteColeta(c.id)}
 async function vincularVendedoraClienteColeta(){
   const id=ce("coletaClienteId")?.value;
@@ -188,7 +188,7 @@ async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
     const cliente=(emailClientes||[]).find(c=>doc&&String(c.cpf_cnpj||c.cnpj||c.documento||"").replace(/\D/g,"")===doc.replace(/\D/g,""));
     if(cliente)selecionarClienteColeta(cliente.id);
     else {if(ce("coletaClienteId"))ce("coletaClienteId").value="";if(ce("coletaClienteBusca"))ce("coletaClienteBusca").value=nome;atualizarVendedoraClienteColeta();}
-    for(const [id,val] of Object.entries(campos))if(val&&ce(id))ce(id).value=val;
+    for(const [id,val] of Object.entries(campos))if(val&&ce(id)){ce(id).value=val;window.PortalMasks?.apply(ce(id));}
     const normalizar=(v)=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
     const ids=Object.keys(enderecoXml);
     const divergentes=ids.filter(id=>enderecoXml[id]&&normalizar(enderecoXml[id])!==normalizar(ce(id)?.value));
@@ -198,7 +198,7 @@ async function importarXmlAgendamentoColeta(arquivo,enderecoConfirmado=null){
       const descricao=ids.map(id=>(rotulos[id]||id)+": "+(enderecoXml[id]||"-")).join("\n");
       usarXml=confirm("O endereço da NF-e é diferente do cadastro de "+(nome||"cliente")+".\n\nEndereço do XML:\n"+descricao+"\n\nDeseja usar o endereço do XML SOMENTE nesta coleta?\n\nCancelar mantém o endereço cadastrado. Os demais dados da NF serão importados normalmente.");
     }
-    if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if((val||escolha?.dados)&&ce(id))ce(id).value=val||'';
+    if(usarXml)for(const [id,val] of Object.entries(enderecoXml))if((val||escolha?.dados)&&ce(id)){ce(id).value=val||'';window.PortalMasks?.apply(ce(id));}
     if(ce('coletaNumeroDestino'))ce('coletaNumeroDestino').dataset.entregaRodapeV575=escolha?.dados?'1':'';
     if(escolha?.dados&&!enderecoXml.coletaNumeroDestino)alert('NF '+nf+' importada. Endereço de entrega reconhecido. Informe o número do imóvel no campo Número destino antes de salvar ou solicitar a coleta.');
     const campoChave=ce("coletaChaveNfeFiscal");if(campoChave)campoChave.value=chave;
@@ -235,9 +235,9 @@ function selecionarClienteColeta(id){
 
   ce("coletaClienteId").value=c.id||"";
   ce("coletaClienteBusca").value=valor("nome","razao_social");
-  ce("coletaCnpjDestino").value=valor("cpf_cnpj","cnpj","documento");
+  ce("coletaCnpjDestino").value=valor("cpf_cnpj","cnpj","documento");window.PortalMasks?.apply(ce("coletaCnpjDestino"));
   ce("coletaRazaoDestino").value=valor("nome","razao_social");
-  ce("coletaCepDestino").value=valor("cep");
+  ce("coletaCepDestino").value=valor("cep");window.PortalMasks?.apply(ce("coletaCepDestino"));
   ce("coletaCidadeDestino").value=[
     valor("cidade"),
     valor("uf","estado")

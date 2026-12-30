@@ -150,7 +150,7 @@ async function importarXmlCotacaoFrete(arquivo){
     freteXmlDestV591=x;
     limparSelecaoClienteFrete();
     const busca=freteCampo('freteClienteBusca');if(busca)busca.value='';
-    for(const [id,valor] of Object.entries(campos)){const el=document.getElementById(id);if(el)el.value=valor||'';}
+    for(const [id,valor] of Object.entries(campos)){const el=document.getElementById(id);if(el){el.value=valor||'';window.PortalMasks?.apply(el);}}
     if(decisao.cliente)freteVincularXmlV591(decisao.cliente);
     const chaveCampo=document.getElementById('freteChaveNfeXml');if(chaveCampo)chaveCampo.value=chave;
     const info=document.getElementById('freteXmlStatus');if(info)info.textContent='NF-e '+nf+' importada. '+(decisao.cliente?'Cliente vinculado pelo documento: '+decisao.cliente.nome:'Sem cadastro vinculado; confira os dados da cotação.');
@@ -1985,7 +1985,7 @@ async function abrirCotacaoFrete(id){
 
   const set = (campo, valor) => {
     const el = freteCampo(campo);
-    if(el) el.value = valor ?? "";
+    if(el){el.value=valor??"";window.PortalMasks?.apply(el);}
   };
 
   freteLimparCorreiosV592();
