@@ -49,3 +49,27 @@
  .cvdoc .cvdoc-data tr,.cvdoc .cvdoc-note{break-inside:avoid}
  .cvdoc .cvdoc-table .num{white-space:normal}
 }
+
+/* Expedição: flow layout, selected printer's form length, no repeating signature. */
+#cv-continuous-print{display:none}
+.cvdoc .cvdoc-pickline td{border-bottom:1px solid #b7b2c4;padding:7px 5px}
+.cvdoc .cvdoc-repeat th{font-size:8.5pt;background:#fff;color:#403660;border-bottom:0;padding:4px 5px}
+.cvdoc .cvdoc-table .cvdoc-endcell{padding:0;border:0}
+.cvdoc .cvdoc-final-group,.cvdoc .cvdoc-lastrow{break-inside:avoid;page-break-inside:avoid}
+.cvdoc-continuous .cvdoc-sign div{vertical-align:top;padding:10px 8px 4px}
+.cvdoc-continuous .cvdoc-sign p{margin:0 0 8px}
+@page cvcontinuous{size:auto;margin:9mm 10mm}
+@media print{
+ body.cv-print-continuous>:not(#cv-continuous-print){display:none!important}
+ body.cv-print-continuous>#cv-continuous-print{display:block!important;width:100%;overflow:visible}
+ .cvdoc-continuous{page:cvcontinuous;color:#000!important;font:10pt/1.25 Arial,Helvetica,sans-serif;print-color-adjust:economy;-webkit-print-color-adjust:economy}
+ .cvdoc-continuous .cvdoc-logo{filter:grayscale(1);width:130px}
+ .cvdoc-continuous .cvdoc-head,.cvdoc-continuous .cvdoc-summary{border-color:#444}
+ .cvdoc-continuous .cvdoc-title b,.cvdoc-continuous h3,.cvdoc-continuous .cvdoc-data span,.cvdoc-continuous .cvdoc-title small,.cvdoc-continuous .cvdoc-note{color:#000}
+ .cvdoc-continuous .cvdoc-table th{background:#fff;color:#000;border-color:#555;padding:5px 4px}
+ .cvdoc-continuous .cvdoc-pickline td{border-color:#aaa;padding:5px 4px}
+ .cvdoc-continuous .cvdoc-table .cvdoc-repeat th{border-bottom:0}
+ .cvdoc-continuous .cvdoc-table .cvdoc-endcell{padding:0;border:0}
+ .cvdoc-continuous .cvdoc-data td{padding:4px 6px}
+ .cvdoc-continuous .cvdoc-section{margin:8px 0}
+}
